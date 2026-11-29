@@ -425,6 +425,13 @@ def _grade_open(
         temp.cleanup()
 
 
+def _require_live_worker(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, "oracle worker terminated before grading completed"
+        )
+
+
 def grade_cases(
     work: Path,
     spec: dict[str, str],
@@ -448,10 +455,7 @@ def grade_cases(
     changed = ""
     try:
         statuses, text = _grade_open(proc, spec, cases, bundle)
-        if proc.poll() is not None:
-            raise VSetValidationError(
-                ERR_ORACLE_EXECUTION_MISMATCH, "oracle worker terminated before grading completed"
-            )
+        _require_live_worker(proc)
     except KeyboardInterrupt:
         if not _alarm_tripped:
             raise

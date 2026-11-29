@@ -311,16 +311,21 @@ def _execute_snapshot(context: _BindingContext) -> dict[str, Any]:
     }
 
 
+def _complete_report(report: Mapping[str, Any]) -> bool:
+    return bool(report["tests"]) and all(
+        row["status"] in {"ok", "FAIL", "ERROR"} for row in report["tests"]
+    )
+
+
+def _complete_pair(pair: Mapping[str, Any]) -> bool:
+    return all(_complete_report(pair[side]) for side in ("before", "after"))
+
+
 def _transition_status(evidence: Mapping[str, Any]) -> tuple[str, str | None]:
     p2p = evidence["pass_to_pass"]
     f2p = evidence["fail_to_pass"]
-    for pair in (p2p, f2p):
-        for side in ("before", "after"):
-            report = pair[side]
-            if not report["tests"]:
-                return "unbound", "empty suite cannot establish a transition"
-            if any(row["status"] not in {"ok", "FAIL", "ERROR"} for row in report["tests"]):
-                return "unbound", "oracle execution did not complete every test"
+    if not all(_complete_pair(pair) for pair in (p2p, f2p)):
+        return "unbound", "oracle execution did not complete a nonempty suite"
     transition = (
         p2p["before"]["ok"] and p2p["after"]["ok"]
         and not f2p["before"]["ok"] and f2p["after"]["ok"]
