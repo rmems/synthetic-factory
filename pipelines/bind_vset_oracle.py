@@ -15,7 +15,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -25,14 +25,16 @@ if __package__:  # pragma: no cover - package-child import path
     _assert_direct_sibling("bind_vset_oracle")
     from .vset_constants import normalize_identity, pack_snapshot_hash
     from .vset_oracle_exec import run_oracle
-    from .vset_patch import apply_patch, pre_patches, record_patch
+    from .vset_oracle_remote import _child_environment
+    from .vset_patch import pre_patches, record_patch
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "bind_vset_oracle"
     )
     from vset_constants import normalize_identity, pack_snapshot_hash
     from vset_oracle_exec import run_oracle
-    from vset_patch import apply_patch, pre_patches, record_patch
+    from vset_oracle_remote import _child_environment
+    from vset_patch import pre_patches, record_patch
 
 
 @dataclass(frozen=True)
@@ -112,19 +114,6 @@ def _require_snapshot_coverage(suites: list[str], snapshot: str) -> None:
             "declared suite is outside the pinned pack snapshot",
             pack_snapshot_hash=snapshot,
         )
-
-
-def _tree_hash(root: Path) -> str:
-    rows = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        if "__pycache__" in path.parts:
-            continue
-        if path.suffix in {".pyc", ".pyo"}:
-            continue
-        rows.append(f"{path.relative_to(root).as_posix()}:{_hash(path.read_bytes())}")
-    return _hash("\n".join(rows).encode("utf-8"))
 
 
 def _actor_token(actor: Mapping[str, Any], key: str) -> str:
@@ -246,23 +235,17 @@ def _binding_context(
     return _BindingContext(reference, hidden, pack, snapshot, patch, pre_patch)
 
 
-def _patched_tree_hash(context: _BindingContext) -> str:
-    with tempfile.TemporaryDirectory(prefix="vset-bind-tree-") as tmp:
-        patched = Path(tmp) / "pack"
-        shutil.copytree(context.pack, patched)
-        apply_patch(
-            patched,
-            context.patch,
-            protected=set(context.reference + context.hidden),
-        )
-        return _tree_hash(patched)
+def _execution_suite(execution: Mapping[str, Any], key: str) -> dict[str, Any]:
+    result = dict(execution[key])
+    result["patched_tree_hash"] = execution["patched_tree_hash"]
+    return result
 
 
 def _reference_result(
     pack: Path, suites: list[str], patch: Mapping[str, Any] | None
 ) -> dict[str, Any]:
     execution = run_oracle(pack, patch=patch, reference_tests=suites, hidden_suite=None)
-    return dict(execution["reference"])
+    return _execution_suite(execution, "reference")
 
 
 def _hidden_result(
@@ -274,7 +257,7 @@ def _hidden_result(
         reference_tests=[],
         hidden_suite={"tests": suites},
     )
-    return dict(execution["hidden"])
+    return _execution_suite(execution, "hidden")
 
 
 def _suite_pair_result_hash(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
@@ -298,17 +281,30 @@ def _oracle_environment_digest() -> str:
             "platform": sys.platform,
             "runner": "vset_oracle_exec.run_oracle",
             "candidate_execution": "isolated child interpreter",
+            "worker_environment": _child_environment(),
         }
     )
 
 
 def _execute_binding(context: _BindingContext) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory(prefix="vset-bind-snapshot-") as tmp:
+        pack = Path(tmp) / "pack"
+        shutil.copytree(context.pack, pack)
+        _require(pack_snapshot_hash(pack) == context.snapshot, "copied pack snapshot mismatch")
+        return _execute_snapshot(replace(context, pack=pack))
+
+
+def _execute_snapshot(context: _BindingContext) -> dict[str, Any]:
     before_p2p = _reference_result(context.pack, context.reference, context.pre_patch)
     before_f2p = _hidden_result(context.pack, context.hidden, context.pre_patch)
     after_p2p = _reference_result(context.pack, context.reference, context.patch)
     after_f2p = _hidden_result(context.pack, context.hidden, context.patch)
+    _require(
+        after_p2p["patched_tree_hash"] == after_f2p["patched_tree_hash"],
+        "post-patch suites executed different worktrees",
+    )
     return {
-        "patched_tree_hash": _patched_tree_hash(context),
+        "patched_tree_hash": after_p2p["patched_tree_hash"],
         "env_digest": _oracle_environment_digest(),
         "pass_to_pass": _suite_pair(before_p2p, after_p2p),
         "fail_to_pass": _suite_pair(before_f2p, after_f2p),
@@ -318,16 +314,20 @@ def _execute_binding(context: _BindingContext) -> dict[str, Any]:
 def _transition_status(evidence: Mapping[str, Any]) -> tuple[str, str | None]:
     p2p = evidence["pass_to_pass"]
     f2p = evidence["fail_to_pass"]
-    failure = "failed", "F2P/P2P pre/post transition did not satisfy the binder contract"
-    if not p2p["before"]["ok"]:
-        return failure
-    if not p2p["after"]["ok"]:
-        return failure
-    if f2p["before"]["ok"]:
-        return failure
-    if not f2p["after"]["ok"]:
-        return failure
-    return "provisional", None
+    for pair in (p2p, f2p):
+        for side in ("before", "after"):
+            report = pair[side]
+            if not report["tests"]:
+                return "unbound", "empty suite cannot establish a transition"
+            if any(row["status"] not in {"ok", "FAIL", "ERROR"} for row in report["tests"]):
+                return "unbound", "oracle execution did not complete every test"
+    transition = (
+        p2p["before"]["ok"] and p2p["after"]["ok"]
+        and not f2p["before"]["ok"] and f2p["after"]["ok"]
+    )
+    if transition:
+        return "provisional", None
+    return "failed", "F2P/P2P pre/post transition did not satisfy the binder contract"
 
 
 def bind_vset_oracle(

@@ -336,11 +336,22 @@ def _run_cases(module: types.ModuleType, cases: list[tuple[str, str]]) -> list[s
     return [_case_status(result, test) for test in tests]
 
 
+class _BoundedCapture(io.StringIO):
+    """Retain only the diagnostic tail while suite code writes output."""
+
+    def write(self, text: str) -> int:
+        tail = (self.getvalue() + text[-4000:])[-4000:]
+        self.seek(0)
+        self.truncate(0)
+        super().write(tail)
+        return len(text)
+
+
 def _execute(
     spec: dict[str, str], cases: list[tuple[str, str]], folder: Path
 ) -> tuple[list[str], str]:
     suffix = "__" + "__".join(name for case in cases for name in case)
-    buffer = io.StringIO()
+    buffer = _BoundedCapture()
     previous_out = sys.stdout
     previous_err = sys.stderr
     sys.stdout = buffer
@@ -437,6 +448,10 @@ def grade_cases(
     changed = ""
     try:
         statuses, text = _grade_open(proc, spec, cases, bundle)
+        if proc.poll() is not None:
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, "oracle worker terminated before grading completed"
+            )
     except KeyboardInterrupt:
         if not _alarm_tripped:
             raise

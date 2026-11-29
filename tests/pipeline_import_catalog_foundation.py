@@ -6,6 +6,7 @@ from collections.abc import Callable
 from types import ModuleType
 
 _MODULES = (
+    "bind_vset_oracle",
     "card_notes",
     "census",
     "check_records",
