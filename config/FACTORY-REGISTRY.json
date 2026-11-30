@@ -1658,7 +1658,7 @@
       "generator_ownership": "project_owned",
       "generation_method": "deterministic_execution",
       "catalog_id": "oracle-grounded-v1",
-      "catalog_sha256": "526256884fdf221b5b9088e383565b7e43f555923459a60be36dc33dbf87a182",
+      "catalog_sha256": "158a2cc09188aeb6a758730c27711256186e96d3012139c64a44574162129c4f",
       "programs_sha256": "e00d4dbc6027404e82726372d49adcbe549a2407ec8645410452778c523e03c2",
       "intended_use": "training_candidate",
       "project_training_policy": "allowed",
@@ -1671,7 +1671,7 @@
         "license": "Apache-2.0",
         "license_sha256": "b9a1a37910c6451f5e6892324a5f52878114219b593a9f48eb8054f45e24d33c"
       },
-      "procedural_policy_sha256": "cec001aec01c13ce0acd217fcb418c93acb331d5e23fea828b4b971a7b2797fe",
+      "procedural_policy_sha256": "73e5e0eccd9d86ce7d06561981832061fc8c90a2a8dd104d398d655c17f21389",
       "record_kinds": [
         "oracle"
       ],

@@ -66,7 +66,7 @@ def _require_record_validation(record):
         raise policy.ParityPolicyError("; ".join(errors))
 
 
-def _require_producer(record, kind, row):
+def _require_sealed_provenance(record, row):
     provenance = record.get("provenance")
     if not isinstance(provenance, Mapping):
         raise policy.ParityPolicyError("parity provenance is missing")
@@ -74,6 +74,10 @@ def _require_producer(record, kind, row):
                 "catalog_digest": row.catalog_sha256}
     if any(provenance.get(key) != value for key, value in expected.items()):
         raise policy.ParityPolicyError("parity producer differs from sealed policy")
+
+
+def _require_producer(record, kind, row):
+    _require_sealed_provenance(record, row)
     if row.parity_policy_sha256 == policy.POLICY_SHA256:
         _require_current_producer(kind, row)
 
@@ -161,7 +165,7 @@ def _replay_registry(detail):
     selected = authority.get("policy_sha256")
     if selected == policy.POLICY_SHA256:
         return curate_identity.default_registry()
-    folder, expected = policy._history_entry(selected)
+    folder, expected = policy.history_entry(selected)
     registry = curate_identity.load_registry(folder / "FACTORY-REGISTRY.json")
     if registry.sha256 != expected:
         raise GateError("historical parity registry differs from sealed bytes")

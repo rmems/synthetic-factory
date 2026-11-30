@@ -22,7 +22,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
     def test_published_mapping_and_identity_tree_replay_without_rewriting(self):
         for cases in published_cases():
             selected = cases[0]["mapping"]["parity_authority"]["policy_sha256"]
-            folder, digest = policy._history_entry(selected)
+            folder, digest = policy.history_entry(selected)
             registry = identity.load_registry(folder / "FACTORY-REGISTRY.json")
             self.assertEqual(registry.sha256, digest)
             with tempfile.TemporaryDirectory() as tmp:
@@ -70,12 +70,33 @@ class HistoricalParityPolicyTests(unittest.TestCase):
 
     def test_archived_policy_requires_exact_sealed_bytes(self):
         selected = next(iter(policy.HISTORY))
-        folder, _ = policy._history_entry(selected)
+        folder, _ = policy.history_entry(selected)
         with tempfile.TemporaryDirectory() as tmp:
             changed = Path(tmp) / "policy.json"
             changed.write_bytes((folder / policy.POLICY_PATH.name).read_bytes() + b" ")
             with self.assertRaises(policy.ParityPolicyError):
                 policy._load_sealed_policy(changed, selected)
+
+    def test_historical_registry_does_not_authorize_current_oracle_admission(self):
+        from pipelines.oracle_grounded import admission, source_policy
+
+        for cases in published_cases():
+            registry = parity._replay_registry(cases[0]["mapping"])
+            row = registry.by_path_id["oracle-grounded"]
+            self.assertNotEqual(row.procedural_policy_sha256, source_policy.POLICY_SHA256)
+            self.assertEqual(admission.row_findings(row)[0][0], "ORACLE_ROUTE_UNAUTHORIZED")
+        self.assertEqual(admission.row_findings(identity.default_registry().by_path_id["oracle-grounded"]), [])
+
+    def test_historical_oracle_row_cannot_expand_rights(self):
+        from pipelines.oracle_grounded import source_policy
+
+        folder, _ = policy.history_entry(next(iter(policy.HISTORY)))
+        registry = json.loads((folder / "FACTORY-REGISTRY.json").read_text())
+        row = next(row for row in registry["factories"] if row["path_id"] == "oracle-grounded")
+        source_policy.validate_registry_row(row)
+        row["catalog_sha256"] = source_policy.POLICY["catalog_sha256"]
+        with self.assertRaises(source_policy.SourcePolicyError):
+            source_policy.validate_registry_row(row)
 
     def test_historical_replay_still_rejects_bad_provenance_and_measurements(self):
         for cases in published_cases():

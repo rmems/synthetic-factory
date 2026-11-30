@@ -50,7 +50,8 @@ def _load_sealed_policy(path, expected_digest):
         raise ParityPolicyError(f"parity policy unreadable or invalid: {exc}") from exc
 
 
-def _history_entry(policy_digest):
+def history_entry(policy_digest):
+    """Resolve only explicitly sealed historical parity registry snapshots."""
     if not isinstance(policy_digest, str) or policy_digest not in HISTORY:
         raise ParityPolicyError("unreviewed historical parity policy")
     commit, registry_digest = HISTORY[policy_digest]
@@ -60,7 +61,7 @@ def _history_entry(policy_digest):
 def _reviewed_policy(policy_digest):
     if policy_digest == POLICY_SHA256:
         return load_policy()
-    folder, _ = _history_entry(policy_digest)
+    folder, _ = history_entry(policy_digest)
     return _load_sealed_policy(folder / POLICY_PATH.name, policy_digest)
 
 
