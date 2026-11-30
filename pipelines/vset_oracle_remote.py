@@ -26,6 +26,7 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("vset_oracle_remote")
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from .vset_oracle_layout import bind_suite_package
     from .vset_oracle_codec import encode as _encode
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
@@ -38,6 +39,7 @@ else:
         "vset_oracle_remote"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from vset_oracle_layout import bind_suite_package
     from vset_oracle_codec import encode as _encode
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
@@ -314,12 +316,14 @@ class _FrozenLoader(importlib.abc.ExecutionLoader):
 
 def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.ModuleType:
     name = spec["module"] + suffix
+    name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
     module_spec = importlib.util.spec_from_loader(name, loader, origin=origin)
     if module_spec is None:
         raise EOFError("cannot load suite")
     module = importlib.util.module_from_spec(module_spec)
+    bind_suite_package(module, folder)
     module.__file__ = origin
     sys.modules[name] = module
     if module_spec.loader is None:

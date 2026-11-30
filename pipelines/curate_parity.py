@@ -66,14 +66,26 @@ def _require_record_validation(record):
         raise policy.ParityPolicyError("; ".join(errors))
 
 
+def _require_producer(record, kind, row):
+    provenance = record.get("provenance")
+    if not isinstance(provenance, Mapping):
+        raise policy.ParityPolicyError("parity provenance is missing")
+    expected = {"generator": row.generator, "generator_version": row.generator_version,
+                "catalog_digest": row.catalog_sha256}
+    if any(provenance.get(key) != value for key, value in expected.items()):
+        raise policy.ParityPolicyError("parity producer differs from sealed policy")
+    if row.parity_policy_sha256 == policy.POLICY_SHA256:
+        _require_current_producer(kind, row)
+
+
 def admit(record, row):
     kind = _record_kind(record)
     policy.require_row(row, kind)
     _require_payload_factory(record, row)
     _json._reject_training_ready_true(record)
-    _require_current_producer(kind, row)
+    _require_producer(record, kind, row)
     _require_record_validation(record)
-    return {"policy_sha256": policy.POLICY_SHA256, "catalog_id": row.catalog_id,
+    return {"policy_sha256": row.parity_policy_sha256, "catalog_id": row.catalog_id,
             "catalog_sha256": row.catalog_sha256, "generator_version": row.generator_version,
             "source_type": "frontier_session", "intended_use": "research_only",
             "project_training_policy": "blocked", "training_ready_policy": "never"}
@@ -134,12 +146,26 @@ def _replayed_detail(entry, record):
 
 def _check_detail_replay(detail, record):
     source = curate_identity._hash_verified_manifest_source(detail["source"], 0)
-    replayed = curate_identity.curate_record(source)
+    replayed = curate_identity.curate_record(source, registry=_replay_registry(detail))
     if replayed.action != "retained" or not same_exact_json(replayed.mapping, detail):
         raise GateError("native parity identity mapping differs from complete replay")
     if curate_identity.canonical_json(replayed.record) != curate_identity.canonical_json(record):
         raise GateError("native parity source or retained envelope differs from replay")
     return detail
+
+
+def _replay_registry(detail):
+    authority = detail.get("parity_authority")
+    if not isinstance(authority, Mapping):
+        raise GateError("native parity mapping has no policy authority")
+    selected = authority.get("policy_sha256")
+    if selected == policy.POLICY_SHA256:
+        return curate_identity.default_registry()
+    folder, expected = policy._history_entry(selected)
+    registry = curate_identity.load_registry(folder / "FACTORY-REGISTRY.json")
+    if registry.sha256 != expected:
+        raise GateError("historical parity registry differs from sealed bytes")
+    return registry
 
 
 def _check_outer(entry, detail):

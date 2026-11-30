@@ -34,6 +34,15 @@ _NIR_GENERATOR = 'synthetic-factory.nir_equivalence.graph_catalog'
 _NIR_CATALOG_DIGEST = 'sha256:526d256fb3c3ee21306feb5b81700f2f9befec0d28bf1dcd7e78a10e95400920'
 _NIR_ATTESTATION = 'NIR cross-runtime graph catalogs were authored in a frontier-model session; every resulting record is research-only.'
 _REVIEWED = (
+    # Exact source closures at the PR base and the published binder reseal.
+    (_HARDWARE_GENERATOR, 'sha256:7b4bf31b9f2a6027cf1dd74a938bc236cab8d002363a3245ab7e7b49abf3eb5e',
+     _HARDWARE_CATALOG_DIGEST, _HARDWARE_ATTESTATION),
+    (_NIR_GENERATOR, 'sha256:7cc7ea221c8aed3ccba93841d0a6525384d1de250f64bd35aa1880b843d9f9a5',
+     'sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73', _NIR_ATTESTATION),
+    (_HARDWARE_GENERATOR, 'sha256:9983fad6fc8db94b945112a132eeacee76e3b37ad933f1a382ebd648fa169462',
+     _HARDWARE_CATALOG_DIGEST, _HARDWARE_ATTESTATION),
+    (_NIR_GENERATOR, 'sha256:10435a20ebb0caba4ecbe67fce8f3cbcd29ed08e23deecffa1ea6f51a1b56512',
+     'sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73', _NIR_ATTESTATION),
     (
         _HARDWARE_GENERATOR,
         "sha256:3c960b490a83979b4fec2a48ffc9ca058f100c49ff68fe356d1dfe44598b74db",
