@@ -17,9 +17,19 @@ else:
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "schemas/parity-source-policy-v1.json"
 # Reviewed together with the producer closure; update only after combined source freeze.
-POLICY_SHA256 = "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b"
+POLICY_SHA256 = "463a169a2d5e164549578979a61bf9b5d378218ac4a0f6d095149bf310d71ed4"
 KINDS = frozenset({"hardware_parity", "nir_equivalence"})
 FACTORIES = frozenset({"hardware-parity-spike-trajectories", "nir-cross-runtime-equivalence"})
+HISTORY = {
+    "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b": (
+        "c39669bc27ddec33c044a25209b62f057aebf542",
+        "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94",
+    ),
+    "88af083ff8c4ab5e1b40f173f85074e50d09e67ca64137e95a75cab2802bd3c3": (
+        "3b231f459d513e673529df0631ac9c66d313ea0b",
+        "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea",
+    ),
+}
 
 
 class ParityPolicyError(ValueError):
@@ -27,19 +37,39 @@ class ParityPolicyError(ValueError):
 
 
 def load_policy(path=POLICY_PATH):
+    return _load_sealed_policy(path, POLICY_SHA256)
+
+
+def _load_sealed_policy(path, expected_digest):
     try:
         payload = Path(path).read_bytes()
-        if hashlib.sha256(payload).hexdigest() != POLICY_SHA256:
+        if hashlib.sha256(payload).hexdigest() != expected_digest:
             raise ParityPolicyError("parity policy differs from independently reviewed bytes")
         return _json.strict_json_loads(payload.decode("utf-8"))
     except (OSError, ValueError, RecursionError) as exc:
         raise ParityPolicyError(f"parity policy unreadable or invalid: {exc}") from exc
 
 
-def reviewed_row(kind):
-    for row in load_policy()["rows"]:
+def history_entry(policy_digest):
+    """Resolve only explicitly sealed historical parity registry snapshots."""
+    if not isinstance(policy_digest, str) or policy_digest not in HISTORY:
+        raise ParityPolicyError("unreviewed historical parity policy")
+    commit, registry_digest = HISTORY[policy_digest]
+    return POLICY_PATH.parent / "parity-history" / commit, registry_digest
+
+
+def _reviewed_policy(policy_digest):
+    if policy_digest == POLICY_SHA256:
+        return load_policy()
+    folder, _ = history_entry(policy_digest)
+    return _load_sealed_policy(folder / POLICY_PATH.name, policy_digest)
+
+
+def reviewed_row(kind, policy_digest=None):
+    policy_digest = POLICY_SHA256 if policy_digest is None else policy_digest
+    for row in _reviewed_policy(policy_digest)["rows"]:
         if row["record_kinds"] == [kind]:
-            return dict(row, parity_policy_sha256=POLICY_SHA256)
+            return dict(row, parity_policy_sha256=policy_digest)
     raise ParityPolicyError("unreviewed native parity kind")
 
 
@@ -53,7 +83,8 @@ def validate_registry_row(raw):
     kinds = raw.get("record_kinds")
     if not isinstance(kinds, list) or len(kinds) != 1:
         raise ParityPolicyError("parity registry requires exactly one reviewed kind")
-    if _representation(dict(raw)) != _representation(reviewed_row(kinds[0])):
+    expected = reviewed_row(kinds[0], raw.get("parity_policy_sha256"))
+    if _representation(dict(raw)) != _representation(expected):
         raise ParityPolicyError("parity registry row drifts from independently sealed policy")
 
 
@@ -83,9 +114,9 @@ def _declares_parity_kind(raw):
 
 
 def require_row(row, kind):
-    expected = reviewed_row(kind)
     if row is None:
         raise ParityPolicyError("native parity source directory has no reviewed authority")
+    expected = reviewed_row(kind, row.parity_policy_sha256)
     actual = {key: getattr(row, key, None) for key in expected}
     actual["record_kinds"] = sorted(actual["record_kinds"])
     actual["allowed_curation_lanes"] = list(actual["allowed_curation_lanes"])

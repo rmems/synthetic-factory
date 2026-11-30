@@ -18,11 +18,13 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("vset_oracle_collect")
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from .vset_oracle_layout import bind_suite_package
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_collect"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from vset_oracle_layout import bind_suite_package
 
 
 class _Stub:
@@ -89,7 +91,9 @@ def _load_ids(spec: dict[str, str], path: Path) -> set[str]:
 
 
 def _imported_ids(spec: dict[str, str], path: Path) -> set[str]:
-    module_spec = importlib.util.spec_from_file_location(spec["module"], path)
+    name = spec["module"]
+    fullname = f"{name}__siblings.{name}"
+    module_spec = importlib.util.spec_from_file_location(fullname, path)
     if module_spec is None:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH,
@@ -101,11 +105,12 @@ def _imported_ids(spec: dict[str, str], path: Path) -> set[str]:
             f"test module {spec['relative']} failed to load: missing loader",
         )
     module = importlib.util.module_from_spec(module_spec)
-    sys.modules[spec["module"]] = module
+    bind_suite_package(module, path.parent)
+    sys.modules[fullname] = module
     module_spec.loader.exec_module(module)
     found: list[str] = []
     _walk(unittest.defaultTestLoader.loadTestsFromModule(module), found)
-    return set(found)
+    return {name + "." + item.removeprefix(fullname + ".") for item in found}
 
 
 def _drop_new(before: set[str]) -> None:
@@ -135,7 +140,8 @@ def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
     temp = _write_sources(sources)
     folder = temp.name
     before = set(sys.modules)
-    finder = _StubFinder({Path(name).stem for name in sources})
+    local = {Path(name).stem for name in sources} | {spec["module"] + "__siblings"}
+    finder = _StubFinder(local)
     sys.meta_path.insert(0, finder)
     sys.path.insert(0, folder)
     try:

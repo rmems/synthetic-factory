@@ -4,6 +4,9 @@ pipelines/oracle_grounded/*.py text eol=lf
 tests/fixtures/oracle-grounded/**/*.jsonl text eol=lf
 # The independent policy seal and every executable catalog/program input.
 schemas/procedural-oracle-policy-v1.json text eol=lf
+schemas/procedural-oracle-history/*.json text eol=lf
+schemas/parity-source-policy-v1.json text eol=lf
+schemas/parity-history/**/*.json text eol=lf
 schemas/oracle-grounded-v1.schema.json text eol=lf
 schemas/oracle-grounded/*.schema.json text eol=lf
 pipelines/oracle_*.py text eol=lf

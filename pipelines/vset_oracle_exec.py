@@ -13,6 +13,7 @@ restored suite files ran and passed.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import shutil
 import sys
@@ -262,6 +263,18 @@ def _hidden_report(work: Path, pack_dir: Path, hidden_list: list[str]):
     return _run_modules(work, pack_dir, hidden_list)
 
 
+def _tree_hash(root: Path) -> str:
+    rows = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        rows.append(f"{path.relative_to(root).as_posix()}:sha256:{digest}")
+    return _sha256_text("\n".join(rows))
+
+
 def _oracle_report(
     work: Path, pack_dir: Path, job: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -270,10 +283,12 @@ def _oracle_report(
     stages = _fail_first_reports(work, pack_dir, job["plan"], protected)
     if patch is not None:
         apply_patch(work, patch, protected=protected)
+    patched_tree_hash = _tree_hash(work)
     reference = _run_modules(work, pack_dir, job["reference"])
     hidden = _hidden_report(work, pack_dir, job["hidden"])
     return {
         "pack_snapshot_hash": pack_snapshot_hash(pack_dir),
+        "patched_tree_hash": patched_tree_hash,
         "reference": reference,
         "hidden": hidden,
         "fail_first": stages,

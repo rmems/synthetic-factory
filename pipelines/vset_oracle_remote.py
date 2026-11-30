@@ -26,6 +26,7 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("vset_oracle_remote")
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from .vset_oracle_layout import bind_suite_package
     from .vset_oracle_codec import encode as _encode
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
@@ -38,6 +39,7 @@ else:
         "vset_oracle_remote"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from vset_oracle_layout import bind_suite_package
     from vset_oracle_codec import encode as _encode
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
@@ -314,12 +316,14 @@ class _FrozenLoader(importlib.abc.ExecutionLoader):
 
 def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.ModuleType:
     name = spec["module"] + suffix
+    name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
     module_spec = importlib.util.spec_from_loader(name, loader, origin=origin)
     if module_spec is None:
         raise EOFError("cannot load suite")
     module = importlib.util.module_from_spec(module_spec)
+    bind_suite_package(module, folder)
     module.__file__ = origin
     sys.modules[name] = module
     if module_spec.loader is None:
@@ -336,11 +340,22 @@ def _run_cases(module: types.ModuleType, cases: list[tuple[str, str]]) -> list[s
     return [_case_status(result, test) for test in tests]
 
 
+class _BoundedCapture(io.StringIO):
+    """Retain only the diagnostic tail while suite code writes output."""
+
+    def write(self, text: str) -> int:
+        tail = (self.getvalue() + text[-4000:])[-4000:]
+        self.seek(0)
+        self.truncate(0)
+        super().write(tail)
+        return len(text)
+
+
 def _execute(
     spec: dict[str, str], cases: list[tuple[str, str]], folder: Path
 ) -> tuple[list[str], str]:
     suffix = "__" + "__".join(name for case in cases for name in case)
-    buffer = io.StringIO()
+    buffer = _BoundedCapture()
     previous_out = sys.stdout
     previous_err = sys.stderr
     sys.stdout = buffer
@@ -414,6 +429,13 @@ def _grade_open(
         temp.cleanup()
 
 
+def _require_live_worker(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, "oracle worker terminated before grading completed"
+        )
+
+
 def grade_cases(
     work: Path,
     spec: dict[str, str],
@@ -437,6 +459,7 @@ def grade_cases(
     changed = ""
     try:
         statuses, text = _grade_open(proc, spec, cases, bundle)
+        _require_live_worker(proc)
     except KeyboardInterrupt:
         if not _alarm_tripped:
             raise
