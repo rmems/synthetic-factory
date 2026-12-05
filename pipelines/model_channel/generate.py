@@ -221,7 +221,7 @@ def _hyperagent_output(row: Mapping, task: Mapping, options: GenerationOptions) 
 def _generate_hyperagent(row: Mapping, task: Mapping, options: GenerationOptions) -> dict[str, Any]:
     approval = _hyperagent_approval(options)
     output = _hyperagent_output(row, task, options)
-    stamp = options.generated_at or str(output["generated_at"])
+    stamp = str(output["generated_at"])
     evidence = hyperagent.evidence(approval=approval, row=row, generated_at=stamp)
     context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)
     attached = _attach_provenance(_accepted_content(hyperagent.output_text(output, "content")), row, context)

@@ -132,6 +132,8 @@ class CandidateRuns(unittest.TestCase):
         self.assertEqual(summary["generation"]["serving_providers"], ["DeepSeek"])
         self.assertEqual(summary["generation"]["cost"], 0.00000123)
         candidate = json.loads((self.out / "candidates.jsonl").read_text())
+        self.assertEqual(summary["produced_at"], STAMP)
+        self.assertEqual(candidate["meta"]["generated_at"], "2026-12-05T01:45:00Z")
         self.assertEqual(candidate["meta"]["channel"], "hyperagent")
         self.assertEqual(candidate["meta"]["hyperagent_thread_id"], "thread-fixture")
         self.assertEqual(candidate["meta"]["serving_provider"], "DeepSeek")
