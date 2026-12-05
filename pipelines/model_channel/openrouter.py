@@ -9,10 +9,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from ._contract import bind_import_twin, freeze, load_strict_json
 
@@ -29,7 +30,7 @@ class OpenRouterError(ValueError):
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _is_alias_id(model_id: str) -> bool:
@@ -71,29 +72,43 @@ def load_snapshot(path: Path, *, argument: str = "--openrouter-snapshot") -> Map
     })
 
 
-def _require_model_id(model_id: str) -> None:
-    if not isinstance(model_id, str) or not model_id.strip():
+def _require_exact_text(model_id: str) -> None:
+    if not isinstance(model_id, str) or model_id != model_id.strip() or not model_id:
         raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
-    if model_id != model_id.strip():
-        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+
+
+def _require_no_alias(model_id: str) -> None:
     if _is_alias_id(model_id):
         raise OpenRouterError(f"refusing OpenRouter alias or variant identity: {model_id!r}")
+
+
+def _require_model_id(model_id: str) -> None:
+    _require_exact_text(model_id)
+    _require_no_alias(model_id)
 
 
 def _matching_entries(snapshot: Mapping, model_id: str) -> list[Mapping]:
     return [item for item in snapshot["data"] if isinstance(item, Mapping) and item.get("id") == model_id]
 
 
-def catalog_entry(snapshot: Mapping[str, Any], model_id: str) -> Mapping[str, Any]:
-    """Return the exact catalog object for model_id or fail closed."""
-    _require_model_id(model_id)
-    matches = _matching_entries(snapshot, model_id)
+def _require_distillable(matches: list[Mapping], model_id: str) -> None:
     if any(item.get("distillable") is False for item in matches):
         raise OpenRouterError(f"{model_id!r} is present but distillable is not true")
+
+
+def _require_single_match(matches: list[Mapping], model_id: str) -> None:
     if not matches:
         raise OpenRouterError(f"{model_id!r} is absent from the distillable catalog snapshot")
     if len(matches) != 1:
         raise OpenRouterError(f"{model_id!r} is duplicated in the distillable snapshot")
+
+
+def catalog_entry(snapshot: Mapping[str, Any], model_id: str) -> Mapping[str, Any]:
+    """Return the exact catalog object for model_id or fail closed."""
+    _require_model_id(model_id)
+    matches = _matching_entries(snapshot, model_id)
+    _require_distillable(matches, model_id)
+    _require_single_match(matches, model_id)
     return matches[0]
 
 

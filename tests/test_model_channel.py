@@ -76,6 +76,7 @@ def hyperagent_output(path: Path, content: str, **overrides):
 
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
+        """Keep fixture-server traffic out of the test output."""
         return
 
     def do_GET(self):

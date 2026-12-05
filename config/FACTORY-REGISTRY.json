@@ -1303,7 +1303,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "nemotron-nano-4b-vllm-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "nemotron-lightning-30b-vllm-factory",
@@ -1340,7 +1340,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "nemotron-lightning-30b-vllm-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "muse-glimmer-30b-local-factory",
@@ -1377,7 +1377,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "muse-glimmer-30b-local-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "granite-4.2-30b-local-factory",
@@ -1415,7 +1415,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "granite-4.2-30b-local-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "nemotron-nano-4b-ollama-factory",
@@ -1454,7 +1454,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "nemotron-nano-4b-ollama-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "openrouter-deepseek-v4-pro-factory",
@@ -1493,7 +1493,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-deepseek-v4-pro-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "hyperagent-deepseek-v4.1-flash-factory",
@@ -1521,8 +1521,8 @@
         "deepseek_open_platform_terms_sha256": "2b433c53cbac75491959025eba5a27908f9f1886352dce0a05f3d5a936d87790",
         "hyperagent_approval_sha256": "2fb1ba17ea6913110954d7c3b7c437abac61d5eef60b0ef0deb06d2b9e4c49cc",
         "license_evidence_path": "config/model-channel/evidence/deepseek-v4-pro-mit.txt",
-        "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html",
-        "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html",
+        "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html.txt",
+        "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html.txt",
         "hyperagent_approval_path": "config/model-channel/evidence/hyperagent-deepseek-approval.json"
       },
       "record_kinds": [
@@ -1538,7 +1538,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "hyperagent-deepseek-v4.1-flash-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "openrouter-deepseek-v4.1-flash-factory",
@@ -1566,8 +1566,8 @@
         "deepseek_open_platform_terms_sha256": "2b433c53cbac75491959025eba5a27908f9f1886352dce0a05f3d5a936d87790",
         "openrouter_terms_sha256": "f6f24281ea7cd73fd0b288decc9febd8a187874a83d0659bc31ad8a113118dfb",
         "license_evidence_path": "config/model-channel/evidence/deepseek-v4-pro-mit.txt",
-        "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html",
-        "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html",
+        "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html.txt",
+        "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html.txt",
         "openrouter_terms_path": "config/model-channel/evidence/openrouter-terms-declaration.json"
       },
       "record_kinds": [
@@ -1583,7 +1583,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-deepseek-v4.1-flash-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "openrouter-nemotron-3.5-lightning-factory",
@@ -1622,7 +1622,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-nemotron-3.5-lightning-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "openrouter-kimi-k3-factory",
@@ -1661,7 +1661,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-kimi-k3-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "openrouter-qwen3.8-flash-factory",
@@ -1700,7 +1700,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-qwen3.8-flash-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "openrouter-phi-4-factory",
@@ -1739,7 +1739,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-phi-4-factory",
-      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+      "model_channel_policy_sha256": "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
     },
     {
       "path_id": "oracle-grounded",

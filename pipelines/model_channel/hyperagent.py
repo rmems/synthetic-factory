@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from datetime import datetime, timezone
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, TypeGuard
 
 from ._contract import bind_import_twin, load_strict_json
 
@@ -29,7 +30,7 @@ class HyperagentError(ValueError):
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def load_approval(path: Path, *, argument: str = "--hyperagent-evidence") -> Mapping[str, Any]:
@@ -57,9 +58,9 @@ def _require(condition: bool, message: str) -> None:
 
 def validate_approval(approval: Mapping[str, Any], row: Mapping[str, Any]) -> None:
     """Require the approval artifact to match the sealed registry identity."""
-    evidence = row["source_license_evidence"]
-    expected_sha = evidence.get("hyperagent_approval_sha256")
-    _require(isinstance(expected_sha, str) and expected_sha, "sealed row lacks Hyperagent approval evidence")
+    sealed_evidence = row["source_license_evidence"]
+    expected_sha = sealed_evidence.get("hyperagent_approval_sha256")
+    _require(bool(isinstance(expected_sha, str) and expected_sha), "sealed row lacks Hyperagent approval evidence")
     _require(approval.get("sha256") == expected_sha, "Hyperagent approval evidence differs from the sealed row")
     _require(approval.get("schema") == "hyperagent-channel-approval-v1", "unknown Hyperagent approval schema")
     _require(approval.get("channel") == "hyperagent", "Hyperagent approval must name the hyperagent channel")
@@ -88,22 +89,54 @@ def load_output(path: Path, *, argument: str = "--hyperagent-output") -> Mapping
     return payload
 
 
-def _nonblank(value: object) -> bool:
+def _nonblank(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
+
+
+def output_text(output: Mapping[str, Any], key: str) -> str:
+    """Return a required nonblank string field with its type narrowed."""
+    value = output.get(key)
+    if not _nonblank(value):
+        raise HyperagentError(f"Hyperagent thread output must record nonempty {key}")
+    return value
+
+
+def optional_text(output: Mapping[str, Any], key: str) -> str | None:
+    value = output.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise HyperagentError(f"Hyperagent thread output {key} must be nonempty when present")
+    return value.strip()
+
+
+def _validate_output_schema(output: Mapping[str, Any]) -> None:
+    if output.get("schema") != "hyperagent-thread-output-v1":
+        raise HyperagentError("unknown Hyperagent thread output schema")
+
+
+def _validate_output_strings(output: Mapping[str, Any]) -> None:
+    for key in ("agent_id", "thread_id", "generated_at", "content", "serving_provider"):
+        output_text(output, key)
+
+
+def _validate_output_identity(output: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+    if output.get("model_identity") != row["model_id"]:
+        raise HyperagentError("Hyperagent thread output model identity does not match the sealed row")
+
+
+def _validate_output_usage(output: Mapping[str, Any]) -> None:
+    usage = output.get("usage")
+    if usage is not None and not isinstance(usage, Mapping):
+        raise HyperagentError("Hyperagent thread output usage must be an object when present")
 
 
 def validate_output(output: Mapping[str, Any], row: Mapping[str, Any]) -> None:
     """Require harness output provenance to match the sealed channel identity."""
-    if output.get("schema") != "hyperagent-thread-output-v1":
-        raise HyperagentError("unknown Hyperagent thread output schema")
-    for key in ("agent_id", "thread_id", "generated_at", "content", "serving_provider"):
-        if not _nonblank(output.get(key)):
-            raise HyperagentError(f"Hyperagent thread output must record nonempty {key}")
-    if output.get("model_identity") != row["model_id"]:
-        raise HyperagentError("Hyperagent thread output model identity does not match the sealed row")
-    usage = output.get("usage")
-    if usage is not None and not isinstance(usage, Mapping):
-        raise HyperagentError("Hyperagent thread output usage must be an object when present")
+    _validate_output_schema(output)
+    _validate_output_strings(output)
+    _validate_output_identity(output, row)
+    _validate_output_usage(output)
 
 
 def output_usage(output: Mapping[str, Any]) -> dict[str, Any]:
