@@ -73,7 +73,11 @@ def load_snapshot(path: Path, *, argument: str = "--openrouter-snapshot") -> Map
 
 
 def _require_exact_text(model_id: str) -> None:
-    if not isinstance(model_id, str) or model_id != model_id.strip() or not model_id:
+    if not isinstance(model_id, str):
+        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+    if not model_id.strip():
+        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+    if model_id != model_id.strip():
         raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
 
 
