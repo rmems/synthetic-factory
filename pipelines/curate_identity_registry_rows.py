@@ -163,12 +163,12 @@ class FactoryRegistry:
     by_path_id: Mapping[str, FactoryRow]
 
 
-_apply_field_rules = _fields._apply_field_rules
-_PATH_RULES = _fields._PATH_RULES
-_RIGHTS_VOCABULARY_RULES = _fields._RIGHTS_VOCABULARY_RULES
-_MODEL_CHANNEL_RIGHTS_RULES = _fields._MODEL_CHANNEL_RIGHTS_RULES
-_SHAPE_RULES = _fields._SHAPE_RULES
-_PREFERENCE_SIDE_RULES = _fields._PREFERENCE_SIDE_RULES
+_apply_field_rules = _fields.apply_field_rules
+_PATH_RULES = _fields.PATH_RULES
+_RIGHTS_VOCABULARY_RULES = _fields.RIGHTS_VOCABULARY_RULES
+_MODEL_CHANNEL_RIGHTS_RULES = _fields.MODEL_CHANNEL_RIGHTS_RULES
+_SHAPE_RULES = _fields.SHAPE_RULES
+_PREFERENCE_SIDE_RULES = _fields.PREFERENCE_SIDE_RULES
 _require_profile_evidence = _evidence.require_profile_evidence
 
 
@@ -252,8 +252,8 @@ def _require_reviewed_rights(
     _require_profile_evidence(raw, index)
 
 
-_require_kind_contracts = _fields._require_kind_contracts
-_require_preference_side_kinds = _fields._require_preference_side_kinds
+_require_kind_contracts = _fields.require_kind_contracts
+_require_preference_side_kinds = _fields.require_preference_side_kinds
 
 
 def _hosted_factory_row(raw: Mapping[str, Any], identity: tuple[str, str]) -> FactoryRow:

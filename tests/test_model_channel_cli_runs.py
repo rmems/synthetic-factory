@@ -53,7 +53,7 @@ class CandidateRuns(unittest.TestCase):
         ]
         with (
             mock.patch.object(openai_client, "chat_completions", return_value=response) as client,
-            mock.patch.object(generate, "_utc_now", return_value=STAMP),
+            mock.patch.object(generate, "utc_now", return_value=STAMP),
             mock.patch("sys.stdout", stdout),
             mock.patch("sys.stderr", stderr),
         ):

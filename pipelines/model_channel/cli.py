@@ -158,7 +158,7 @@ def record_stamp(accepted: list[dict[str, Any]]) -> str:
         stamp = meta.get("generated_at")
         if isinstance(stamp, str) and stamp:
             return stamp
-    return generate._utc_now()
+    return generate.utc_now()
 
 
 def _run_discover(args: argparse.Namespace) -> int:
@@ -222,18 +222,7 @@ def run(argv: list[str] | None = None) -> int:
             return _run_vllm_spec(args)
         if args.command == "ollama-spec":
             return _run_ollama_spec(args)
-    except (
-        generate.GenerateError,
-        policy.SourcePolicyError,
-        openrouter.OpenRouterError,
-        hyperagent.HyperagentError,
-        openai_client.OpenAIClientError,
-        vllm_mod.VLLMSpecError,
-        ollama_mod.OllamaSpecError,
-        OSError,
-        TypeError,
-        ValueError,
-    ) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
     parser.error(f"unknown command {args.command}")

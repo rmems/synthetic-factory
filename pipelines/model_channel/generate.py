@@ -37,6 +37,10 @@ from .candidate import (
     strip_untrainable,
 )
 
+contains_self_certify = _contains_self_certify
+utc_now = _utc_now
+
+
 if __name__.startswith("pipelines."):
     from ..operator_paths import KIND_DESTINATION, operator_path
 else:
@@ -193,7 +197,7 @@ def serving_provider(response: Mapping[str, Any]) -> str:
 
 def _accepted_content(content: str) -> dict:
     record = _extract_json_object(content)
-    if _contains_self_certify(record):
+    if contains_self_certify(record):
         raise GenerateError("candidate attempted to self-certify oracle or training truth")
     record = strip_untrainable(record)
     _require_episode(record)
@@ -242,7 +246,7 @@ def generate_candidate(path_id: str, task: Mapping[str, Any], **kwargs) -> dict[
     row = policy.reviewed_row(path_id)
     if row["channel"] == "hyperagent":
         return _generate_hyperagent(row, task, options)
-    stamp = options.generated_at or _utc_now()
+    stamp = options.generated_at or utc_now()
     evidence = _route_evidence(row, options, stamp)
     response = _completion(row, task, options)
     context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)

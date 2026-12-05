@@ -333,7 +333,7 @@ class ModelChannelGenerateTests(unittest.TestCase):
         self.assertNotIn("thought", stripped)
         self.assertNotIn("training_ready", stripped)
         self.assertEqual(stripped["goal"], "visible  goal")
-        self.assertTrue(generate._contains_self_certify(dirty))
+        self.assertTrue(generate.contains_self_certify(dirty))
 
         content = json.dumps(episode_payload(training_ready=True))
         with (

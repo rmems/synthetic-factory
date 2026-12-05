@@ -293,5 +293,15 @@ def _require_preference_side_kinds(
         )
 
 
+apply_field_rules = _apply_field_rules
+PATH_RULES = _PATH_RULES
+RIGHTS_VOCABULARY_RULES = _RIGHTS_VOCABULARY_RULES
+MODEL_CHANNEL_RIGHTS_RULES = _MODEL_CHANNEL_RIGHTS_RULES
+SHAPE_RULES = _SHAPE_RULES
+PREFERENCE_SIDE_RULES = _PREFERENCE_SIDE_RULES
+require_kind_contracts = _require_kind_contracts
+require_preference_side_kinds = _require_preference_side_kinds
+
+
 if __package__:
     _expose_package_sibling(__name__)
