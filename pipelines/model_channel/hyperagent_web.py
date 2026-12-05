@@ -201,11 +201,7 @@ def _validate_approval_review(approval: Mapping[str, Any], row: Mapping[str, Any
 
 
 def _positive_int(value: object) -> TypeGuard[int]:
-    if not isinstance(value, int):
-        return False
-    if isinstance(value, bool):
-        return False
-    return value > 0
+    return type(value) is int and value > 0
 
 
 def _validate_manifest(manifest: Mapping[str, Any], task_digest: str) -> None:
@@ -307,6 +303,29 @@ def _load_provider_evidence(path: Path | None) -> tuple[dict[str, Any], str] | N
     if revision is not None:
         _git_revision(revision, "independent serving-provider evidence model_revision")
     return evidence, _sha256_bytes(raw)
+
+
+def _validate_evidence_binding(
+    evidence: Mapping[str, Any],
+    loaded: LoadedWebArtifacts,
+) -> None:
+    artifact_digest = evidence.get("records_artifact_sha256")
+    if artifact_digest is not None:
+        _digest(artifact_digest, "independent serving-provider evidence records_artifact_sha256")
+        _require(
+            artifact_digest == loaded.artifact_sha256,
+            "independent serving-provider evidence is not bound to the records artifact",
+        )
+    thread_id = evidence.get("thread_id")
+    if thread_id is not None:
+        _require(
+            thread_id == loaded.manifest["thread_id"],
+            "independent serving-provider evidence is not bound to the web thread",
+        )
+    _require(
+        artifact_digest is not None or thread_id is not None,
+        "independent serving-provider evidence must bind the exact thread or records artifact",
+    )
 
 
 def _revision_status(evidence: Mapping[str, Any] | None) -> tuple[str, str]:
@@ -431,6 +450,8 @@ def _web_provenance(
 ) -> WebProvenance:
     loaded_evidence = _load_provider_evidence(loaded.paths.provider_evidence)
     provider_evidence = loaded_evidence[0] if loaded_evidence is not None else None
+    if provider_evidence is not None:
+        _validate_evidence_binding(provider_evidence, loaded)
     evidence_sha256 = loaded_evidence[1] if loaded_evidence is not None else None
     revision, revision_status = _revision_status(provider_evidence)
     serving_provider, provider_status = _provider_status(provider_evidence)

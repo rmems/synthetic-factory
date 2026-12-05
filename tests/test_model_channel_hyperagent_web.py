@@ -118,6 +118,9 @@ class HyperagentWebIngestionTests(unittest.TestCase):
                 "provider": "DeepSeek",
                 "model_identity": "DeepSeek V4.1 Flash",
                 "model_revision": hyperagent_web.DEEPSEEK_FLASH_1017_REVISION,
+                "records_artifact_sha256": hashlib.sha256(
+                    records_path.read_bytes(),
+                ).hexdigest(),
                 "captured_at": "2026-12-05T02:05:00Z",
                 "source": "https://provider.example/model-response",
             }))
@@ -137,6 +140,25 @@ class HyperagentWebIngestionTests(unittest.TestCase):
         )
         self.assertEqual(meta["hyperagent_provider_evidence_captured_at"], "2026-12-05T02:05:00Z")
         self.assertEqual(records[0]["_generation"]["usage"], {})
+
+    def test_unbound_provider_evidence_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            records_path, manifest_path = web_bundle(root)
+            evidence = root / "provider-evidence.json"
+            evidence.write_text(json.dumps({
+                "schema": "hyperagent-web-provider-evidence-v1",
+                "provider": "DeepSeek",
+                "model_identity": "DeepSeek V4.1 Flash",
+                "records_artifact_sha256": "0" * 64,
+                "captured_at": "2026-12-05T02:05:00Z",
+                "source": "https://provider.example/model-response",
+            }))
+            with self.assertRaisesRegex(
+                hyperagent_web.HyperagentWebError,
+                "not bound to the records artifact",
+            ):
+                ingest(records_path, manifest_path, evidence)
 
     def test_task_provenance_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:

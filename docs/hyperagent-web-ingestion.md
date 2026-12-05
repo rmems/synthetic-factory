@@ -96,12 +96,15 @@ approval-scope reason.
 
 If independent evidence exists outside the generated artifact, pass it with
 `--provider-evidence`. It must be a `hyperagent-web-provider-evidence-v1` JSON
-object with `provider`, `source`, `captured_at`, `model_identity`, and optional
-`model_revision`. A revision is accepted only when it matches the pinned 1017
-checkpoint revision; a mismatch fails closed. Absent evidence remains
-unresolved rather than being filled in. When evidence is accepted, the
-candidate metadata retains its SHA-256, source, and capture timestamp so the
-`independently_evidenced` / `independently_verified` claims remain auditable.
+object with `provider`, `source`, `captured_at`, `model_identity`, optional
+`model_revision`, and a binding to the exact capture through either
+`records_artifact_sha256` or `thread_id`. At least one binding field is
+required; when present, it must match the artifact or thread being ingested. A
+revision is accepted only when it matches the pinned 1017 checkpoint revision;
+a mismatch fails closed. Absent evidence remains unresolved rather than being
+filled in. When evidence is accepted, the candidate metadata retains its
+SHA-256, source, and capture timestamp so the `independently_evidenced` /
+`independently_verified` claims remain auditable.
 
 ## Rights scope
 
