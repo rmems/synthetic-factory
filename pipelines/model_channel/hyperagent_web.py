@@ -36,6 +36,12 @@ EXPECTED_MODEL_IDENTITY = "DeepSeek V4.1 Flash"
 DEEPSEEK_FLASH_1017_REVISION = "08c8657f02291e11b6f6b63e0e16014f8e748518"
 WEB_MANIFEST_LABEL = "web manifest"
 PROVIDER_EVIDENCE_LABEL = "independent serving-provider evidence"
+PROVIDER_CLAIM_KEYS = frozenset({
+    "serving_provider",
+    "hyperagent_provider_evidence_sha256",
+    "hyperagent_provider_evidence_source",
+    "hyperagent_provider_evidence_captured_at",
+})
 
 
 @dataclass(frozen=True)
@@ -395,7 +401,11 @@ def _attach_meta(
     meta = result.get("meta")
     if meta is not None and not isinstance(meta, dict):
         raise HyperagentWebError("candidate episode meta must be an object when present")
-    merged = dict(meta or {})
+    merged = {
+        key: value
+        for key, value in dict(meta or {}).items()
+        if key not in PROVIDER_CLAIM_KEYS
+    }
     merged.update(_provenance_meta(envelope, provenance))
     if provenance.serving_provider is not None:
         merged["serving_provider"] = provenance.serving_provider

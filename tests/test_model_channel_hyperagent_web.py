@@ -108,6 +108,21 @@ class HyperagentWebIngestionTests(unittest.TestCase):
             evidence["hyperagent_web_scope_review_sha256"],
         )
 
+    def test_untrusted_provider_claims_in_generated_meta_do_not_survive(self):
+        record = episode_payload(meta={
+            "serving_provider": "DeepSeek",
+            "hyperagent_provider_evidence_sha256": "0" * 64,
+            "hyperagent_provider_evidence_source": "model invented evidence",
+            "hyperagent_provider_evidence_captured_at": "2026-12-05T02:05:00Z",
+        })
+        with tempfile.TemporaryDirectory() as temp:
+            records_path, manifest_path = web_bundle(Path(temp), [record])
+            records = ingest(records_path, manifest_path)
+        meta = records[0]["meta"]
+        for key in hyperagent_web.PROVIDER_CLAIM_KEYS:
+            self.assertNotIn(key, meta)
+        self.assertEqual(meta["hyperagent_serving_provider_status"], "unresolved")
+
     def test_independent_provider_evidence_verifies_revision_without_inventing_usage(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
