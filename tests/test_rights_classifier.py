@@ -10,8 +10,7 @@ import subprocess  # nosec B404 -- tests execute only a fixed Python interpreter
 import sys
 import unittest
 
-from rights_test_support import SpoofedString
-from test_rights_policy import (
+from rights_policy_support import (
     MAPPING,
     PIPELINES,
     RIGHTS_POLICY_SPEC,
@@ -21,6 +20,7 @@ from test_rights_policy import (
     rights_classifier,
     rights_policy,
 )
+from rights_test_support import SpoofedString
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")

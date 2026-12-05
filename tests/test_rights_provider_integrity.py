@@ -7,13 +7,19 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.test_curate_identity_rights import (
-    _attested_procedural_row, _load_temp_registry, _registry_payload, identity,
-)
-from tests.test_rights_policy import (
-    mutable_policy_document, rights_policy, rights_classifier, RightsPolicyHarness,
-)
 from pipelines import curate_identity_registry_sources as source_pins
+from tests.rights_policy_support import (
+    RightsPolicyHarness,
+    mutable_policy_document,
+    rights_classifier,
+    rights_policy,
+)
+from tests.test_curate_identity_rights import (
+    _attested_procedural_row,
+    _load_temp_registry,
+    _registry_payload,
+    identity,
+)
 
 
 def _reviewed_simulator_row():

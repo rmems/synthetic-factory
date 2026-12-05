@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from test_rights_policy import (
+from rights_policy_support import (
     RIGHTS_POLICY_SPEC,
     RightsPolicyHarness,
     mutable_policy_document,

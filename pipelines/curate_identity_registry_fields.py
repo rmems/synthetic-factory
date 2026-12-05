@@ -14,7 +14,6 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
-    from . import _expose_package_sibling
     from .curate_identity_json import IdentityCurationError
     from .record_kind import PREFERENCE_SIDE_KINDS, SUPPORTED_RECORD_KINDS
     from .rights_mapping import (
@@ -28,7 +27,7 @@ if TYPE_CHECKING:
         RIGHTS_PROFILE_IDS,
     )
 elif __package__:
-    from . import _assert_direct_sibling, _expose_package_sibling
+    from . import _assert_direct_sibling
 
     _assert_direct_sibling("curate_identity_registry_fields")
     from .curate_identity_json import IdentityCurationError
@@ -319,4 +318,6 @@ require_preference_side_kinds = _require_preference_side_kinds
 
 
 if __package__:
+    from . import _expose_package_sibling
+
     _expose_package_sibling(__name__)

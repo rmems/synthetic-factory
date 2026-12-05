@@ -16,7 +16,6 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
-    from . import _expose_package_sibling
     from . import curate_identity_json as _identity_json
     from . import curate_identity_registry_evidence as _evidence
     from . import curate_identity_registry_fields as _fields
@@ -31,7 +30,7 @@ if TYPE_CHECKING:
         RIGHTS_CHANNELS,
     )
 elif __package__:
-    from . import _assert_direct_sibling, _expose_package_sibling
+    from . import _assert_direct_sibling
 
     _assert_direct_sibling("curate_identity_registry_rows")
     from . import curate_identity_json as _identity_json
@@ -531,4 +530,6 @@ def _parse_oracle_procedural_row(raw: Any, index: int) -> FactoryRow:
 
 
 if __package__:
+    from . import _expose_package_sibling
+
     _expose_package_sibling(__name__)

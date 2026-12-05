@@ -9,13 +9,13 @@ import copy
 import json
 import unittest
 
-from rights_test_support import SpoofedString
-from test_rights_policy import (
+from rights_policy_support import (
     RIGHTS_POLICY_SPEC,
     _policy_item,
     mutable_policy_document,
     rights_policy,
 )
+from rights_test_support import SpoofedString
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")
