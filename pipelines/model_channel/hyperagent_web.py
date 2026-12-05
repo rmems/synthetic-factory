@@ -4,114 +4,47 @@ The website lane is separate from the MCP thread lane. Website artifacts are
 research candidates unless independently captured evidence resolves the model
 revision and serving provider; unresolved provenance remains training-blocked.
 """
+
 from __future__ import annotations
 
-import argparse
-import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any
 
 from . import hyperagent
 from ._contract import bind_import_twin, check_episode, load_strict_json
 from .candidate import _contains_self_certify, strip_untrainable
 from .generate import GenerateError, task_sha256
+from .hyperagent_web_evidence import (
+    _load_provider_evidence,
+    _provider_status,
+    _revision_status,
+    _validate_evidence_binding,
+)
+from .hyperagent_web_types import (
+    DEEPSEEK_FLASH_1017_REVISION as DEEPSEEK_FLASH_1017_REVISION,
+    EXPECTED_MODEL_IDENTITY,
+    PROVIDER_CLAIM_KEYS,
+    WEB_MANIFEST_LABEL,
+    WEB_ROW_PATH_ID,
+    HyperagentWebError,
+    LoadedWebArtifacts,
+    WebArtifactPaths,
+    WebProvenance,
+    _digest,
+    _json_object,
+    _positive_int,
+    _read_confined,
+    _require,
+    _required_text,
+    _sha256_bytes,
+    _timestamp,
+)
 
 if __name__.startswith("pipelines."):
-    from ..operator_paths import operator_path
     from ..strict_jsonl import strict_lf_jsonl_lines
 else:
-    from operator_paths import operator_path
     from strict_jsonl import strict_lf_jsonl_lines
-
-
-class HyperagentWebError(ValueError):
-    """A Hyperagent website artifact or its provenance failed closed."""
-
-
-WEB_ROW_PATH_ID = "hyperagent-web-deepseek-v4.1-flash-factory"
-EXPECTED_MODEL_IDENTITY = "DeepSeek V4.1 Flash"
-DEEPSEEK_FLASH_1017_REVISION = "08c8657f02291e11b6f6b63e0e16014f8e748518"
-WEB_MANIFEST_LABEL = "web manifest"
-PROVIDER_EVIDENCE_LABEL = "independent serving-provider evidence"
-PROVIDER_CLAIM_KEYS = frozenset({
-    "serving_provider",
-    "hyperagent_provider_evidence_sha256",
-    "hyperagent_provider_evidence_source",
-    "hyperagent_provider_evidence_captured_at",
-})
-
-
-@dataclass(frozen=True)
-class WebArtifactPaths:
-    """Downloaded website artifact locations used for one ingestion."""
-
-    records_jsonl: Path
-    manifest: Path
-    provider_evidence: Path | None = None
-
-
-@dataclass(frozen=True)
-class LoadedWebArtifacts:
-    """Validated artifact bytes and their parsed strict JSONL lines."""
-
-    manifest: Mapping[str, Any]
-    lines: list[str]
-    paths: WebArtifactPaths
-    artifact_sha256: str
-    manifest_sha256: str
-
-
-@dataclass(frozen=True)
-class WebProvenance:
-    """Validated batch provenance shared by every web-ingested record."""
-
-    row: Mapping[str, Any]
-    manifest: Mapping[str, Any]
-    task_digest: str
-    artifact_sha256: str
-    manifest_sha256: str
-    revision: str
-    revision_status: str
-    serving_provider: str | None
-    provider_status: str
-    provider_evidence_sha256: str | None
-    provider_evidence_source: str | None
-    provider_evidence_captured_at: str | None
-    approval_reason: str
-
-
-def _require(condition: bool, message: str) -> None:
-    if not condition:
-        raise HyperagentWebError(message)
-
-
-def _nonblank(value: object) -> TypeGuard[str]:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _required_text(payload: Mapping[str, Any], key: str, where: str) -> str:
-    value = payload.get(key)
-    if not _nonblank(value):
-        raise HyperagentWebError(f"{where} must record nonempty {key}")
-    return value.strip()
-
-
-def _sha256_bytes(raw: bytes) -> str:
-    return hashlib.sha256(raw).hexdigest()
-
-
-def _read_confined(path: Path, argument: str, description: str) -> bytes:
-    try:
-        confined = operator_path(path, argument=argument)
-    except argparse.ArgumentTypeError as exc:
-        raise HyperagentWebError(str(exc)) from exc
-    try:
-        return confined.read_bytes()
-    except OSError as exc:
-        raise HyperagentWebError(f"{description} unreadable: {exc}") from exc
 
 
 def artifact_record_count(path: Path) -> int:
@@ -121,49 +54,6 @@ def artifact_record_count(path: Path) -> int:
     except HyperagentWebError:
         return 0
     return sum(1 for line in raw.splitlines() if line.strip())
-
-
-def _json_object(raw: bytes, description: str) -> dict[str, Any]:
-    try:
-        payload = load_strict_json(raw.decode("utf-8"))
-    except ValueError as exc:
-        raise HyperagentWebError(f"{description} invalid: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise HyperagentWebError(f"{description} must be a JSON object")
-    return payload
-
-
-def _timestamp(value: object, where: str) -> str:
-    if not _nonblank(value):
-        raise HyperagentWebError(f"{where} must record a generation timestamp")
-    text = value.strip()
-    try:
-        parsed = datetime.fromisoformat(text)
-        if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:
-            raise ValueError("timestamp must be timezone-aware")
-    except ValueError as exc:
-        raise HyperagentWebError(f"{where} generation timestamp is not ISO-8601") from exc
-    return text
-
-
-def _lower_hex(value: object, length: int) -> TypeGuard[str]:
-    if not isinstance(value, str):
-        return False
-    if len(value) != length:
-        return False
-    return all(char in "0123456789abcdef" for char in value)
-
-
-def _digest(value: object, where: str) -> str:
-    if not _lower_hex(value, 64):
-        raise HyperagentWebError(f"{where} must record a lowercase SHA-256 digest")
-    return value
-
-
-def _git_revision(value: object, where: str) -> str:
-    if not _lower_hex(value, 40):
-        raise HyperagentWebError(f"{where} must record a lowercase git revision")
-    return value
 
 
 def _validate_row(row: Mapping[str, Any]) -> None:
@@ -204,12 +94,6 @@ def _validate_approval_review(approval: Mapping[str, Any], row: Mapping[str, Any
             "unresolved pending independent review"
         )
     return "pinned Hyperagent approval is bound to hyperagent_mcp_thread, not hyperagent_web"
-
-
-def _positive_int(value: object) -> TypeGuard[int]:
-    if isinstance(value, bool):
-        return False
-    return isinstance(value, int) and value > 0
 
 
 def _validate_manifest(manifest: Mapping[str, Any], task_digest: str) -> None:
@@ -291,68 +175,6 @@ def _candidate(envelope: Mapping[str, Any], line: int) -> dict[str, Any]:
     return candidate
 
 
-def _load_provider_evidence(path: Path | None) -> tuple[dict[str, Any], str] | None:
-    if path is None:
-        return None
-    raw = _read_confined(path, "--provider-evidence", PROVIDER_EVIDENCE_LABEL)
-    evidence = _json_object(raw, PROVIDER_EVIDENCE_LABEL)
-    _require(
-        evidence.get("schema") == "hyperagent-web-provider-evidence-v1",
-        "unknown independent serving-provider evidence schema",
-    )
-    _required_text(evidence, "provider", PROVIDER_EVIDENCE_LABEL)
-    _required_text(evidence, "source", PROVIDER_EVIDENCE_LABEL)
-    _timestamp(evidence.get("captured_at"), PROVIDER_EVIDENCE_LABEL)
-    _require(
-        evidence.get("model_identity") == EXPECTED_MODEL_IDENTITY,
-        "independent serving-provider evidence does not name the website model",
-    )
-    revision = evidence.get("model_revision")
-    if revision is not None:
-        _git_revision(revision, "independent serving-provider evidence model_revision")
-    return evidence, _sha256_bytes(raw)
-
-
-def _validate_evidence_binding(
-    evidence: Mapping[str, Any],
-    loaded: LoadedWebArtifacts,
-) -> None:
-    artifact_digest = evidence.get("records_artifact_sha256")
-    if artifact_digest is not None:
-        _digest(artifact_digest, "independent serving-provider evidence records_artifact_sha256")
-        _require(
-            artifact_digest == loaded.artifact_sha256,
-            "independent serving-provider evidence is not bound to the records artifact",
-        )
-    thread_id = evidence.get("thread_id")
-    if thread_id is not None:
-        _require(
-            thread_id == loaded.manifest["thread_id"],
-            "independent serving-provider evidence is not bound to the web thread",
-        )
-    _require(
-        artifact_digest is not None or thread_id is not None,
-        "independent serving-provider evidence must bind the exact thread or records artifact",
-    )
-
-
-def _revision_status(evidence: Mapping[str, Any] | None) -> tuple[str, str]:
-    if evidence is None or evidence.get("model_revision") is None:
-        return "unresolved", "unresolved"
-    revision = evidence["model_revision"]
-    _require(
-        revision == DEEPSEEK_FLASH_1017_REVISION,
-        "independent model revision evidence does not match the pinned 1017 checkpoint",
-    )
-    return revision, "independently_verified"
-
-
-def _provider_status(evidence: Mapping[str, Any] | None) -> tuple[str | None, str]:
-    if evidence is None:
-        return None, "unresolved"
-    return str(evidence["provider"]), "independently_evidenced"
-
-
 def _provenance_meta(envelope: Mapping[str, Any], provenance: WebProvenance) -> dict[str, Any]:
     row = provenance.row
     manifest = provenance.manifest
@@ -402,9 +224,7 @@ def _attach_meta(
     if meta is not None and not isinstance(meta, dict):
         raise HyperagentWebError("candidate episode meta must be an object when present")
     merged = {
-        key: value
-        for key, value in dict(meta or {}).items()
-        if key not in PROVIDER_CLAIM_KEYS
+        key: value for key, value in dict(meta or {}).items() if key not in PROVIDER_CLAIM_KEYS
     }
     merged.update(_provenance_meta(envelope, provenance))
     if provenance.serving_provider is not None:
