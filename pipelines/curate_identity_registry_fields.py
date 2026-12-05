@@ -9,8 +9,9 @@ the reviewed-rights and kind-contract checks.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import PurePosixPath
-from typing import Any, Callable, Mapping, NamedTuple
+from typing import Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
