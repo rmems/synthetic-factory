@@ -1,5 +1,6 @@
 """CLI generation reports candidate refusals and publishes complete runs."""
 
+import importlib
 import json
 import tempfile
 import unittest
@@ -9,15 +10,14 @@ from unittest import mock
 
 from pipelines.model_channel import cli, generate, openai_client
 
-from test_model_channel import (
-    FLASH_HYPERAGENT,
-    HYPERAGENT_EVIDENCE,
-    NANO,
-    PHI,
-    TASK,
-    episode_payload,
-    hyperagent_output,
-)
+_test_model_channel = importlib.import_module("test_model_channel")
+FLASH_HYPERAGENT = _test_model_channel.FLASH_HYPERAGENT
+HYPERAGENT_EVIDENCE = _test_model_channel.HYPERAGENT_EVIDENCE
+NANO = _test_model_channel.NANO
+PHI = _test_model_channel.PHI
+TASK = _test_model_channel.TASK
+episode_payload = _test_model_channel.episode_payload
+hyperagent_output = _test_model_channel.hyperagent_output
 
 OUTSIDE_MSG = "outside the working, home and temp trees"
 
