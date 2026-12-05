@@ -22,7 +22,7 @@ from .hyperagent_web_evidence import (
     _validate_evidence_binding,
 )
 from .hyperagent_web_types import (
-    DEEPSEEK_FLASH_1017_REVISION as DEEPSEEK_FLASH_1017_REVISION,
+    DEEPSEEK_FLASH_1017_REVISION,
     EXPECTED_MODEL_IDENTITY,
     PROVIDER_CLAIM_KEYS,
     WEB_MANIFEST_LABEL,
@@ -40,6 +40,8 @@ from .hyperagent_web_types import (
     _sha256_bytes,
     _timestamp,
 )
+
+__all__ = ("DEEPSEEK_FLASH_1017_REVISION",)
 
 if __name__.startswith("pipelines."):
     from ..strict_jsonl import strict_lf_jsonl_lines
