@@ -5,11 +5,12 @@ parsers are optional operator configuration, never a requirement.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from ._contract import bind_import_twin
 from . import source_policy as policy
+from ._contract import bind_import_twin
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8000/v1"
 DEFAULT_MAX_MODEL_LEN = 8192

@@ -11,14 +11,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ._contract import bind_import_twin, dumps_exact_json, load_strict_json
-from . import generate
-from . import hyperagent
+from . import generate, hyperagent, openai_client, openrouter
 from . import ollama as ollama_mod
-from . import openai_client
-from . import openrouter
 from . import source_policy as policy
 from . import vllm as vllm_mod
+from ._contract import bind_import_twin, dumps_exact_json, load_strict_json
 
 if __name__.startswith("pipelines."):
     from ..operator_paths import confine_named, operator_path
@@ -95,7 +92,7 @@ def _input_object(path: Path, *, argument: str) -> dict:
         raise ValueError(str(exc)) from exc
     payload = load_strict_json(confined.read_bytes())
     if not isinstance(payload, dict):
-        raise ValueError(f"{confined} must contain a JSON object")
+        raise TypeError(f"{confined} must contain a JSON object")
     return payload
 
 
@@ -234,6 +231,7 @@ def run(argv: list[str] | None = None) -> int:
         vllm_mod.VLLMSpecError,
         ollama_mod.OllamaSpecError,
         OSError,
+        TypeError,
         ValueError,
     ) as exc:
         sys.stderr.write(f"{exc}\n")

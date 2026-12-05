@@ -10,25 +10,32 @@ import argparse
 import json
 import os
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from collections.abc import Mapping
 
-from ._contract import (
-    bind_import_twin, dumps_exact_json, exact_fraction, is_under_raw, rename_noreplace,
-)
+from . import accounting, hyperagent, openai_client, openrouter
 from . import ollama as ollama_spec
-from . import accounting
-from .candidate import (
-    GenerateError, _assistant_content, _contains_self_certify, _extract_json_object,
-    _require_episode, _sha256_text, _utc_now, strip_untrainable,
-)
-from . import hyperagent
-from . import openai_client
-from . import openrouter
 from . import source_policy as policy
 from . import vllm as vllm_spec
+from ._contract import (
+    bind_import_twin,
+    dumps_exact_json,
+    exact_fraction,
+    is_under_raw,
+    rename_noreplace,
+)
+from .candidate import (
+    GenerateError,
+    _assistant_content,
+    _contains_self_certify,
+    _extract_json_object,
+    _require_episode,
+    _sha256_text,
+    _utc_now,
+    strip_untrainable,
+)
 
 if __name__.startswith("pipelines."):
     from ..operator_paths import KIND_DESTINATION, operator_path

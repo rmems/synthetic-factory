@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import sys
 import tempfile
@@ -19,16 +20,16 @@ PIPELINES = REPO / "pipelines"
 sys.path.insert(0, str(PIPELINES))
 sys.path.insert(0, str(REPO / "tests"))
 
-import curate_identity as identity  # noqa: E402
-import rights_classifier  # noqa: E402
-import rights_policy  # noqa: E402
-import round_txn  # noqa: E402
-from round_txn_test_helpers import write_records  # noqa: E402
-from model_channel import generate  # noqa: E402
-from model_channel import hyperagent  # noqa: E402
-from model_channel import openrouter  # noqa: E402
-from model_channel import source_policy as policy  # noqa: E402
-from model_channel import vllm as vllm_mod  # noqa: E402
+identity = importlib.import_module("curate_identity")
+rights_classifier = importlib.import_module("rights_classifier")
+rights_policy = importlib.import_module("rights_policy")
+round_txn = importlib.import_module("round_txn")
+generate = importlib.import_module("model_channel.generate")
+hyperagent = importlib.import_module("model_channel.hyperagent")
+openrouter = importlib.import_module("model_channel.openrouter")
+policy = importlib.import_module("model_channel.source_policy")
+vllm_mod = importlib.import_module("model_channel.vllm")
+write_records = importlib.import_module("round_txn_test_helpers").write_records
 
 SNAPSHOT = REPO / "tests/fixtures/model-channel/openrouter-distillable-snapshot.json"
 TASK = {"goal": "repair a deterministic fixture that fails when the lock file exists"}
@@ -77,7 +78,7 @@ def hyperagent_output(path: Path, content: str, **overrides):
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         """Keep fixture-server traffic out of the test output."""
-        return
+        del _args
 
     def do_GET(self):
         if self.path == "/api/tags":

@@ -147,7 +147,10 @@ file_patterns = ["tests/**"]
 # surface itself, not copy-paste debt, and to the test suites that share
 # fixture/builder scaffolds. Every file pair must match for a fingerprint to
 # quiet, so the patterns cover the sibling modules the fingerprints pair
-# against, not just the files this PR adds.
+# against, not just the files this PR adds. Byte-pinned legal evidence is also
+# immutable: independent terms captures from one publisher necessarily share the
+# publisher's HTML shell and cannot be refactored without changing the evidence
+# digest.
 [[triage]]
 match.rules = ["qlty:similar-code"]
 match.file_patterns = [
@@ -155,6 +158,7 @@ match.file_patterns = [
   "tests/**/*.py",
   "scripts/**/*.py",
   ".claude/**/*.py",
+  "config/model-channel/evidence/*.html.txt",
 ]
 set.ignored = true
 

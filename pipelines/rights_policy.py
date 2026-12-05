@@ -117,7 +117,7 @@ class _EvidenceStatuses(NamedTuple):
     weight_publication_status: str
 
 
-class RightsAuthorization(NamedTuple):  # noqa: D203,D211
+class RightsAuthorization(NamedTuple):
     """One fully compiled verdict containing no mutable policy nodes."""
 
     intended_use: str

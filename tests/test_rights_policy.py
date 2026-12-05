@@ -16,7 +16,6 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parent.parent
 PIPELINES = ROOT / "pipelines"
 MAPPING = ROOT / "schemas" / "rights-policy-v1.mapping.json"

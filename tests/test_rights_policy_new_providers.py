@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-import unittest
 import json
+import unittest
 
 from test_rights_policy import (
     RIGHTS_POLICY_SPEC,

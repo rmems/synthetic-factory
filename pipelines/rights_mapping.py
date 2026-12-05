@@ -105,7 +105,7 @@ SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _STATE_PROTECTION_ERROR = "state protection requires a frozen slotted dataclass"
 
 
-class RightsPolicyError(ValueError):  # noqa: D203,D211
+class RightsPolicyError(ValueError):
     """Raised when rights policy or a rights envelope fails closed."""
 
 
@@ -151,7 +151,7 @@ def protect_frozen_slots(cls: type) -> type:
         raise TypeError(_STATE_PROTECTION_ERROR)
     slot_names = _validated_slot_names(slots)
     restorer = cast(Callable[[object, object], None], generated_setstate)
-    setattr(cls, "__setstate__", _guarded_state_restorer(cls, slot_names, restorer))
+    cls.__setstate__ = _guarded_state_restorer(cls, slot_names, restorer)
     return cls
 
 

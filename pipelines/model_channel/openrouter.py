@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from collections.abc import Mapping
 from typing import Any
 
 from ._contract import bind_import_twin, freeze, load_strict_json
@@ -23,6 +23,7 @@ else:
     from operator_paths import operator_path
 
 DISTILLABLE_URL = "https://openrouter.ai/api/v1/models?distillable=true"
+EXACT_MODEL_ID_ERROR = "OpenRouter model id must be an exact non-empty tag"
 
 
 class OpenRouterError(ValueError):
@@ -74,11 +75,11 @@ def load_snapshot(path: Path, *, argument: str = "--openrouter-snapshot") -> Map
 
 def _require_exact_text(model_id: str) -> None:
     if not isinstance(model_id, str):
-        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+        raise OpenRouterError(EXACT_MODEL_ID_ERROR)
     if not model_id.strip():
-        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+        raise OpenRouterError(EXACT_MODEL_ID_ERROR)
     if model_id != model_id.strip():
-        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+        raise OpenRouterError(EXACT_MODEL_ID_ERROR)
 
 
 def _require_no_alias(model_id: str) -> None:
