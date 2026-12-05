@@ -81,7 +81,7 @@ def _timestamp(value: object, where: str) -> str:
         raise HyperagentWebError(f"{where} must record a generation timestamp")
     text = value.strip()
     try:
-        datetime.fromisoformat(text.replace("Z", "+00:00"))
+        datetime.fromisoformat(text)
     except ValueError as exc:
         raise HyperagentWebError(f"{where} generation timestamp is not ISO-8601") from exc
     return text
