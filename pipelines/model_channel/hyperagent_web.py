@@ -201,7 +201,9 @@ def _validate_approval_review(approval: Mapping[str, Any], row: Mapping[str, Any
 
 
 def _positive_int(value: object) -> TypeGuard[int]:
-    return type(value) is int and value > 0
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) and value > 0
 
 
 def _validate_manifest(manifest: Mapping[str, Any], task_digest: str) -> None:
