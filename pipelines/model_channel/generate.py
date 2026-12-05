@@ -51,6 +51,10 @@ def task_sha256(task: Mapping[str, Any]) -> str:
     return _sha256_text(encoded)
 
 
+def _nonnegative_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _usage(response: Mapping[str, Any]) -> dict[str, Any]:
     usage = response.get("usage")
     if not isinstance(usage, dict):
@@ -58,7 +62,7 @@ def _usage(response: Mapping[str, Any]) -> dict[str, Any]:
     kept: dict[str, Any] = {}
     for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
         value = usage.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        if _nonnegative_int(value):
             kept[key] = value
     cost = usage.get("cost")
     exact_cost = exact_fraction(cost)
