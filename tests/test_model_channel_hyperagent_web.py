@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -122,6 +123,41 @@ class HyperagentWebIngestionTests(unittest.TestCase):
         for key in hyperagent_web.PROVIDER_CLAIM_KEYS:
             self.assertNotIn(key, meta)
         self.assertEqual(meta["hyperagent_serving_provider_status"], "unresolved")
+
+    def test_duplicate_episode_ids_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            records_path, manifest_path = web_bundle(
+                Path(temp), [episode_payload(), episode_payload()]
+            )
+            with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "duplicates episode id"):
+                ingest(records_path, manifest_path)
+
+    def test_failed_multi_record_web_ingest_reconciles_rejected_count(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            records_path, manifest_path = web_bundle(root, [episode_payload(), episode_payload()])
+            wrong_task = dict(TASK)
+            wrong_task["goal"] = "different task"
+            task_path = root / "wrong-task.json"
+            task_path.write_text(json.dumps(wrong_task), encoding="utf-8")
+            stdout, stderr = sys.modules["io"].StringIO(), sys.modules["io"].StringIO()
+            argv = [
+                "ingest-hyperagent-web",
+                "--task", str(task_path),
+                "--records-jsonl", str(records_path),
+                "--manifest", str(manifest_path),
+                "--hyperagent-evidence", str(HYPERAGENT_EVIDENCE),
+                "--out", str(root / "out"),
+                "--json",
+            ]
+            with unittest.mock.patch("sys.stdout", stdout), unittest.mock.patch("sys.stderr", stderr):
+                code = cli.run(argv)
+            self.assertEqual(code, 2)
+            summary = json.loads(stdout.getvalue())
+            self.assertEqual(
+                (summary["attempted"], summary["accepted"], summary["rejected"]),
+                (2, 0, 2),
+            )
 
     def test_independent_provider_evidence_verifies_revision_without_inventing_usage(self):
         with tempfile.TemporaryDirectory() as temp:

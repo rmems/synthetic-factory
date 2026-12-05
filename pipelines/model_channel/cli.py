@@ -219,6 +219,7 @@ def _run_web_ingest(args: argparse.Namespace) -> int:
         records=accepted,
         attempted=attempted,
         rejected=rejected,
+        rejected_count=attempted - len(accepted),
         produced_at=args.produced_at or record_stamp(accepted),
     )
     _print(summary, args.json)

@@ -277,6 +277,7 @@ class RunOutput:
     attempted: int
     rejected: list[str]
     produced_at: str
+    rejected_count: int | None = None
 
 
 def write_run(out_dir: Path, **kwargs) -> dict[str, Any]:
@@ -337,7 +338,9 @@ def _run_summary(output: RunOutput) -> dict[str, Any]:
         "produced_at": output.produced_at,
         "attempted": output.attempted,
         "accepted": len(output.records),
-        "rejected": len(output.rejected),
+        "rejected": (
+            len(output.rejected) if output.rejected_count is None else output.rejected_count
+        ),
         "rejected_reasons": output.rejected,
         "candidate_only": True,
         "self_certified_oracle": False,

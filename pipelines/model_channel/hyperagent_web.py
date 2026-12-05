@@ -493,6 +493,7 @@ def _ingest_records(
     provenance: WebProvenance,
 ) -> list[dict[str, Any]]:
     records = []
+    seen_ids = set()
     for line, text in enumerate(loaded.lines, 1):
         try:
             payload = load_strict_json(text)
@@ -505,6 +506,10 @@ def _ingest_records(
             task_digest=provenance.task_digest,
         )
         candidate = _candidate(envelope, line)
+        record_id = candidate.get("id")
+        if record_id in seen_ids:
+            raise HyperagentWebError(f"web records line {line} duplicates episode id {record_id!r}")
+        seen_ids.add(record_id)
         records.append(_attach_meta(candidate, envelope, provenance))
     return records
 

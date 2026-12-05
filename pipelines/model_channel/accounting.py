@@ -32,13 +32,13 @@ def _usage_mappings(records: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]
 def _token_totals(usages: list[Mapping[str, Any]]) -> dict[str, int]:
     totals = {}
     for key in _TOKEN_KEYS:
-        total = sum(
+        values = [
             usage[key]
             for usage in usages
             if _plain_int(usage.get(key)) and usage[key] >= 0
-        )
-        if total:
-            totals[key] = total
+        ]
+        if values:
+            totals[key] = sum(values)
     return totals
 
 

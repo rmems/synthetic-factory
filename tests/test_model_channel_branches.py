@@ -216,6 +216,11 @@ class ModelChannelAcceptedPaths(unittest.TestCase):
         )
         negative_only = {"_generation": {"usage": {"prompt_tokens": -3, "cost": -0.25}}}
         self.assertEqual(accounting.generation_accounting([negative_only]), {})
+        zero_usage = {"_generation": {"usage": {"prompt_tokens": 0, "completion_tokens": 0}}}
+        self.assertEqual(
+            accounting.generation_accounting([zero_usage]),
+            {"prompt_tokens": 0, "completion_tokens": 0},
+        )
 
 
 class ModelChannelCli(unittest.TestCase):
