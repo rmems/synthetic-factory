@@ -99,7 +99,9 @@ If independent evidence exists outside the generated artifact, pass it with
 object with `provider`, `source`, `captured_at`, `model_identity`, and optional
 `model_revision`. A revision is accepted only when it matches the pinned 1017
 checkpoint revision; a mismatch fails closed. Absent evidence remains
-unresolved rather than being filled in.
+unresolved rather than being filled in. When evidence is accepted, the
+candidate metadata retains its SHA-256, source, and capture timestamp so the
+`independently_evidenced` / `independently_verified` claims remain auditable.
 
 ## Rights scope
 

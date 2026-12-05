@@ -62,13 +62,16 @@ def web_bundle(root: Path, records=None, **manifest_overrides):
 
 def ingest(records_path, manifest_path, provider_evidence=None):
     approval = hyperagent_web.load_approval(HYPERAGENT_EVIDENCE)
+    artifacts = hyperagent_web.WebArtifactPaths(
+        records_jsonl=records_path,
+        manifest=manifest_path,
+        provider_evidence=provider_evidence,
+    )
     return hyperagent_web.ingest_web_artifacts(
         task=TASK,
-        records_jsonl=records_path,
-        manifest_path=manifest_path,
+        artifacts=artifacts,
         row=ROW,
         approval=approval,
-        provider_evidence_path=provider_evidence,
     )
 
 
@@ -119,10 +122,20 @@ class HyperagentWebIngestionTests(unittest.TestCase):
                 "source": "https://provider.example/model-response",
             }))
             records = ingest(records_path, manifest_path, evidence)
+            evidence_sha = hashlib.sha256(evidence.read_bytes()).hexdigest()
         meta = records[0]["meta"]
         self.assertEqual(meta["model_revision"], hyperagent_web.DEEPSEEK_FLASH_1017_REVISION)
         self.assertEqual(meta["model_revision_status"], "independently_verified")
         self.assertEqual(meta["serving_provider"], "DeepSeek")
+        self.assertEqual(
+            meta["hyperagent_provider_evidence_sha256"],
+            evidence_sha,
+        )
+        self.assertEqual(
+            meta["hyperagent_provider_evidence_source"],
+            "https://provider.example/model-response",
+        )
+        self.assertEqual(meta["hyperagent_provider_evidence_captured_at"], "2026-12-05T02:05:00Z")
         self.assertEqual(records[0]["_generation"]["usage"], {})
 
     def test_task_provenance_mismatch_fails_closed(self):

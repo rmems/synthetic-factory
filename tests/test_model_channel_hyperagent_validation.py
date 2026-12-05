@@ -40,6 +40,7 @@ class HyperagentValidationTests(unittest.TestCase):
                 ("schema", "other", "unknown Hyperagent thread output schema"),
                 ("usage", [], "usage must be an object"),
                 ("prompt_task_sha256", " ", "nonempty prompt_task_sha256"),
+                ("generated_at", "not-a-time", "timezone-aware ISO-8601"),
             ):
                 broken = dict(valid)
                 broken[key] = value

@@ -81,6 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
     ospec.add_argument("--num-ctx", type=int, default=None)
     ospec.add_argument("--json", action="store_true")
 
+    _add_web_parser(commands)
+    return parser
+
+
+def _add_web_parser(commands) -> None:
     web = commands.add_parser(
         "ingest-hyperagent-web",
         help="validate native Hyperagent website JSONL and manifest artifacts",
@@ -93,7 +98,6 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--out", type=Path, required=True)
     web.add_argument("--produced-at", default=None)
     web.add_argument("--json", action="store_true")
-    return parser
 
 
 def _print(payload: Any, as_json: bool) -> None:
@@ -184,28 +188,24 @@ def record_stamp(accepted: list[dict[str, Any]]) -> str:
     return generate.utc_now()
 
 
-def _web_attempted(path: Path) -> int:
-    try:
-        return sum(1 for line in path.read_bytes().splitlines() if line.strip())
-    except OSError:
-        return 0
-
-
 def _run_web_ingest(args: argparse.Namespace) -> int:
     task = _input_object(args.task, argument="--task")
     row = policy.reviewed_row(hyperagent_web.WEB_ROW_PATH_ID)
     accepted: list[dict[str, Any]] = []
     rejected: list[str] = []
-    attempted = _web_attempted(args.records_jsonl)
+    attempted = hyperagent_web.artifact_record_count(args.records_jsonl)
     try:
         approval = hyperagent_web.load_approval(args.hyperagent_evidence)
+        artifacts = hyperagent_web.WebArtifactPaths(
+            records_jsonl=args.records_jsonl,
+            manifest=args.manifest,
+            provider_evidence=args.provider_evidence,
+        )
         accepted = hyperagent_web.ingest_web_artifacts(
             task=task,
-            records_jsonl=args.records_jsonl,
-            manifest_path=args.manifest,
+            artifacts=artifacts,
             row=row,
             approval=approval,
-            provider_evidence_path=args.provider_evidence,
         )
     except (
         hyperagent_web.HyperagentWebError,
@@ -273,25 +273,27 @@ def _run_ollama_spec(args: argparse.Namespace) -> int:
     return 0
 
 
+_COMMAND_RUNNERS = {
+    "generate": _run_generate,
+    "discover-openrouter": _run_discover,
+    "vllm-spec": _run_vllm_spec,
+    "ollama-spec": _run_ollama_spec,
+    "ingest-hyperagent-web": _run_web_ingest,
+}
+
+
 def run(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _confine_args(parser, args)
     try:
-        if args.command == "generate":
-            return _run_generate(args)
-        if args.command == "discover-openrouter":
-            return _run_discover(args)
-        if args.command == "vllm-spec":
-            return _run_vllm_spec(args)
-        if args.command == "ollama-spec":
-            return _run_ollama_spec(args)
-        if args.command == "ingest-hyperagent-web":
-            return _run_web_ingest(args)
+        runner = _COMMAND_RUNNERS.get(args.command)
+        if runner is None:
+            parser.error(f"unknown command {args.command}")
+        return runner(args)
     except (OSError, TypeError, ValueError) as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
-    parser.error(f"unknown command {args.command}")
 
 
 if __name__ == "__main__":

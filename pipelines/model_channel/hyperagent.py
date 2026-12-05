@@ -117,6 +117,15 @@ def _validate_output_schema(output: Mapping[str, Any]) -> None:
 def _validate_output_strings(output: Mapping[str, Any]) -> None:
     for key in ("agent_id", "thread_id", "generated_at", "content", "serving_provider"):
         output_text(output, key)
+    stamp = output_text(output, "generated_at")
+    try:
+        parsed = datetime.fromisoformat(stamp)
+        if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:
+            raise ValueError("timestamp must be timezone-aware")
+    except ValueError as exc:
+        raise HyperagentError(
+            "Hyperagent thread output generated_at must be timezone-aware ISO-8601"
+        ) from exc
 
 
 def _validate_output_identity(output: Mapping[str, Any], row: Mapping[str, Any]) -> None:

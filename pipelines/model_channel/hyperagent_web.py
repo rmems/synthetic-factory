@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -33,6 +34,47 @@ class HyperagentWebError(ValueError):
 WEB_ROW_PATH_ID = "hyperagent-web-deepseek-v4.1-flash-factory"
 EXPECTED_MODEL_IDENTITY = "DeepSeek V4.1 Flash"
 DEEPSEEK_FLASH_1017_REVISION = "08c8657f02291e11b6f6b63e0e16014f8e748518"
+WEB_MANIFEST_LABEL = "web manifest"
+PROVIDER_EVIDENCE_LABEL = "independent serving-provider evidence"
+
+
+@dataclass(frozen=True)
+class WebArtifactPaths:
+    """Downloaded website artifact locations used for one ingestion."""
+
+    records_jsonl: Path
+    manifest: Path
+    provider_evidence: Path | None = None
+
+
+@dataclass(frozen=True)
+class LoadedWebArtifacts:
+    """Validated artifact bytes and their parsed strict JSONL lines."""
+
+    manifest: Mapping[str, Any]
+    lines: list[str]
+    paths: WebArtifactPaths
+    artifact_sha256: str
+    manifest_sha256: str
+
+
+@dataclass(frozen=True)
+class WebProvenance:
+    """Validated batch provenance shared by every web-ingested record."""
+
+    row: Mapping[str, Any]
+    manifest: Mapping[str, Any]
+    task_digest: str
+    artifact_sha256: str
+    manifest_sha256: str
+    revision: str
+    revision_status: str
+    serving_provider: str | None
+    provider_status: str
+    provider_evidence_sha256: str | None
+    provider_evidence_source: str | None
+    provider_evidence_captured_at: str | None
+    approval_reason: str
 
 
 def _require(condition: bool, message: str) -> None:
@@ -66,10 +108,19 @@ def _read_confined(path: Path, argument: str, description: str) -> bytes:
         raise HyperagentWebError(f"{description} unreadable: {exc}") from exc
 
 
+def artifact_record_count(path: Path) -> int:
+    """Count nonblank physical records in a confined JSONL artifact."""
+    try:
+        raw = _read_confined(path, "--records-jsonl", "Hyperagent web records JSONL")
+    except HyperagentWebError:
+        return 0
+    return sum(1 for line in raw.splitlines() if line.strip())
+
+
 def _json_object(raw: bytes, description: str) -> dict[str, Any]:
     try:
         payload = load_strict_json(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except ValueError as exc:
         raise HyperagentWebError(f"{description} invalid: {exc}") from exc
     if not isinstance(payload, dict):
         raise HyperagentWebError(f"{description} must be a JSON object")
@@ -81,24 +132,30 @@ def _timestamp(value: object, where: str) -> str:
         raise HyperagentWebError(f"{where} must record a generation timestamp")
     text = value.strip()
     try:
-        datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:
+            raise ValueError("timestamp must be timezone-aware")
     except ValueError as exc:
         raise HyperagentWebError(f"{where} generation timestamp is not ISO-8601") from exc
     return text
 
 
+def _lower_hex(value: object, length: int) -> TypeGuard[str]:
+    if not isinstance(value, str):
+        return False
+    if len(value) != length:
+        return False
+    return all(char in "0123456789abcdef" for char in value)
+
+
 def _digest(value: object, where: str) -> str:
-    if not isinstance(value, str) or len(value) != 64 or any(
-        char not in "0123456789abcdef" for char in value
-    ):
+    if not _lower_hex(value, 64):
         raise HyperagentWebError(f"{where} must record a lowercase SHA-256 digest")
     return value
 
 
 def _git_revision(value: object, where: str) -> str:
-    if not isinstance(value, str) or len(value) != 40 or any(
-        char not in "0123456789abcdef" for char in value
-    ):
+    if not _lower_hex(value, 40):
         raise HyperagentWebError(f"{where} must record a lowercase git revision")
     return value
 
@@ -143,15 +200,23 @@ def _validate_approval_review(approval: Mapping[str, Any], row: Mapping[str, Any
     return "pinned Hyperagent approval is bound to hyperagent_mcp_thread, not hyperagent_web"
 
 
+def _positive_int(value: object) -> TypeGuard[int]:
+    if not isinstance(value, int):
+        return False
+    if isinstance(value, bool):
+        return False
+    return value > 0
+
+
 def _validate_manifest(manifest: Mapping[str, Any], task_digest: str) -> None:
     _require(
         manifest.get("schema") == "hyperagent-web-manifest-v1",
         "unknown Hyperagent web manifest schema",
     )
-    model = _required_text(manifest, "model_identity", "web manifest")
+    model = _required_text(manifest, "model_identity", WEB_MANIFEST_LABEL)
     _require(model == EXPECTED_MODEL_IDENTITY, "Hyperagent web artifact used a model fallback")
-    _required_text(manifest, "thread_id", "web manifest")
-    _timestamp(manifest.get("generated_at"), "web manifest")
+    _required_text(manifest, "thread_id", WEB_MANIFEST_LABEL)
+    _timestamp(manifest.get("generated_at"), WEB_MANIFEST_LABEL)
     _require(
         manifest.get("prompt_task_sha256") == task_digest,
         "Hyperagent web manifest task provenance does not match the original task",
@@ -162,7 +227,7 @@ def _validate_manifest(manifest: Mapping[str, Any], task_digest: str) -> None:
     _required_text(artifact, "filename", "web manifest records_artifact")
     _digest(artifact.get("sha256"), "web manifest records_artifact")
     count = artifact.get("record_count")
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+    if not _positive_int(count):
         raise HyperagentWebError(
             "web manifest records_artifact.record_count must be a positive integer"
         )
@@ -222,18 +287,18 @@ def _candidate(envelope: Mapping[str, Any], line: int) -> dict[str, Any]:
     return candidate
 
 
-def _load_provider_evidence(path: Path | None) -> dict[str, Any] | None:
+def _load_provider_evidence(path: Path | None) -> tuple[dict[str, Any], str] | None:
     if path is None:
         return None
-    raw = _read_confined(path, "--provider-evidence", "independent serving-provider evidence")
-    evidence = _json_object(raw, "independent serving-provider evidence")
+    raw = _read_confined(path, "--provider-evidence", PROVIDER_EVIDENCE_LABEL)
+    evidence = _json_object(raw, PROVIDER_EVIDENCE_LABEL)
     _require(
         evidence.get("schema") == "hyperagent-web-provider-evidence-v1",
         "unknown independent serving-provider evidence schema",
     )
-    _required_text(evidence, "provider", "independent serving-provider evidence")
-    _required_text(evidence, "source", "independent serving-provider evidence")
-    _timestamp(evidence.get("captured_at"), "independent serving-provider evidence")
+    _required_text(evidence, "provider", PROVIDER_EVIDENCE_LABEL)
+    _required_text(evidence, "source", PROVIDER_EVIDENCE_LABEL)
+    _timestamp(evidence.get("captured_at"), PROVIDER_EVIDENCE_LABEL)
     _require(
         evidence.get("model_identity") == EXPECTED_MODEL_IDENTITY,
         "independent serving-provider evidence does not name the website model",
@@ -241,7 +306,7 @@ def _load_provider_evidence(path: Path | None) -> dict[str, Any] | None:
     revision = evidence.get("model_revision")
     if revision is not None:
         _git_revision(revision, "independent serving-provider evidence model_revision")
-    return evidence
+    return evidence, _sha256_bytes(raw)
 
 
 def _revision_status(evidence: Mapping[str, Any] | None) -> tuple[str, str]:
@@ -261,76 +326,78 @@ def _provider_status(evidence: Mapping[str, Any] | None) -> tuple[str | None, st
     return str(evidence["provider"]), "independently_evidenced"
 
 
+def _provenance_meta(envelope: Mapping[str, Any], provenance: WebProvenance) -> dict[str, Any]:
+    row = provenance.row
+    manifest = provenance.manifest
+    return {
+        "factory": row["path_id"],
+        "generator": row["generator"],
+        "generator_version": row["generator_version"],
+        "provider": row["provider"],
+        "channel": row["channel"],
+        "model_id": row["model_id"],
+        "model_revision": provenance.revision,
+        "model_revision_status": provenance.revision_status,
+        "generation_surface": "hyperagent_web",
+        "runtime_tag": row["runtime_tag"],
+        "prompt_task_sha256": provenance.task_digest,
+        "generated_at": envelope["generated_at"].strip(),
+        "candidate_only": True,
+        "training_admission": "blocked_unresolved_provenance",
+        "hyperagent_thread_id": manifest["thread_id"].strip(),
+        "hyperagent_model_identity_reported": envelope["model_identity"].strip(),
+        "hyperagent_records_artifact_filename": str(manifest["records_artifact"]["filename"]),
+        "hyperagent_records_artifact_sha256": provenance.artifact_sha256,
+        "hyperagent_manifest_sha256": provenance.manifest_sha256,
+        "hyperagent_serving_provider_status": provenance.provider_status,
+        "hyperagent_web_approval_status": "unresolved",
+        "hyperagent_web_approval_reason": provenance.approval_reason,
+    }
+
+
+def _evidence_meta(provenance: WebProvenance) -> dict[str, Any]:
+    if provenance.provider_evidence_sha256 is None:
+        return {}
+    return {
+        "hyperagent_provider_evidence_sha256": provenance.provider_evidence_sha256,
+        "hyperagent_provider_evidence_source": provenance.provider_evidence_source,
+        "hyperagent_provider_evidence_captured_at": provenance.provider_evidence_captured_at,
+    }
+
+
 def _attach_meta(
     candidate: dict[str, Any],
-    *,
-    row: Mapping[str, Any],
-    manifest: Mapping[str, Any],
     envelope: Mapping[str, Any],
-    task_digest: str,
-    artifact_sha256: str,
-    manifest_sha256: str,
-    revision: str,
-    revision_status: str,
-    serving_provider: str | None,
-    provider_status: str,
-    approval_reason: str,
+    provenance: WebProvenance,
 ) -> dict[str, Any]:
     result = dict(candidate)
     meta = result.get("meta")
     if meta is not None and not isinstance(meta, dict):
         raise HyperagentWebError("candidate episode meta must be an object when present")
     merged = dict(meta or {})
-    merged.update(
-        factory=row["path_id"],
-        generator=row["generator"],
-        generator_version=row["generator_version"],
-        provider=row["provider"],
-        channel=row["channel"],
-        model_id=row["model_id"],
-        model_revision=revision,
-        model_revision_status=revision_status,
-        generation_surface="hyperagent_web",
-        runtime_tag=row["runtime_tag"],
-        prompt_task_sha256=task_digest,
-        generated_at=envelope["generated_at"].strip(),
-        candidate_only=True,
-        training_admission="blocked_unresolved_provenance",
-        hyperagent_thread_id=manifest["thread_id"].strip(),
-        hyperagent_model_identity_reported=envelope["model_identity"].strip(),
-        hyperagent_records_artifact_filename=str(manifest["records_artifact"]["filename"]),
-        hyperagent_records_artifact_sha256=artifact_sha256,
-        hyperagent_manifest_sha256=manifest_sha256,
-        hyperagent_serving_provider_status=provider_status,
-        hyperagent_web_approval_status="unresolved",
-        hyperagent_web_approval_reason=approval_reason,
-    )
-    if serving_provider is not None:
-        merged["serving_provider"] = serving_provider
+    merged.update(_provenance_meta(envelope, provenance))
+    if provenance.serving_provider is not None:
+        merged["serving_provider"] = provenance.serving_provider
+    merged.update(_evidence_meta(provenance))
     result["meta"] = merged
     result["_generation"] = {
         "usage": {},
         "response_model": envelope["model_identity"].strip(),
-        "serving_provider": serving_provider,
+        "serving_provider": provenance.serving_provider,
     }
     return result
 
 
-def ingest_web_artifacts(
-    *,
-    task: Mapping[str, Any],
-    records_jsonl: Path,
-    manifest_path: Path,
-    row: Mapping[str, Any],
-    approval: Mapping[str, Any],
-    provider_evidence_path: Path | None = None,
-) -> list[dict[str, Any]]:
-    """Validate and attach provenance to one native Hyperagent web artifact pair."""
-    _validate_row(row)
-    task_digest = task_sha256(task)
-    manifest_raw = _read_confined(manifest_path, "--manifest", "Hyperagent web manifest")
-    records_raw = _read_confined(records_jsonl, "--records-jsonl", "Hyperagent web records JSONL")
-    manifest_sha256 = _sha256_bytes(manifest_raw)
+def _load_validated_web_artifacts(
+    artifacts: WebArtifactPaths,
+    task_digest: str,
+) -> LoadedWebArtifacts:
+    manifest_raw = _read_confined(artifacts.manifest, "--manifest", "Hyperagent web manifest")
+    records_raw = _read_confined(
+        artifacts.records_jsonl,
+        "--records-jsonl",
+        "Hyperagent web records JSONL",
+    )
     artifact_sha256 = _sha256_bytes(records_raw)
     manifest = _json_object(manifest_raw, "Hyperagent web manifest")
     _validate_manifest(manifest, task_digest)
@@ -347,35 +414,81 @@ def ingest_web_artifacts(
         len(lines) == artifact["record_count"],
         "Hyperagent web records count does not match the manifest",
     )
-    provider_evidence = _load_provider_evidence(provider_evidence_path)
+    return LoadedWebArtifacts(
+        manifest=manifest,
+        lines=lines,
+        paths=artifacts,
+        artifact_sha256=artifact_sha256,
+        manifest_sha256=_sha256_bytes(manifest_raw),
+    )
+
+
+def _web_provenance(
+    loaded: LoadedWebArtifacts,
+    row: Mapping[str, Any],
+    approval: Mapping[str, Any],
+    task_digest: str,
+) -> WebProvenance:
+    loaded_evidence = _load_provider_evidence(loaded.paths.provider_evidence)
+    provider_evidence = loaded_evidence[0] if loaded_evidence is not None else None
+    evidence_sha256 = loaded_evidence[1] if loaded_evidence is not None else None
     revision, revision_status = _revision_status(provider_evidence)
     serving_provider, provider_status = _provider_status(provider_evidence)
-    approval_reason = _validate_approval_review(approval, row)
+    return WebProvenance(
+        row=row,
+        manifest=loaded.manifest,
+        task_digest=task_digest,
+        artifact_sha256=loaded.artifact_sha256,
+        manifest_sha256=loaded.manifest_sha256,
+        revision=revision,
+        revision_status=revision_status,
+        serving_provider=serving_provider,
+        provider_status=provider_status,
+        provider_evidence_sha256=evidence_sha256,
+        provider_evidence_source=(
+            str(provider_evidence["source"]) if provider_evidence is not None else None
+        ),
+        provider_evidence_captured_at=(
+            str(provider_evidence["captured_at"]) if provider_evidence is not None else None
+        ),
+        approval_reason=_validate_approval_review(approval, row),
+    )
+
+
+def _ingest_records(
+    loaded: LoadedWebArtifacts,
+    provenance: WebProvenance,
+) -> list[dict[str, Any]]:
     records = []
-    for line, text in enumerate(lines, 1):
+    for line, text in enumerate(loaded.lines, 1):
         try:
             payload = load_strict_json(text)
         except ValueError as exc:
             raise HyperagentWebError(f"web records line {line} invalid JSON: {exc}") from exc
         envelope = _validate_envelope(
-            payload, line=line, manifest=manifest, task_digest=task_digest,
+            payload,
+            line=line,
+            manifest=loaded.manifest,
+            task_digest=provenance.task_digest,
         )
         candidate = _candidate(envelope, line)
-        records.append(_attach_meta(
-            candidate,
-            row=row,
-            manifest=manifest,
-            envelope=envelope,
-            task_digest=task_digest,
-            artifact_sha256=artifact_sha256,
-            manifest_sha256=manifest_sha256,
-            revision=revision,
-            revision_status=revision_status,
-            serving_provider=serving_provider,
-            provider_status=provider_status,
-            approval_reason=approval_reason,
-        ))
+        records.append(_attach_meta(candidate, envelope, provenance))
     return records
+
+
+def ingest_web_artifacts(
+    *,
+    task: Mapping[str, Any],
+    artifacts: WebArtifactPaths,
+    row: Mapping[str, Any],
+    approval: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Validate and attach provenance to one native Hyperagent web artifact pair."""
+    _validate_row(row)
+    task_digest = task_sha256(task)
+    loaded = _load_validated_web_artifacts(artifacts, task_digest)
+    provenance = _web_provenance(loaded, row, approval, task_digest)
+    return _ingest_records(loaded, provenance)
 
 
 def load_approval(path: Path) -> Mapping[str, Any]:
