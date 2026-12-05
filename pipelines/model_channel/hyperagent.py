@@ -131,6 +131,9 @@ def _validate_output_strings(output: Mapping[str, Any]) -> None:
 def _validate_output_identity(output: Mapping[str, Any], row: Mapping[str, Any]) -> None:
     if output.get("model_identity") != row["model_id"]:
         raise HyperagentError("Hyperagent thread output model identity does not match the sealed row")
+    provider = output_text(output, "serving_provider").strip().casefold()
+    if provider != str(row["provider"]).strip().casefold():
+        raise HyperagentError("Hyperagent thread output serving provider does not match the sealed row")
 
 
 def _validate_output_usage(output: Mapping[str, Any]) -> None:

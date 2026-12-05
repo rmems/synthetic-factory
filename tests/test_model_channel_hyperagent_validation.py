@@ -21,7 +21,10 @@ from tests.test_model_channel import (
 class HyperagentValidationTests(unittest.TestCase):
     def test_hyperagent_envelope_validation_fails_closed(self):
         content = json.dumps(episode_payload())
-        row = {"model_id": "deepseek/deepseek-v4.1-flash-1017"}
+        row = {
+            "model_id": "deepseek/deepseek-v4.1-flash-1017",
+            "provider": "deepseek",
+        }
         task_digest = generate.task_sha256(TASK)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -41,6 +44,7 @@ class HyperagentValidationTests(unittest.TestCase):
                 ("usage", [], "usage must be an object"),
                 ("prompt_task_sha256", " ", "nonempty prompt_task_sha256"),
                 ("generated_at", "not-a-time", "timezone-aware ISO-8601"),
+                ("serving_provider", "OpenAI", "serving provider does not match"),
             ):
                 broken = dict(valid)
                 broken[key] = value
