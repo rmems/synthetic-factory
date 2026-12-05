@@ -58,7 +58,7 @@ def episode_payload(**overrides):
     return record
 
 
-def hyperagent_output(path: Path, content: str, **overrides):
+def hyperagent_output(path: Path, content: str, task=TASK, **overrides):
     payload = {
         "schema": "hyperagent-thread-output-v1",
         "agent_id": "agent-fixture",
@@ -68,6 +68,7 @@ def hyperagent_output(path: Path, content: str, **overrides):
         "serving_provider": "DeepSeek",
         "generated_at": "2026-12-05T01:45:00Z",
         "content": content,
+        "prompt_task_sha256": generate.task_sha256(task),
         "usage": {"prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33, "cost": 0.00000123},
     }
     payload.update(overrides)
@@ -493,6 +494,23 @@ class ModelChannelGenerateTests(unittest.TestCase):
                     TASK,
                     hyperagent_evidence=HYPERAGENT_EVIDENCE,
                     hyperagent_output=no_vendor,
+                    generated_at="2026-12-05T01:45:00Z",
+                )
+
+    def test_hyperagent_refuses_output_captured_for_a_different_task(self):
+        content = json.dumps(episode_payload())
+        with tempfile.TemporaryDirectory() as temp:
+            output = hyperagent_output(
+                Path(temp) / "wrong-task.json",
+                content,
+                prompt_task_sha256="0" * 64,
+            )
+            with self.assertRaisesRegex(hyperagent.HyperagentError, "prompt task"):
+                generate.generate_candidate(
+                    FLASH_HYPERAGENT,
+                    TASK,
+                    hyperagent_evidence=HYPERAGENT_EVIDENCE,
+                    hyperagent_output=output,
                     generated_at="2026-12-05T01:45:00Z",
                 )
 

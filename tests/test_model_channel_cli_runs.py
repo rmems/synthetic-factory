@@ -107,7 +107,11 @@ class CandidateRuns(unittest.TestCase):
                 self.assertEqual(json.loads((out / "RUN.json").read_text()), summary)
 
     def test_hyperagent_harness_output_publishes_channel_provenance(self):
-        output = hyperagent_output(self.root / "thread-output.json", json.dumps(episode_payload()))
+        output = hyperagent_output(
+            self.root / "thread-output.json",
+            json.dumps(episode_payload()),
+            task=json.loads(self.task.read_text()),
+        )
         stdout, stderr = StringIO(), StringIO()
         args = [
             "generate",

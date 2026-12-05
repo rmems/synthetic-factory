@@ -4,7 +4,8 @@ Hyperagent generation is harness-mediated through an MCP thread, not a direct
 OpenAI-compatible completion call. The adapter input is a
 ``hyperagent-thread-output-v1`` JSON object carrying ``agent_id``,
 ``thread_id``, optional ``run_id``, ``model_identity``, ``serving_provider``,
-``generated_at``, final assistant ``content``, and optional ``usage``. The
+``generated_at``, canonical ``prompt_task_sha256``, final assistant ``content``,
+and optional ``usage``. The
 pinned approval artifact is evidence for the Hyperagent channel only. It
 never admits the same model over OpenRouter, a direct API, or another gateway.
 """
@@ -129,11 +130,20 @@ def _validate_output_usage(output: Mapping[str, Any]) -> None:
         raise HyperagentError("Hyperagent thread output usage must be an object when present")
 
 
-def validate_output(output: Mapping[str, Any], row: Mapping[str, Any]) -> None:
-    """Require harness output provenance to match the sealed channel identity."""
+def _validate_output_task(output: Mapping[str, Any], task_sha256: str) -> None:
+    recorded = output.get("prompt_task_sha256")
+    if not _nonblank(recorded):
+        raise HyperagentError("Hyperagent thread output must record nonempty prompt_task_sha256")
+    if recorded != task_sha256:
+        raise HyperagentError("Hyperagent thread output prompt task does not match the supplied task")
+
+
+def validate_output(output: Mapping[str, Any], row: Mapping[str, Any], *, task_sha256: str) -> None:
+    """Require harness output provenance to match the sealed channel identity and task."""
     _validate_output_schema(output)
     _validate_output_strings(output)
     _validate_output_identity(output, row)
+    _validate_output_task(output, task_sha256)
     _validate_output_usage(output)
 
 

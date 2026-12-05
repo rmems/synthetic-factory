@@ -46,7 +46,7 @@ if __name__.startswith("pipelines."):
 else:
     from operator_paths import KIND_DESTINATION, operator_path
 
-def _task_hash(task: Mapping[str, Any]) -> str:
+def task_sha256(task: Mapping[str, Any]) -> str:
     encoded = json.dumps(dict(task), sort_keys=True, allow_nan=False, ensure_ascii=False)
     return _sha256_text(encoded)
 
@@ -86,7 +86,7 @@ def _attach_provenance(record: dict[str, Any], row: Mapping[str, Any], context: 
         model_revision=row["model_revision"],
         generation_surface=row["generation_surface"],
         runtime_tag=row["runtime_tag"],
-        prompt_task_sha256=_task_hash(context.task),
+        prompt_task_sha256=task_sha256(context.task),
         generated_at=context.generated_at,
         candidate_only=True,
     )
@@ -210,17 +210,17 @@ def _accepted_record(response: Mapping) -> dict:
     return _accepted_content(_assistant_content(response))
 
 
-def _hyperagent_output(row: Mapping, options: GenerationOptions) -> Mapping[str, Any]:
+def _hyperagent_output(row: Mapping, task: Mapping, options: GenerationOptions) -> Mapping[str, Any]:
     if options.hyperagent_output is None:
         raise GenerateError("Hyperagent generation requires harness-captured thread output")
     output = hyperagent.load_output(options.hyperagent_output)
-    hyperagent.validate_output(output, row)
+    hyperagent.validate_output(output, row, task_sha256=task_sha256(task))
     return output
 
 
 def _generate_hyperagent(row: Mapping, task: Mapping, options: GenerationOptions) -> dict[str, Any]:
     approval = _hyperagent_approval(options)
-    output = _hyperagent_output(row, options)
+    output = _hyperagent_output(row, task, options)
     stamp = options.generated_at or str(output["generated_at"])
     evidence = hyperagent.evidence(approval=approval, row=row, generated_at=stamp)
     context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)
