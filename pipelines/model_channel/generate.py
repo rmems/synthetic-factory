@@ -164,6 +164,8 @@ def _route_evidence(row: Mapping, options: GenerationOptions, stamp: str) -> dic
         vllm_spec.require_plain_generation(options.runtime or {"require_tool_parser": False})
     if row["channel"] == "local_ollama":
         ollama_spec.require_runtime_provenance(row, options.runtime)
+        if options.endpoint is None:
+            raise GenerateError("local_ollama generation requires an OpenAI-compatible endpoint")
         return ollama_spec.verify_served_identity(options.endpoint, row)
     return None
 

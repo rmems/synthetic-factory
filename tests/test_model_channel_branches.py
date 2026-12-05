@@ -216,7 +216,7 @@ class ModelChannelCli(unittest.TestCase):
         self.assertEqual((code, spec["path_id"], spec["runtime"]), (0, NANO, "vllm"))
 
     def test_record_stamp_falls_back_when_the_candidate_stamp_is_not_text(self):
-        with mock.patch.object(generate, "_utc_now", return_value="fallback-stamp"):
+        with mock.patch.object(generate, "utc_now", return_value="fallback-stamp"):
             stamp = cli.record_stamp([{"meta": {"generated_at": 5}}])
         self.assertEqual(stamp, "fallback-stamp")
 

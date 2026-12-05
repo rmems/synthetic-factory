@@ -8,14 +8,14 @@ import unittest
 
 from test_rights_policy import (
     RIGHTS_POLICY_SPEC,
-    RightsPolicyTestCase,
+    RightsPolicyHarness,
     mutable_policy_document,
     rights_policy,
 )
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")
-class RightsPolicyNewProviderTests(RightsPolicyTestCase):
+class RightsPolicyNewProviderTests(RightsPolicyHarness, unittest.TestCase):
     def test_new_local_and_placeholder_profiles_keep_defining_reason_codes(self):
         cases = (
             (

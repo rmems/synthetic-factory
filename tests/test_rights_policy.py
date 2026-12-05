@@ -123,13 +123,21 @@ def _restore_policy(profile, rule, original_profile, original_rule):
         pass
 
 
-class RightsPolicyTestCase(unittest.TestCase):
+def required_next(items, description: str):
+    try:
+        return next(items)
+    except StopIteration as exc:
+        raise AssertionError(f"missing required {description}") from exc
+
+
+class RightsPolicyHarness:
     SOURCE_BYTES = b'{"id":"record-1"}\n'
     REGISTRY_BYTES = b'{"schema_version":"factory-registry-v0.1"}\n'
     SOURCE_SHA256 = digest(SOURCE_BYTES)
     REGISTRY_SHA256 = digest(REGISTRY_BYTES)
 
-    def route(self, provider="anthropic", channel="consumer", profile=None):
+    @classmethod
+    def route(cls, provider="anthropic", channel="consumer", profile=None):
         return rights_classifier.RightsRoute(
             provider=provider,
             channel=channel,
@@ -153,14 +161,15 @@ class RightsPolicyTestCase(unittest.TestCase):
             policy_bytes=policy_bytes,
         )
 
-    def write_bytes(self, directory: str, name: str, payload: bytes) -> Path:
+    @staticmethod
+    def write_bytes(directory: str, name: str, payload: bytes) -> Path:
         path = Path(directory) / name
         path.write_bytes(payload)
         return path
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")
-class RightsPolicyTests(RightsPolicyTestCase):
+class RightsPolicyTests(RightsPolicyHarness, unittest.TestCase):
 
     def test_committed_policy_is_loaded_and_bound_to_its_exact_bytes(self):
         document = json.loads(MAPPING.read_text(encoding="utf-8"))
@@ -277,10 +286,13 @@ class RightsPolicyTests(RightsPolicyTestCase):
 
     def test_provider_training_evidence_cannot_promote_project_policy(self):
         document = mutable_policy_document()
-        profile = next(
-            item
-            for item in document["profiles"]
-            if item["id"] == rights_policy.UNKNOWN_PROVENANCE_PROFILE_ID
+        profile = required_next(
+            (
+                item
+                for item in document["profiles"]
+                if item["id"] == rights_policy.UNKNOWN_PROVENANCE_PROFILE_ID
+            ),
+            "unknown-provenance profile",
         )
         profile["evidence_statuses"]["provider_training_status"] = "allowed"
 
@@ -441,10 +453,13 @@ class RightsPolicyTests(RightsPolicyTestCase):
             if rule["rights_profile_id"]
             != rights_policy.UNKNOWN_PROVENANCE_PROFILE_ID
         ]
-        hosted_profile = next(
-            profile
-            for profile in document["profiles"]
-            if profile["id"] == rights_policy.HOSTED_FRONTIER_PROFILE_ID
+        hosted_profile = required_next(
+            (
+                profile
+                for profile in document["profiles"]
+                if profile["id"] == rights_policy.HOSTED_FRONTIER_PROFILE_ID
+            ),
+            "hosted-frontier profile",
         )
         hosted_profile["reason_codes"].append("UNKNOWN_PROVENANCE")
         for rule in document["rules"]:
@@ -494,11 +509,14 @@ class RightsPolicyTests(RightsPolicyTestCase):
 
     def test_unknown_provenance_rule_covers_every_provider_channel_route(self):
         document = mutable_policy_document()
-        fallback = next(
-            rule
-            for rule in document["rules"]
-            if rule["rights_profile_id"]
-            == rights_policy.UNKNOWN_PROVENANCE_PROFILE_ID
+        fallback = required_next(
+            (
+                rule
+                for rule in document["rules"]
+                if rule["rights_profile_id"]
+                == rights_policy.UNKNOWN_PROVENANCE_PROFILE_ID
+            ),
+            "unknown-provenance rule",
         )
         fallback["providers"] = ["xai"]
         fallback["channels"] = ["local"]
@@ -535,10 +553,13 @@ class RightsPolicyTests(RightsPolicyTestCase):
     def test_hosted_profile_must_keep_all_evidence_unresolved(self):
         document = mutable_policy_document()
         document["profiles"].reverse()
-        hosted_profile = next(
-            profile
-            for profile in document["profiles"]
-            if profile["id"] == rights_policy.HOSTED_FRONTIER_PROFILE_ID
+        hosted_profile = required_next(
+            (
+                profile
+                for profile in document["profiles"]
+                if profile["id"] == rights_policy.HOSTED_FRONTIER_PROFILE_ID
+            ),
+            "hosted-frontier profile",
         )
         hosted_profile["evidence_statuses"][
             "provider_training_status"

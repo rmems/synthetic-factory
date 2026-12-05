@@ -16,7 +16,7 @@ from test_rights_policy import (
     PIPELINES,
     RIGHTS_POLICY_SPEC,
     ROOT,
-    RightsPolicyTestCase,
+    RightsPolicyHarness,
     mutable_policy_document,
     rights_classifier,
     rights_policy,
@@ -24,7 +24,7 @@ from test_rights_policy import (
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")
-class RightsClassifierTests(RightsPolicyTestCase):
+class RightsClassifierTests(RightsPolicyHarness, unittest.TestCase):
     def test_incomplete_decision_construction_fails(self):
         with self.assertRaises(TypeError):
             rights_classifier.RightsDecision()
