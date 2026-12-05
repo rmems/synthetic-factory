@@ -77,8 +77,8 @@ def hyperagent_output(path: Path, content: str, **overrides):
 
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
-        """Keep fixture-server traffic out of the test output."""
-        del _args
+        """Count fixture-server traffic without writing it to test output."""
+        self.suppressed_log_messages = getattr(self, "suppressed_log_messages", 0) + 1
 
     def do_GET(self):
         if self.path == "/api/tags":
