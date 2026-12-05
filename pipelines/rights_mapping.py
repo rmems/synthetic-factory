@@ -59,6 +59,7 @@ CHANNELS = frozenset({
     "consumer",
     "api",
     "enterprise",
+    "hyperagent",
     "local",
     "local_vllm",
     "local_ollama",
@@ -86,11 +87,13 @@ PLACEHOLDER_PROFILE_IDS = frozenset(
 )
 OPEN_WEIGHT_LOCAL_PROFILE_ID = "open-weight-local-candidate-v1"
 OPENROUTER_DISTILLABLE_PROFILE_ID = "openrouter-distillable-candidate-v1"
+HYPERAGENT_APPROVED_PROFILE_ID = "hyperagent-approved-candidate-v1"
 REQUIRED_PROFILE_IDS = frozenset({
     HOSTED_FRONTIER_PROFILE_ID,
     UNKNOWN_PROVENANCE_PROFILE_ID,
     OPEN_WEIGHT_LOCAL_PROFILE_ID,
     OPENROUTER_DISTILLABLE_PROFILE_ID,
+    HYPERAGENT_APPROVED_PROFILE_ID,
     PROCEDURAL_PROFILE_ID,
     SIMULATOR_PROFILE_ID,
     DEEPSEEK_PLACEHOLDER_PROFILE_ID,
