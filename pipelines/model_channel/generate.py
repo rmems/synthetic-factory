@@ -235,6 +235,9 @@ def _generate_hyperagent(row: Mapping, task: Mapping, options: GenerationOptions
         serving_provider=vendor,
         hyperagent_agent_id=hyperagent.output_text(output, "agent_id"),
         hyperagent_thread_id=hyperagent.output_text(output, "thread_id"),
+        hyperagent_model_monitor_status=hyperagent.output_text(output, "model_monitor_status").strip(),
+        hyperagent_harness_monitor_status=hyperagent.output_text(output, "harness_monitor_status").strip(),
+        hyperagent_manual_review_status=hyperagent.output_text(output, "manual_review_status").strip(),
     )
     run_id = hyperagent.optional_text(output, "run_id")
     if run_id is not None:

@@ -45,11 +45,21 @@ class HyperagentValidationTests(unittest.TestCase):
                 ("prompt_task_sha256", " ", "nonempty prompt_task_sha256"),
                 ("generated_at", "not-a-time", "timezone-aware ISO-8601"),
                 ("serving_provider", "OpenAI", "serving provider does not match"),
+                ("model_monitor_status", "not_run", "model_monitor_status must be passed or flagged"),
+                ("harness_monitor_status", "not_run", "harness_monitor_status must be passed or flagged"),
+                ("manual_review_status", "pending", "manual_review_status must be not_required or approved"),
             ):
                 broken = dict(valid)
                 broken[key] = value
                 with self.assertRaisesRegex(hyperagent.HyperagentError, pattern):
                     hyperagent.validate_output(broken, row, task_sha256=task_digest)
+
+            flagged = dict(valid)
+            flagged["model_monitor_status"] = "flagged"
+            with self.assertRaisesRegex(hyperagent.HyperagentError, "requires approved manual review"):
+                hyperagent.validate_output(flagged, row, task_sha256=task_digest)
+            flagged["manual_review_status"] = "approved"
+            hyperagent.validate_output(flagged, row, task_sha256=task_digest)
 
         approval = dict(hyperagent.load_approval(HYPERAGENT_EVIDENCE))
         approval["sha256"] = "0" * 64

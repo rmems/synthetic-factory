@@ -137,6 +137,9 @@ class CandidateRuns(unittest.TestCase):
         self.assertEqual(candidate["meta"]["channel"], "hyperagent")
         self.assertEqual(candidate["meta"]["hyperagent_thread_id"], "thread-fixture")
         self.assertEqual(candidate["meta"]["serving_provider"], "DeepSeek")
+        self.assertEqual(candidate["meta"]["hyperagent_model_monitor_status"], "passed")
+        self.assertEqual(candidate["meta"]["hyperagent_harness_monitor_status"], "passed")
+        self.assertEqual(candidate["meta"]["hyperagent_manual_review_status"], "not_required")
 
     def test_missing_openrouter_evidence_refuses_before_network(self):
         code, stdout, stderr, client = self._run({}, "--path-id", PHI)

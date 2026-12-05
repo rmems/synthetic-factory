@@ -70,6 +70,9 @@ def hyperagent_output(path: Path, content: str, task=None, **overrides):
         "serving_provider": "DeepSeek",
         "generated_at": "2026-12-05T01:45:00Z",
         "content": content,
+        "model_monitor_status": "passed",
+        "harness_monitor_status": "passed",
+        "manual_review_status": "not_required",
         "prompt_task_sha256": generate.task_sha256(task),
         "usage": {"prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33, "cost": 0.00000123},
     }

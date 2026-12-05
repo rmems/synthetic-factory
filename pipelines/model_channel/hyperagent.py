@@ -5,7 +5,7 @@ OpenAI-compatible completion call. The adapter input is a
 ``hyperagent-thread-output-v1`` JSON object carrying ``agent_id``,
 ``thread_id``, optional ``run_id``, ``model_identity``, ``serving_provider``,
 ``generated_at``, canonical ``prompt_task_sha256``, final assistant ``content``,
-and optional ``usage``. The
+content-monitor statuses, manual-review status, and optional ``usage``. The
 pinned approval artifact is evidence for the Hyperagent channel only. It
 never admits the same model over OpenRouter, a direct API, or another gateway.
 """
@@ -136,6 +136,29 @@ def _validate_output_identity(output: Mapping[str, Any], row: Mapping[str, Any])
         raise HyperagentError("Hyperagent thread output serving provider does not match the sealed row")
 
 
+def _monitor_status(output: Mapping[str, Any], key: str) -> str:
+    value = output_text(output, key).strip()
+    if value not in {"passed", "flagged"}:
+        raise HyperagentError(
+            f"Hyperagent thread output {key} must be passed or flagged"
+        )
+    return value
+
+
+def _validate_output_monitoring(output: Mapping[str, Any]) -> None:
+    model_status = _monitor_status(output, "model_monitor_status")
+    harness_status = _monitor_status(output, "harness_monitor_status")
+    review = output_text(output, "manual_review_status").strip()
+    if review not in {"not_required", "approved"}:
+        raise HyperagentError(
+            "Hyperagent thread output manual_review_status must be not_required or approved"
+        )
+    if (model_status == "flagged" or harness_status == "flagged") and review != "approved":
+        raise HyperagentError(
+            "Hyperagent flagged monitor output requires approved manual review"
+        )
+
+
 def _validate_output_usage(output: Mapping[str, Any]) -> None:
     usage = output.get("usage")
     if usage is not None and not isinstance(usage, Mapping):
@@ -156,6 +179,7 @@ def validate_output(output: Mapping[str, Any], row: Mapping[str, Any], *, task_s
     _validate_output_strings(output)
     _validate_output_identity(output, row)
     _validate_output_task(output, task_sha256)
+    _validate_output_monitoring(output)
     _validate_output_usage(output)
 
 
