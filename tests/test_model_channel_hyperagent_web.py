@@ -278,6 +278,77 @@ class HyperagentWebIngestionTests(unittest.TestCase):
             with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "mixed-model"):
                 ingest(records_path, manifest_path)
 
+    def test_web_validation_primitives_fail_closed(self):
+        types = hyperagent_web_types
+        with self.assertRaisesRegex(types.HyperagentWebError, "nonempty field"):
+            types._required_text({}, "field", "fixture")
+        with tempfile.TemporaryDirectory() as temp:
+            missing = Path(temp) / "missing.json"
+            with self.assertRaisesRegex(types.HyperagentWebError, "unreadable"):
+                types._read_confined(missing, "--fixture", "fixture artifact")
+        outside = Path("/definitely-outside-the-operator-root.json")
+        with self.assertRaisesRegex(types.HyperagentWebError, "fixture"):
+            types._read_confined(outside, "--fixture", "fixture artifact")
+        with self.assertRaisesRegex(types.HyperagentWebError, "invalid"):
+            types._json_object(b"{", "fixture artifact")
+        with self.assertRaisesRegex(types.HyperagentWebError, "JSON object"):
+            types._json_object(b"[]", "fixture artifact")
+        with self.assertRaisesRegex(types.HyperagentWebError, "generation timestamp"):
+            types._timestamp("", "fixture artifact")
+        with self.assertRaisesRegex(types.HyperagentWebError, "ISO-8601"):
+            types._timestamp("2026-12-05T02:00:00", "fixture artifact")
+        self.assertFalse(types._lower_hex(None, 64))
+        self.assertFalse(types._lower_hex("abc", 64))
+        with self.assertRaisesRegex(types.HyperagentWebError, "SHA-256"):
+            types._digest("ABC", "fixture artifact")
+        with self.assertRaisesRegex(types.HyperagentWebError, "git revision"):
+            types._git_revision("ABC", "fixture artifact")
+        self.assertFalse(types._positive_int(True))
+
+    def test_web_batch_shape_edges_fail_closed(self):
+        self.assertEqual(
+            hyperagent_web.artifact_record_count(Path("/missing-web-records.jsonl")),
+            0,
+        )
+        approval = dict(hyperagent_web.load_approval(HYPERAGENT_EVIDENCE))
+        approval["channel_transport"] = "hyperagent_web"
+        self.assertIn(
+            "hyperagent_web",
+            hyperagent_web._validate_approval_review(approval, ROW),
+        )
+        task_digest = generate.task_sha256(TASK)
+        manifest = {
+            "schema": "hyperagent-web-manifest-v1",
+            "thread_id": "thread-web-fixture",
+            "generated_at": "2026-12-05T02:00:00Z",
+            "model_identity": "DeepSeek V4.1 Flash",
+            "prompt_task_sha256": task_digest,
+        }
+        with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "records_artifact"):
+            hyperagent_web._validate_manifest(manifest, task_digest)
+        with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "JSON object"):
+            hyperagent_web._validate_envelope(
+                [],
+                line=1,
+                manifest={"thread_id": "thread-web-fixture"},
+                task_digest=task_digest,
+            )
+        envelope = {
+            "schema": "hyperagent-web-record-v1",
+            "thread_id": "thread-web-fixture",
+            "model_identity": "DeepSeek V4.1 Flash",
+            "prompt_task_sha256": task_digest,
+            "generated_at": "2026-12-05T02:00:00Z",
+            "record": [],
+        }
+        with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "record must be a JSON object"):
+            hyperagent_web._validate_envelope(
+                envelope,
+                line=1,
+                manifest={"thread_id": "thread-web-fixture"},
+                task_digest=task_digest,
+            )
+
     def test_cli_imports_valid_web_artifacts(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
