@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 fixtures = importlib.import_module("test_model_channel")
 hyperagent_web = importlib.import_module("model_channel.hyperagent_web")
+hyperagent_web_types = importlib.import_module("model_channel.hyperagent_web_types")
 cli = importlib.import_module("model_channel.cli")
 
 HYPERAGENT_EVIDENCE = fixtures.HYPERAGENT_EVIDENCE
@@ -33,14 +34,19 @@ def web_bundle(root: Path, records=None, **manifest_overrides):
     task_digest = generate.task_sha256(TASK)
     lines = []
     for index, record in enumerate(records, 1):
-        lines.append(json.dumps({
-            "schema": "hyperagent-web-record-v1",
-            "thread_id": "thread-web-fixture",
-            "generated_at": f"2026-12-05T02:00:0{index}Z",
-            "model_identity": "DeepSeek V4.1 Flash",
-            "prompt_task_sha256": task_digest,
-            "record": record,
-        }, separators=(",", ":")))
+        lines.append(
+            json.dumps(
+                {
+                    "schema": "hyperagent-web-record-v1",
+                    "thread_id": "thread-web-fixture",
+                    "generated_at": f"2026-12-05T02:00:0{index}Z",
+                    "model_identity": "DeepSeek V4.1 Flash",
+                    "prompt_task_sha256": task_digest,
+                    "record": record,
+                },
+                separators=(",", ":"),
+            )
+        )
     records_path = root / "episodes.jsonl"
     records_path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     manifest = {
@@ -110,12 +116,14 @@ class HyperagentWebIngestionTests(unittest.TestCase):
         )
 
     def test_untrusted_provider_claims_in_generated_meta_do_not_survive(self):
-        record = episode_payload(meta={
-            "serving_provider": "DeepSeek",
-            "hyperagent_provider_evidence_sha256": "0" * 64,
-            "hyperagent_provider_evidence_source": "model invented evidence",
-            "hyperagent_provider_evidence_captured_at": "2026-12-05T02:05:00Z",
-        })
+        record = episode_payload(
+            meta={
+                "serving_provider": "DeepSeek",
+                "hyperagent_provider_evidence_sha256": "0" * 64,
+                "hyperagent_provider_evidence_source": "model invented evidence",
+                "hyperagent_provider_evidence_captured_at": "2026-12-05T02:05:00Z",
+            }
+        )
         with tempfile.TemporaryDirectory() as temp:
             records_path, manifest_path = web_bundle(Path(temp), [record])
             records = ingest(records_path, manifest_path)
@@ -143,14 +151,22 @@ class HyperagentWebIngestionTests(unittest.TestCase):
             stdout, stderr = sys.modules["io"].StringIO(), sys.modules["io"].StringIO()
             argv = [
                 "ingest-hyperagent-web",
-                "--task", str(task_path),
-                "--records-jsonl", str(records_path),
-                "--manifest", str(manifest_path),
-                "--hyperagent-evidence", str(HYPERAGENT_EVIDENCE),
-                "--out", str(root / "out"),
+                "--task",
+                str(task_path),
+                "--records-jsonl",
+                str(records_path),
+                "--manifest",
+                str(manifest_path),
+                "--hyperagent-evidence",
+                str(HYPERAGENT_EVIDENCE),
+                "--out",
+                str(root / "out"),
                 "--json",
             ]
-            with unittest.mock.patch("sys.stdout", stdout), unittest.mock.patch("sys.stderr", stderr):
+            with (
+                unittest.mock.patch("sys.stdout", stdout),
+                unittest.mock.patch("sys.stderr", stderr),
+            ):
                 code = cli.run(argv)
             self.assertEqual(code, 2)
             summary = json.loads(stdout.getvalue())
@@ -164,21 +180,25 @@ class HyperagentWebIngestionTests(unittest.TestCase):
             root = Path(temp)
             records_path, manifest_path = web_bundle(root)
             evidence = root / "provider-evidence.json"
-            evidence.write_text(json.dumps({
-                "schema": "hyperagent-web-provider-evidence-v1",
-                "provider": "DeepSeek",
-                "model_identity": "DeepSeek V4.1 Flash",
-                "model_revision": hyperagent_web.DEEPSEEK_FLASH_1017_REVISION,
-                "records_artifact_sha256": hashlib.sha256(
-                    records_path.read_bytes(),
-                ).hexdigest(),
-                "captured_at": "2026-12-05T02:05:00Z",
-                "source": "https://provider.example/model-response",
-            }))
+            evidence.write_text(
+                json.dumps(
+                    {
+                        "schema": "hyperagent-web-provider-evidence-v1",
+                        "provider": "DeepSeek",
+                        "model_identity": "DeepSeek V4.1 Flash",
+                        "model_revision": hyperagent_web_types.DEEPSEEK_FLASH_1017_REVISION,
+                        "records_artifact_sha256": hashlib.sha256(
+                            records_path.read_bytes(),
+                        ).hexdigest(),
+                        "captured_at": "2026-12-05T02:05:00Z",
+                        "source": "https://provider.example/model-response",
+                    }
+                )
+            )
             records = ingest(records_path, manifest_path, evidence)
             evidence_sha = hashlib.sha256(evidence.read_bytes()).hexdigest()
         meta = records[0]["meta"]
-        self.assertEqual(meta["model_revision"], hyperagent_web.DEEPSEEK_FLASH_1017_REVISION)
+        self.assertEqual(meta["model_revision"], hyperagent_web_types.DEEPSEEK_FLASH_1017_REVISION)
         self.assertEqual(meta["model_revision_status"], "independently_verified")
         self.assertEqual(meta["serving_provider"], "DeepSeek")
         self.assertEqual(
@@ -197,14 +217,18 @@ class HyperagentWebIngestionTests(unittest.TestCase):
             root = Path(temp)
             records_path, manifest_path = web_bundle(root)
             evidence = root / "provider-evidence.json"
-            evidence.write_text(json.dumps({
-                "schema": "hyperagent-web-provider-evidence-v1",
-                "provider": "DeepSeek",
-                "model_identity": "DeepSeek V4.1 Flash",
-                "records_artifact_sha256": "0" * 64,
-                "captured_at": "2026-12-05T02:05:00Z",
-                "source": "https://provider.example/model-response",
-            }))
+            evidence.write_text(
+                json.dumps(
+                    {
+                        "schema": "hyperagent-web-provider-evidence-v1",
+                        "provider": "DeepSeek",
+                        "model_identity": "DeepSeek V4.1 Flash",
+                        "records_artifact_sha256": "0" * 64,
+                        "captured_at": "2026-12-05T02:05:00Z",
+                        "source": "https://provider.example/model-response",
+                    }
+                )
+            )
             with self.assertRaisesRegex(
                 hyperagent_web.HyperagentWebError,
                 "not bound to the records artifact",
@@ -214,7 +238,8 @@ class HyperagentWebIngestionTests(unittest.TestCase):
     def test_task_provenance_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             records_path, manifest_path = web_bundle(
-                Path(temp), prompt_task_sha256="0" * 64,
+                Path(temp),
+                prompt_task_sha256="0" * 64,
             )
             with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "task provenance"):
                 ingest(records_path, manifest_path)
@@ -222,7 +247,8 @@ class HyperagentWebIngestionTests(unittest.TestCase):
     def test_model_fallback_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             records_path, manifest_path = web_bundle(
-                Path(temp), model_identity="DeepSeek V4.1 Flash (automatic fallback)",
+                Path(temp),
+                model_identity="DeepSeek V4.1 Flash (automatic fallback)",
             )
             with self.assertRaisesRegex(hyperagent_web.HyperagentWebError, "model fallback"):
                 ingest(records_path, manifest_path)
@@ -259,15 +285,22 @@ class HyperagentWebIngestionTests(unittest.TestCase):
             task = root / "task.json"
             task.write_text(json.dumps(TASK))
             out = root / "run"
-            status = cli.run([
-                "ingest-hyperagent-web",
-                "--task", str(task),
-                "--records-jsonl", str(records_path),
-                "--manifest", str(manifest_path),
-                "--hyperagent-evidence", str(HYPERAGENT_EVIDENCE),
-                "--out", str(out),
-                "--json",
-            ])
+            status = cli.run(
+                [
+                    "ingest-hyperagent-web",
+                    "--task",
+                    str(task),
+                    "--records-jsonl",
+                    str(records_path),
+                    "--manifest",
+                    str(manifest_path),
+                    "--hyperagent-evidence",
+                    str(HYPERAGENT_EVIDENCE),
+                    "--out",
+                    str(out),
+                    "--json",
+                ]
+            )
             self.assertEqual(status, 0)
             summary = json.loads((out / "RUN.json").read_text())
             candidate = json.loads((out / "candidates.jsonl").read_text().splitlines()[0])
