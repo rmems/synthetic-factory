@@ -58,7 +58,9 @@ def episode_payload(**overrides):
     return record
 
 
-def hyperagent_output(path: Path, content: str, task=TASK, **overrides):
+def hyperagent_output(path: Path, content: str, task=None, **overrides):
+    if task is None:
+        task = TASK
     payload = {
         "schema": "hyperagent-thread-output-v1",
         "agent_id": "agent-fixture",

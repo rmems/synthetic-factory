@@ -189,8 +189,8 @@ assert packaged["rights_document"].RightsDocument is packaged["rights_document_s
                 ),
                 "source_sha256": self.SOURCE_SHA256,
                 "factory_registry_sha256": self.REGISTRY_SHA256,
+                field: "sha256:" + "A" * 64,
             }
-            arguments[field] = "sha256:" + "A" * 64
             with self.subTest(field=field), self.assertRaises(rights_policy.RightsPolicyError):
                 rights_classifier.classify_rights(**arguments)
 
