@@ -32,14 +32,22 @@ def _usage_mappings(records: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]
 def _token_totals(usages: list[Mapping[str, Any]]) -> dict[str, int]:
     totals = {}
     for key in _TOKEN_KEYS:
-        total = sum(usage[key] for usage in usages if _plain_int(usage.get(key)))
+        total = sum(
+            usage[key]
+            for usage in usages
+            if _plain_int(usage.get(key)) and usage[key] >= 0
+        )
         if total:
             totals[key] = total
     return totals
 
 
 def _cost_total(usages: list[Mapping[str, Any]]) -> Fraction | None:
-    fractions = [fraction for usage in usages if (fraction := exact_fraction(usage.get("cost"))) is not None]
+    fractions = [
+        fraction
+        for usage in usages
+        if (fraction := exact_fraction(usage.get("cost"))) is not None and fraction >= 0
+    ]
     return sum(fractions, Fraction(0)) if fractions else None
 
 

@@ -58,10 +58,11 @@ def _usage(response: Mapping[str, Any]) -> dict[str, Any]:
     kept: dict[str, Any] = {}
     for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
         value = usage.get(key)
-        if isinstance(value, int) and not isinstance(value, bool):
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
             kept[key] = value
     cost = usage.get("cost")
-    if exact_fraction(cost) is not None:
+    exact_cost = exact_fraction(cost)
+    if exact_cost is not None and exact_cost >= 0:
         kept["cost"] = cost
     return kept
 

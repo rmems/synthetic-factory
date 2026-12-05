@@ -12,7 +12,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from pipelines.model_channel import cli, generate, openai_client, openrouter, vllm
+from pipelines.model_channel import accounting, cli, generate, openai_client, openrouter, vllm
 from pipelines.model_channel import source_policy as policy
 from tests.test_model_channel import NANO, TASK, episode_payload
 
@@ -203,6 +203,19 @@ class ModelChannelAcceptedPaths(unittest.TestCase):
         with mock.patch.object(openai_client, "chat_completions", return_value=response):
             record = generate.generate_candidate(NANO, TASK, endpoint=ENDPOINT)
         self.assertEqual(record["_generation"]["usage"], {"prompt_tokens": 3, "total_tokens": 7})
+
+    def test_negative_usage_measurements_are_not_reported_or_aggregated(self):
+        response = {
+            "choices": [{"message": {"content": json.dumps(episode_payload())}}],
+            "usage": {"prompt_tokens": -3, "completion_tokens": 4, "total_tokens": 1, "cost": -0.25},
+        }
+        with mock.patch.object(openai_client, "chat_completions", return_value=response):
+            record = generate.generate_candidate(NANO, TASK, endpoint=ENDPOINT)
+        self.assertEqual(
+            record["_generation"]["usage"], {"completion_tokens": 4, "total_tokens": 1}
+        )
+        negative_only = {"_generation": {"usage": {"prompt_tokens": -3, "cost": -0.25}}}
+        self.assertEqual(accounting.generation_accounting([negative_only]), {})
 
 
 class ModelChannelCli(unittest.TestCase):
