@@ -8,7 +8,9 @@ import unittest
 from unittest import mock
 
 from pipelines.model_channel import cli, generate, openai_client
-from test_model_channel import NANO, PHI, TASK, episode_payload
+from test_model_channel import (
+    FLASH_HYPERAGENT, HYPERAGENT_EVIDENCE, NANO, PHI, TASK, episode_payload, hyperagent_output,
+)
 
 OUTSIDE_MSG = "outside the working, home and temp trees"
 
@@ -96,6 +98,32 @@ class CandidateRuns(unittest.TestCase):
                 self.assertEqual(summary["produced_at"], STAMP)
                 self.assertEqual((out / "candidates.jsonl").read_bytes(), b"")
                 self.assertEqual(json.loads((out / "RUN.json").read_text()), summary)
+
+    def test_hyperagent_harness_output_publishes_channel_provenance(self):
+        output = hyperagent_output(self.root / "thread-output.json", json.dumps(episode_payload()))
+        stdout, stderr = StringIO(), StringIO()
+        args = [
+            "generate",
+            "--path-id", FLASH_HYPERAGENT,
+            "--task", str(self.task),
+            "--out", str(self.out),
+            "--hyperagent-evidence", str(HYPERAGENT_EVIDENCE),
+            "--hyperagent-output", str(output),
+            "--produced-at", STAMP,
+            "--json",
+        ]
+        with mock.patch("sys.stdout", stdout), mock.patch("sys.stderr", stderr):
+            code = cli.run(args)
+        self.assertEqual((code, stderr.getvalue()), (0, ""))
+        summary = json.loads(stdout.getvalue())
+        self.assertEqual((summary["accepted"], summary["rejected"]), (1, 0))
+        self.assertEqual(summary["generation"]["total_tokens"], 33)
+        self.assertEqual(summary["generation"]["serving_providers"], ["DeepSeek"])
+        self.assertEqual(summary["generation"]["cost"], 0.00000123)
+        candidate = json.loads((self.out / "candidates.jsonl").read_text())
+        self.assertEqual(candidate["meta"]["channel"], "hyperagent")
+        self.assertEqual(candidate["meta"]["hyperagent_thread_id"], "thread-fixture")
+        self.assertEqual(candidate["meta"]["serving_provider"], "DeepSeek")
 
     def test_missing_openrouter_evidence_refuses_before_network(self):
         code, stdout, stderr, client = self._run({}, "--path-id", PHI)

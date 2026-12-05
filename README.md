@@ -53,9 +53,10 @@ are two lanes:
   epic [#76]); pinned local open-weight generators on `local_vllm` (Nemotron 3
   Nano 4B first, then Lightning / Muse Glimmer / Granite specialists) and
   OpenRouter models only when generation-time `distillable=true` catalog
-  membership plus underlying terms snapshots are pinned ([#186], [#170],
+  membership plus underlying terms snapshots are pinned, or Hyperagent output
+  only when its channel-specific approval evidence is pinned ([#186], [#170],
   [#163]). A rights decision for one channel never unblocks another: local
-  vLLM ≠ local Ollama ≠ OpenRouter ≠ NIM/watsonx/hosted API.
+  vLLM ≠ local Ollama ≠ OpenRouter ≠ Hyperagent ≠ NIM/watsonx/hosted API.
 
 Today identity attaches a bound rights envelope to every retained mapping.
 Compose, the training audit, the curation gate, and Hugging Face export
@@ -210,7 +211,7 @@ operator smoke check run in GitHub Actions.
 - `outputs/cleaned/` — remapped copies (`sim_or_real` never `real`)
 - `outputs/curated/` — gitignored compose destinations (`records/`, `manifest/`, `COMPOSE.json`) built by `pipelines/compose_curated.py`, exports written by `pipelines/export_hf.py`, plus reviewed promotion snapshots written by `pipelines/curate_gate.py promote`
 - `config/` — reviewed factory registry (`FACTORY-REGISTRY.json`) and mill-script inventory (`MILL-SCRIPT-INVENTORY.json`). Identity authority is the registry (exact `path_id` + `payload_factory`), not a slug allowlist. Onboard a generator by adding a registry row and its exact `(generator, generator_version)` provider/channel assignment to `_REVIEWED_GENERATOR_RIGHTS` in `pipelines/curate_identity.py` (defined in `pipelines/curate_identity_registry_rows.py`); both reviews are required. Model-channel rows must also match `schemas/model-channel-source-policy-v1.json` exactly. Classify leftover mill scripts in the mill-script inventory ([docs/mill-script-inventory.md](docs/mill-script-inventory.md)).
-- `pipelines/` — census, identity, next-round allocator, shape validator, deep checker, curation integration/promotion, compose, and export; `oracle_grounded/` holds the oracle-grounded generators, oracle adapters, and reference simulators; `model_channel/` holds the local and OpenRouter generator clients; `tool_world/` holds the deterministic tool-use environment, its four surfaces, scripted solvers, and replay oracle
+- `pipelines/` — census, identity, next-round allocator, shape validator, deep checker, curation integration/promotion, compose, and export; `oracle_grounded/` holds the oracle-grounded generators, oracle adapters, and reference simulators; `model_channel/` holds the local, OpenRouter, and Hyperagent generator adapters; `tool_world/` holds the deterministic tool-use environment, its four surfaces, scripted solvers, and replay oracle
 - `experiments/` — harvest notes (`2026-08-17-quality-report.md` is a mid-run snapshot; `2026-08-17-grok-census.md` is current). Leftover mill generator scripts are not stored here on `main`; they remain recoverable on `origin/legacy-mill-lane`.
 
 ## Historical prompt lane

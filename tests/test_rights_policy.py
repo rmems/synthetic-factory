@@ -196,6 +196,7 @@ class RightsPolicyTests(RightsPolicyTestCase):
                 "consumer",
                 "api",
                 "enterprise",
+                "hyperagent",
                 "local",
                 "local_vllm",
                 "local_ollama",

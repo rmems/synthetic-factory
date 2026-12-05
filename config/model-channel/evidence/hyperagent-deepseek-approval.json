@@ -1,0 +1,37 @@
+{
+  "schema": "hyperagent-channel-approval-v1",
+  "channel": "hyperagent",
+  "model_identity": "deepseek/deepseek-v4.1-flash-1017",
+  "underlying_provider": "deepseek",
+  "approval_status": "approved_for_distillation",
+  "retrieved_at": "2026-12-05T01:52:07Z",
+  "evidence": [
+    {
+      "source": "https://github.com/rmems/synthetic-factory/issues/186#issuecomment-7157635939",
+      "captured_at": "2026-11-25T08:55:08Z",
+      "summary": "Hyperagent support confirmed the exact open-weight trajectory generation scenario, including DeepSeek V4.1 Flash, was fine."
+    },
+    {
+      "source": "https://github.com/rmems/synthetic-factory/issues/186#issuecomment-7429344524",
+      "captured_at": "2026-12-05T01:30:55Z",
+      "summary": "The owner reported Hyperagent approval of DeepSeek use for distillation specifically; Victoria Plummer said the use should be fine, with model- and harness-side content monitors and manual review for flagged use."
+    }
+  ],
+  "scope": {
+    "approved_models": [
+      "deepseek/deepseek-v4.1-flash-1017"
+    ],
+    "approved_uses": [
+      "synthetic_data_generation",
+      "model_distillation",
+      "dataset_publication"
+    ],
+    "not_approved": "any other model, provider, channel, or a use materially different from the recorded scenario"
+  },
+  "operational_constraints": [
+    "model and harness content monitors apply",
+    "flagged use goes to manual review",
+    "each batch must retain channel, model, route, prompt hash, and generation timestamp provenance"
+  ],
+  "channel_transport": "hyperagent_mcp_thread"
+}

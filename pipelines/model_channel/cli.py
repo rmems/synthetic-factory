@@ -1,4 +1,4 @@
-"""Model-channel commands: generate, discover-openrouter, vllm-spec.
+"""Model-channel commands: generate, discover-openrouter, launch specs.
 
 Exit codes: 0 on success, 2 on a coded refusal or usage error.
 """
@@ -13,6 +13,7 @@ from typing import Any
 
 from ._contract import bind_import_twin, dumps_exact_json, load_strict_json
 from . import generate
+from . import hyperagent
 from . import ollama as ollama_mod
 from . import openai_client
 from . import openrouter
@@ -28,6 +29,8 @@ _GENERATE_PATHS = {
     "task": "--task",
     "out": "--out",
     "openrouter_snapshot": "--openrouter-snapshot",
+    "hyperagent_evidence": "--hyperagent-evidence",
+    "hyperagent_output": "--hyperagent-output",
     "runtime_json": "--runtime-json",
 }
 _DISCOVER_PATHS = {"snapshot": "--snapshot"}
@@ -41,10 +44,12 @@ def build_parser() -> argparse.ArgumentParser:
     gen = commands.add_parser("generate", help="bounded task into candidate records")
     gen.add_argument("--path-id", required=True)
     gen.add_argument("--task", type=Path, required=True)
-    gen.add_argument("--endpoint", required=True)
+    gen.add_argument("--endpoint", default=None)
     gen.add_argument("--out", type=Path, required=True)
     gen.add_argument("--api-key", default=None)
     gen.add_argument("--openrouter-snapshot", type=Path, default=None)
+    gen.add_argument("--hyperagent-evidence", type=Path, default=None)
+    gen.add_argument("--hyperagent-output", type=Path, default=None)
     gen.add_argument("--runtime-json", type=Path, default=None)
     gen.add_argument("--produced-at", default=None)
     gen.add_argument("--json", action="store_true")
@@ -123,6 +128,8 @@ def _run_generate(args: argparse.Namespace) -> int:
             api_key=args.api_key,
             runtime=runtime,
             openrouter_snapshot=args.openrouter_snapshot,
+            hyperagent_evidence=args.hyperagent_evidence,
+            hyperagent_output=args.hyperagent_output,
             generated_at=args.produced_at,
         )
         accepted.append(record)
@@ -130,6 +137,7 @@ def _run_generate(args: argparse.Namespace) -> int:
         generate.GenerateError,
         policy.SourcePolicyError,
         openrouter.OpenRouterError,
+        hyperagent.HyperagentError,
         openai_client.OpenAIClientError,
         vllm_mod.VLLMSpecError,
         ollama_mod.OllamaSpecError,
@@ -221,6 +229,7 @@ def run(argv: list[str] | None = None) -> int:
         generate.GenerateError,
         policy.SourcePolicyError,
         openrouter.OpenRouterError,
+        hyperagent.HyperagentError,
         openai_client.OpenAIClientError,
         vllm_mod.VLLMSpecError,
         ollama_mod.OllamaSpecError,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -18,10 +19,11 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from ._contract import (
-    bind_import_twin, check_episode, dumps_exact_json, is_under_raw, load_strict_json,
-    normalized_key, rename_noreplace,
+    bind_import_twin, check_episode, dumps_exact_json, exact_fraction, is_under_raw,
+    json_number_from_fraction, load_strict_json, normalized_key, rename_noreplace,
 )
 from . import ollama as ollama_spec
+from . import hyperagent
 from . import openai_client
 from . import openrouter
 from . import source_policy as policy
@@ -167,8 +169,11 @@ def _usage(response: Mapping[str, Any]) -> dict[str, Any]:
     kept = {}
     for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
         value = usage.get(key)
-        if isinstance(value, int):
+        if isinstance(value, int) and not isinstance(value, bool):
             kept[key] = value
+    cost = usage.get("cost")
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost):
+        kept["cost"] = cost
     return kept
 
 
@@ -177,7 +182,7 @@ class ProvenanceContext:
     task: Mapping[str, Any]
     generated_at: str
     runtime: Mapping[str, Any]
-    openrouter_evidence: Mapping[str, str] | None
+    route_evidence: Mapping[str, str] | None
 
 
 def _attach_provenance(record: dict[str, Any], row: Mapping[str, Any], context: ProvenanceContext) -> dict[str, Any]:
@@ -197,8 +202,8 @@ def _attach_provenance(record: dict[str, Any], row: Mapping[str, Any], context: 
         candidate_only=True,
     )
     meta.update({f"runtime_{key}": value for key, value in context.runtime.items()})
-    if context.openrouter_evidence is not None:
-        meta.update(context.openrouter_evidence)
+    if context.route_evidence is not None:
+        meta.update(context.route_evidence)
     record["meta"] = meta
     return record
 
@@ -227,10 +232,12 @@ def _messages(task: Mapping[str, Any]) -> list[dict[str, str]]:
 
 @dataclass(frozen=True, kw_only=True)
 class GenerationOptions:
-    endpoint: str
+    endpoint: str | None = None
     api_key: str | None = None
     runtime: Mapping[str, Any] | None = None
     openrouter_snapshot: Path | None = None
+    hyperagent_evidence: Path | None = None
+    hyperagent_output: Path | None = None
     generated_at: str | None = None
 
 
@@ -243,13 +250,27 @@ def _openrouter_evidence(row: Mapping, options: GenerationOptions, stamp: str) -
     return openrouter.evidence(
         model_id=row["model_id"], snapshot=snapshot, entry=entry,
         terms_sha256=license_evidence["openrouter_terms_sha256"],
-        underlying_license_sha256=license_evidence["license_sha256"], generated_at=stamp,
+        underlying_license_sha256=license_evidence["license_sha256"],
+        underlying_terms_sha256=license_evidence.get("deepseek_terms_sha256"), generated_at=stamp,
     )
+
+
+def _hyperagent_approval(options: GenerationOptions) -> Mapping[str, Any]:
+    if options.hyperagent_evidence is None:
+        raise GenerateError("Hyperagent generation requires channel approval evidence")
+    return hyperagent.load_approval(options.hyperagent_evidence)
+
+
+def _hyperagent_evidence(row: Mapping, options: GenerationOptions, stamp: str) -> dict:
+    approval = _hyperagent_approval(options)
+    return hyperagent.evidence(approval=approval, row=row, generated_at=stamp)
 
 
 def _route_evidence(row: Mapping, options: GenerationOptions, stamp: str) -> dict | None:
     if row["channel"] == "openrouter_api":
         return _openrouter_evidence(row, options, stamp)
+    if row["channel"] == "hyperagent":
+        return _hyperagent_evidence(row, options, stamp)
     if row["channel"] == "local_vllm":
         vllm_spec.require_plain_generation(options.runtime or {"require_tool_parser": False})
     if row["channel"] == "local_ollama":
@@ -259,20 +280,36 @@ def _route_evidence(row: Mapping, options: GenerationOptions, stamp: str) -> dic
 
 
 def _completion(row: Mapping, task: Mapping, options: GenerationOptions) -> dict:
-    remote = row["channel"] == "openrouter_api"
+    if options.endpoint is None:
+        raise GenerateError(f"{row['channel']} generation requires an OpenAI-compatible endpoint")
+    openrouter_remote = row["channel"] == "openrouter_api"
     response = openai_client.chat_completions(
         options.endpoint,
         row["runtime_tag"] if row["channel"] in ("local_vllm", "local_ollama") else row["model_id"],
         _messages(task), api_key=options.api_key,
-        extra=openrouter.provider_extra() if remote else None,
+        extra=openrouter.provider_extra() if openrouter_remote else None,
     )
-    if remote:
+    if openrouter_remote:
         openrouter.refuse_fallback(row["model_id"], response.get("model"))
     return response
 
 
-def _accepted_record(response: Mapping) -> dict:
-    record = _extract_json_object(_assistant_content(response))
+def serving_provider(response: Mapping[str, Any]) -> str:
+    """Capture the upstream serving vendor; absence fails closed."""
+    for key in ("provider", "serving_provider"):
+        value = response.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    metadata = response.get("openrouter_metadata")
+    if isinstance(metadata, Mapping):
+        value = metadata.get("provider")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    raise GenerateError("completion is missing serving provider provenance")
+
+
+def _accepted_content(content: str) -> dict:
+    record = _extract_json_object(content)
     if _contains_self_certify(record):
         raise GenerateError("candidate attempted to self-certify oracle or training truth")
     record = strip_untrainable(record)
@@ -280,16 +317,63 @@ def _accepted_record(response: Mapping) -> dict:
     return record
 
 
+def _accepted_record(response: Mapping) -> dict:
+    return _accepted_content(_assistant_content(response))
+
+
+def _hyperagent_output(row: Mapping, options: GenerationOptions) -> Mapping[str, Any]:
+    if options.hyperagent_output is None:
+        raise GenerateError("Hyperagent generation requires harness-captured thread output")
+    output = hyperagent.load_output(options.hyperagent_output)
+    hyperagent.validate_output(output, row)
+    return output
+
+
+def _generate_hyperagent(row: Mapping, task: Mapping, options: GenerationOptions) -> dict[str, Any]:
+    approval = _hyperagent_approval(options)
+    output = _hyperagent_output(row, options)
+    stamp = options.generated_at or str(output["generated_at"])
+    evidence = hyperagent.evidence(approval=approval, row=row, generated_at=stamp)
+    context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)
+    attached = _attach_provenance(_accepted_content(str(output["content"])), row, context)
+    vendor = str(output["serving_provider"]).strip()
+    attached["meta"].update(
+        serving_provider=vendor,
+        hyperagent_agent_id=str(output["agent_id"]),
+        hyperagent_thread_id=str(output["thread_id"]),
+    )
+    if output.get("run_id") is not None:
+        if not isinstance(output["run_id"], str) or not output["run_id"].strip():
+            raise GenerateError("Hyperagent thread output run_id must be nonempty when present")
+        attached["meta"]["hyperagent_run_id"] = output["run_id"].strip()
+    attached["_generation"] = {
+        "usage": hyperagent.output_usage(output),
+        "response_model": row["model_id"],
+        "serving_provider": vendor,
+    }
+    return attached
+
+
 def generate_candidate(path_id: str, task: Mapping[str, Any], **kwargs) -> dict[str, Any]:
     """Call one reviewed generator; keyword options follow GenerationOptions."""
     options = GenerationOptions(**kwargs)
     row = policy.reviewed_row(path_id)
+    if row["channel"] == "hyperagent":
+        return _generate_hyperagent(row, task, options)
     stamp = options.generated_at or _utc_now()
     evidence = _route_evidence(row, options, stamp)
     response = _completion(row, task, options)
     context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)
     attached = _attach_provenance(_accepted_record(response), row, context)
-    attached["_generation"] = {"usage": _usage(response), "response_model": response.get("model")}
+    if row["channel"] == "openrouter_api":
+        vendor = serving_provider(response)
+        attached["meta"]["serving_provider"] = vendor
+    else:
+        vendor = None
+    attached["_generation"] = {
+        "usage": _usage(response), "response_model": response.get("model"),
+        "serving_provider": vendor,
+    }
     return attached
 
 
@@ -334,7 +418,7 @@ def _write_run_files(directory: Path, records: list[Mapping[str, Any]], summary:
         for record in accepted:
             handle.write(dumps_exact_json(record) + "\n")
     (directory / "RUN.json").write_text(
-        json.dumps(summary, indent=2, allow_nan=False) + "\n",
+        dumps_exact_json(summary, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -353,6 +437,34 @@ def _publish_run(staged: Path, destination: Path) -> None:
         os.close(parent)
 
 
+def _generation_accounting(records: list[Mapping[str, Any]]) -> dict[str, Any]:
+    totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    cost_fraction = None
+    vendors = set()
+    for record in records:
+        generation = record.get("_generation")
+        if not isinstance(generation, Mapping):
+            continue
+        usage = generation.get("usage")
+        if isinstance(usage, Mapping):
+            for key in totals:
+                value = usage.get(key)
+                if isinstance(value, int) and not isinstance(value, bool):
+                    totals[key] += value
+            fraction = exact_fraction(usage.get("cost"))
+            if fraction is not None:
+                cost_fraction = fraction if cost_fraction is None else cost_fraction + fraction
+        vendor = generation.get("serving_provider")
+        if isinstance(vendor, str) and vendor:
+            vendors.add(vendor)
+    result = {key: value for key, value in totals.items() if value}
+    if cost_fraction is not None:
+        result["cost"] = json_number_from_fraction(cost_fraction)
+    if vendors:
+        result["serving_providers"] = sorted(vendors)
+    return result
+
+
 def _run_summary(output: RunOutput) -> dict[str, Any]:
     return {
         "format": "model-channel-run/1",
@@ -364,6 +476,7 @@ def _run_summary(output: RunOutput) -> dict[str, Any]:
         "rejected_reasons": output.rejected,
         "candidate_only": True,
         "self_certified_oracle": False,
+        "generation": _generation_accounting(output.records),
     }
 
 

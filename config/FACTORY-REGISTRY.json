@@ -1,7 +1,7 @@
 {
   "schema_version": "factory-registry-v0.4",
   "lookup_key": "path_id",
-  "notes": "Reviewed factory authority table. pipelines/curate_identity.py loads this file from config/FACTORY-REGISTRY.json. Lookup is exact raw source-directory path_id then exact payload_factory; Hub publication names remain separate in the publisher and are not lookup aliases. There is no suffix rewrite or glob. Unknown path → identity.unknown_factory; registered path with missing or different meta.factory → identity.factory_path_payload_mismatch; kind not in the row's record_kinds → identity.factory_not_authorized_for_kind. Onboard a hosted generator by adding a reviewed registry row and adding or updating its exact generator/provider/channel assignment in pipelines/curate_identity.py _REVIEWED_GENERATOR_RIGHTS; both reviewed entries are required. Onboard a model-channel generator by adding the exact sealed row from schemas/model-channel-source-policy-v1.json and the matching _REVIEWED_GENERATOR_RIGHTS assignment; local_vllm, local_ollama, and openrouter_api identities never share rights with each other or with hosted/API channels. Identity retain is not publication and not training_ready.",
+  "notes": "Reviewed factory authority table. pipelines/curate_identity.py loads this file from config/FACTORY-REGISTRY.json. Lookup is exact raw source-directory path_id then exact payload_factory; Hub publication names remain separate in the publisher and are not lookup aliases. There is no suffix rewrite or glob. Unknown path → identity.unknown_factory; registered path with missing or different meta.factory → identity.factory_path_payload_mismatch; kind not in the row's record_kinds → identity.factory_not_authorized_for_kind. Onboard a hosted generator by adding a reviewed registry row and adding or updating its exact generator/provider/channel assignment in pipelines/curate_identity.py _REVIEWED_GENERATOR_RIGHTS; both reviewed entries are required. Onboard a model-channel generator by adding the exact sealed row from schemas/model-channel-source-policy-v1.json and the matching _REVIEWED_GENERATOR_RIGHTS assignment; local_vllm, local_ollama, openrouter_api, and hyperagent identities never share rights with each other or with hosted/API channels. Identity retain is not publication and not training_ready.",
   "factories": [
     {
       "path_id": "agentic-coding-trajectory-factory",
@@ -1303,7 +1303,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "nemotron-nano-4b-vllm-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "nemotron-lightning-30b-vllm-factory",
@@ -1340,7 +1340,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "nemotron-lightning-30b-vllm-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "muse-glimmer-30b-local-factory",
@@ -1377,7 +1377,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "muse-glimmer-30b-local-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "granite-4.2-30b-local-factory",
@@ -1415,7 +1415,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "granite-4.2-30b-local-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "nemotron-nano-4b-ollama-factory",
@@ -1454,7 +1454,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "nemotron-nano-4b-ollama-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "openrouter-deepseek-v4-pro-factory",
@@ -1493,7 +1493,97 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-deepseek-v4-pro-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+    },
+    {
+      "path_id": "hyperagent-deepseek-v4.1-flash-factory",
+      "generator": "hyperagent-deepseek-v4.1-flash",
+      "generator_version": "deepseek/deepseek-v4.1-flash-1017",
+      "generator_ownership": "third_party_checkpoint",
+      "generation_method": "hyperagent_mcp_thread",
+      "model_id": "deepseek/deepseek-v4.1-flash-1017",
+      "model_revision": "08c8657f02291e11b6f6b63e0e16014f8e748518",
+      "generation_surface": "hyperagent_mcp",
+      "runtime_tag": "deepseek/deepseek-v4.1-flash-1017",
+      "provider": "deepseek",
+      "channel": "hyperagent",
+      "rights_profile_id": "hyperagent-approved-candidate-v1",
+      "intended_use": "training_candidate",
+      "project_training_policy": "allowed",
+      "publication_target": null,
+      "source_license_evidence": {
+        "channel_model_id": "deepseek/deepseek-v4.1-flash-1017",
+        "huggingface_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "revision": "08c8657f02291e11b6f6b63e0e16014f8e748518",
+        "license": "MIT",
+        "license_sha256": "f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040",
+        "deepseek_terms_sha256": "e5c52c238ff59a6d274cd66c449f939ba6bd3183fe7927397b595df02887a76d",
+        "deepseek_open_platform_terms_sha256": "2b433c53cbac75491959025eba5a27908f9f1886352dce0a05f3d5a936d87790",
+        "hyperagent_approval_sha256": "2fb1ba17ea6913110954d7c3b7c437abac61d5eef60b0ef0deb06d2b9e4c49cc",
+        "license_evidence_path": "config/model-channel/evidence/deepseek-v4-pro-mit.txt",
+        "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html",
+        "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html",
+        "hyperagent_approval_path": "config/model-channel/evidence/hyperagent-deepseek-approval.json"
+      },
+      "record_kinds": [
+        "episode"
+      ],
+      "identity_authoritative": true,
+      "training_ready_policy": "never",
+      "allowed_curation_lanes": [
+        "curate_identity"
+      ],
+      "provenance_contract_by_kind": {
+        "episode": "synthetic_shape_implies_designed"
+      },
+      "source_type": "model_channel",
+      "payload_factory": "hyperagent-deepseek-v4.1-flash-factory",
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
+    },
+    {
+      "path_id": "openrouter-deepseek-v4.1-flash-factory",
+      "generator": "openrouter-deepseek-v4.1-flash",
+      "generator_version": "deepseek/deepseek-v4.1-flash-1017",
+      "generator_ownership": "third_party_checkpoint",
+      "generation_method": "openai_compatible_http",
+      "model_id": "deepseek/deepseek-v4.1-flash-1017",
+      "model_revision": "08c8657f02291e11b6f6b63e0e16014f8e748518",
+      "generation_surface": "openrouter_api",
+      "runtime_tag": "deepseek/deepseek-v4.1-flash-1017",
+      "provider": "deepseek",
+      "channel": "openrouter_api",
+      "rights_profile_id": "openrouter-distillable-candidate-v1",
+      "intended_use": "training_candidate",
+      "project_training_policy": "allowed",
+      "publication_target": null,
+      "source_license_evidence": {
+        "openrouter_model_id": "deepseek/deepseek-v4.1-flash-1017",
+        "huggingface_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "revision": "08c8657f02291e11b6f6b63e0e16014f8e748518",
+        "license": "MIT",
+        "license_sha256": "f2c6c602815669d292889e5be8c802f2ed950653b77999b1584e8e6aed25d040",
+        "deepseek_terms_sha256": "e5c52c238ff59a6d274cd66c449f939ba6bd3183fe7927397b595df02887a76d",
+        "deepseek_open_platform_terms_sha256": "2b433c53cbac75491959025eba5a27908f9f1886352dce0a05f3d5a936d87790",
+        "openrouter_terms_sha256": "f6f24281ea7cd73fd0b288decc9febd8a187874a83d0659bc31ad8a113118dfb",
+        "license_evidence_path": "config/model-channel/evidence/deepseek-v4-pro-mit.txt",
+        "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html",
+        "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html",
+        "openrouter_terms_path": "config/model-channel/evidence/openrouter-terms-declaration.json"
+      },
+      "record_kinds": [
+        "episode"
+      ],
+      "identity_authoritative": true,
+      "training_ready_policy": "never",
+      "allowed_curation_lanes": [
+        "curate_identity"
+      ],
+      "provenance_contract_by_kind": {
+        "episode": "synthetic_shape_implies_designed"
+      },
+      "source_type": "model_channel",
+      "payload_factory": "openrouter-deepseek-v4.1-flash-factory",
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "openrouter-nemotron-3.5-lightning-factory",
@@ -1532,7 +1622,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-nemotron-3.5-lightning-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "openrouter-kimi-k3-factory",
@@ -1571,7 +1661,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-kimi-k3-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "openrouter-qwen3.8-flash-factory",
@@ -1610,7 +1700,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-qwen3.8-flash-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "openrouter-phi-4-factory",
@@ -1649,7 +1739,7 @@
       },
       "source_type": "model_channel",
       "payload_factory": "openrouter-phi-4-factory",
-      "model_channel_policy_sha256": "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+      "model_channel_policy_sha256": "5ba2258fa35c8ca36b89693e337c0e62e082847e75c033423eb59aba38bfc220"
     },
     {
       "path_id": "oracle-grounded",

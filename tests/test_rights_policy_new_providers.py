@@ -50,6 +50,14 @@ class RightsPolicyNewProviderTests(RightsPolicyTestCase):
                 "blocked",
                 ("NEMOTRON_TERMS_SNAPSHOT_PENDING",),
             ),
+            (
+                "deepseek",
+                "hyperagent",
+                rights_policy.HYPERAGENT_APPROVED_PROFILE_ID,
+                "training_candidate",
+                "allowed",
+                ("HYPERAGENT_CHANNEL_APPROVAL",),
+            ),
         )
         for provider, channel, profile, intended_use, policy, reasons in cases:
             with self.subTest(provider=provider):

@@ -121,6 +121,7 @@ def _canonical_slug(entry: Mapping, model_id: str) -> str:
 class EvidenceOptions:
     terms_sha256: str
     underlying_license_sha256: str
+    underlying_terms_sha256: str | None = None
     generated_at: str | None = None
 
 
@@ -130,7 +131,7 @@ def evidence(*, model_id: str, snapshot: Mapping[str, Any], entry: Mapping[str, 
     retrieved = snapshot.get("retrieved_at")
     if not isinstance(retrieved, str) or not retrieved.strip():
         raise OpenRouterError("distillable snapshot must record retrieved_at")
-    return {
+    result = {
         "openrouter_model_id": model_id,
         "canonical_slug": _canonical_slug(entry, model_id),
         "provider_route": "openrouter_api",
@@ -142,6 +143,9 @@ def evidence(*, model_id: str, snapshot: Mapping[str, Any], entry: Mapping[str, 
         "generated_at": options.generated_at or _utc_now(),
         "source_url": str(snapshot.get("source_url") or DISTILLABLE_URL),
     }
+    if options.underlying_terms_sha256 is not None:
+        result["underlying_terms_sha256"] = options.underlying_terms_sha256
+    return result
 
 
 bind_import_twin(__name__)

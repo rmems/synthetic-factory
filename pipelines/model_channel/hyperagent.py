@@ -1,0 +1,141 @@
+"""Hyperagent channel approval evidence and harness-output admission.
+
+Hyperagent generation is harness-mediated through an MCP thread, not a direct
+OpenAI-compatible completion call. The adapter input is a
+``hyperagent-thread-output-v1`` JSON object carrying ``agent_id``,
+``thread_id``, optional ``run_id``, ``model_identity``, ``serving_provider``,
+``generated_at``, final assistant ``content``, and optional ``usage``. The
+pinned approval artifact is evidence for the Hyperagent channel only. It
+never admits the same model over OpenRouter, a direct API, or another gateway.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from ._contract import bind_import_twin, load_strict_json
+
+if __name__.startswith("pipelines."):
+    from ..operator_paths import operator_path
+else:
+    from operator_paths import operator_path
+
+
+class HyperagentError(ValueError):
+    """Hyperagent approval evidence or served identity failed closed."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def load_approval(path: Path, *, argument: str = "--hyperagent-evidence") -> Mapping[str, Any]:
+    """Load exact bytes of the reviewed Hyperagent approval artifact."""
+    try:
+        confined = operator_path(path, argument=argument)
+    except argparse.ArgumentTypeError as exc:
+        raise HyperagentError(str(exc)) from exc
+    try:
+        raw = confined.read_bytes()
+        payload = load_strict_json(raw.decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HyperagentError(f"Hyperagent approval evidence unreadable or invalid: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise HyperagentError("Hyperagent approval evidence must be a JSON object")
+    payload = dict(payload)
+    payload["sha256"] = hashlib.sha256(raw).hexdigest()
+    return payload
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise HyperagentError(message)
+
+
+def validate_approval(approval: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+    """Require the approval artifact to match the sealed registry identity."""
+    evidence = row["source_license_evidence"]
+    expected_sha = evidence.get("hyperagent_approval_sha256")
+    _require(isinstance(expected_sha, str) and expected_sha, "sealed row lacks Hyperagent approval evidence")
+    _require(approval.get("sha256") == expected_sha, "Hyperagent approval evidence differs from the sealed row")
+    _require(approval.get("schema") == "hyperagent-channel-approval-v1", "unknown Hyperagent approval schema")
+    _require(approval.get("channel") == "hyperagent", "Hyperagent approval must name the hyperagent channel")
+    _require(approval.get("model_identity") == row["model_id"], "Hyperagent approval model identity does not match the sealed row")
+    _require(approval.get("underlying_provider") == row["provider"], "Hyperagent approval provider does not match the sealed row")
+    _require(approval.get("approval_status") == "approved_for_distillation", "Hyperagent approval is not approved_for_distillation")
+    scope = approval.get("scope")
+    approved = scope.get("approved_models") if isinstance(scope, Mapping) else None
+    _require(isinstance(approved, list) and row["model_id"] in approved, "Hyperagent approval scope does not admit the sealed model")
+    retrieved = approval.get("retrieved_at")
+    _require(isinstance(retrieved, str) and bool(retrieved.strip()), "Hyperagent approval evidence must record retrieved_at")
+
+
+def load_output(path: Path, *, argument: str = "--hyperagent-output") -> Mapping[str, Any]:
+    """Load one harness-captured Hyperagent thread output envelope."""
+    try:
+        confined = operator_path(path, argument=argument)
+    except argparse.ArgumentTypeError as exc:
+        raise HyperagentError(str(exc)) from exc
+    try:
+        payload = load_strict_json(confined.read_bytes())
+    except (OSError, ValueError) as exc:
+        raise HyperagentError(f"Hyperagent thread output unreadable or invalid: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise HyperagentError("Hyperagent thread output must be a JSON object")
+    return payload
+
+
+def _nonblank(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate_output(output: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+    """Require harness output provenance to match the sealed channel identity."""
+    if output.get("schema") != "hyperagent-thread-output-v1":
+        raise HyperagentError("unknown Hyperagent thread output schema")
+    for key in ("agent_id", "thread_id", "generated_at", "content", "serving_provider"):
+        if not _nonblank(output.get(key)):
+            raise HyperagentError(f"Hyperagent thread output must record nonempty {key}")
+    if output.get("model_identity") != row["model_id"]:
+        raise HyperagentError("Hyperagent thread output model identity does not match the sealed row")
+    usage = output.get("usage")
+    if usage is not None and not isinstance(usage, Mapping):
+        raise HyperagentError("Hyperagent thread output usage must be an object when present")
+
+
+def output_usage(output: Mapping[str, Any]) -> dict[str, Any]:
+    usage = output.get("usage")
+    return dict(usage) if isinstance(usage, Mapping) else {}
+
+
+def refuse_fallback(requested_model: str, response_model: object) -> None:
+    """Never accept a different served identity under the Hyperagent request."""
+    if response_model != requested_model:
+        raise HyperagentError(
+            "Hyperagent response model "
+            f"{response_model!r} does not match requested {requested_model!r}; "
+            "refusing channel fallback"
+        )
+
+
+def evidence(*, approval: Mapping[str, Any], row: Mapping[str, Any], generated_at: str | None = None) -> dict[str, str]:
+    """Generation-time Hyperagent rights/provenance evidence for one batch."""
+    validate_approval(approval, row)
+    license_evidence = row["source_license_evidence"]
+    return {
+        "hyperagent_model_id": row["model_id"],
+        "canonical_slug": row["model_id"],
+        "provider_route": "hyperagent",
+        "is_trainable_text": "hyperagent_distillation_approval",
+        "approval_retrieved_at": str(approval["retrieved_at"]),
+        "hyperagent_approval_sha256": str(approval["sha256"]),
+        "deepseek_terms_sha256": license_evidence["deepseek_terms_sha256"],
+        "underlying_license_sha256": license_evidence["license_sha256"],
+        "generated_at": generated_at or _utc_now(),
+    }
+
+
+bind_import_twin(__name__)

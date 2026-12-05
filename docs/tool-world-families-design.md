@@ -35,7 +35,7 @@ The training-candidate lane, by contrast, has no agentic family at all:
 - `python-function-repair-factory` (`code_repair`) and `oracle-grounded` are
   the only procedural rows; `fault-recovery-simulator-factory` is a simulator
   row. None of them produces a tool-calling trajectory.
-- The model-channel rows (`local_vllm`, `local_ollama`, `openrouter_api`)
+- The model-channel rows (`local_vllm`, `local_ollama`, `openrouter_api`, `hyperagent`)
   emit candidate `episode` records with `training_ready_policy: never`
   (`pipelines/model_channel/generate.py`). The model answers one prompt with
   one JSON episode; nothing executes its tool calls, so its observations are
@@ -71,8 +71,8 @@ Goals:
    pinned catalog digests, license evidence, fresh replay at every trust
    boundary.
 3. Serve both a scripted solver (fully procedural, zero model calls) and the
-   model-channel solvers of #186 through one environment, so local and
-   OpenRouter-distillable pilots are measured by the same oracle.
+   model-channel solvers of #186 through one environment, so local,
+   OpenRouter-distillable, and Hyperagent pilots are measured by the same oracle.
 4. Stay stdlib-only, byte-reproducible, and fail-closed, with packages that
    fit the repository's size and split conventions.
 
