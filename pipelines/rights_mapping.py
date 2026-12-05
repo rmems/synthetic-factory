@@ -59,6 +59,7 @@ CHANNELS = frozenset({
     "consumer",
     "api",
     "enterprise",
+    "hyperagent",
     "local",
     "local_vllm",
     "local_ollama",
@@ -86,11 +87,13 @@ PLACEHOLDER_PROFILE_IDS = frozenset(
 )
 OPEN_WEIGHT_LOCAL_PROFILE_ID = "open-weight-local-candidate-v1"
 OPENROUTER_DISTILLABLE_PROFILE_ID = "openrouter-distillable-candidate-v1"
+HYPERAGENT_APPROVED_PROFILE_ID = "hyperagent-approved-candidate-v1"
 REQUIRED_PROFILE_IDS = frozenset({
     HOSTED_FRONTIER_PROFILE_ID,
     UNKNOWN_PROVENANCE_PROFILE_ID,
     OPEN_WEIGHT_LOCAL_PROFILE_ID,
     OPENROUTER_DISTILLABLE_PROFILE_ID,
+    HYPERAGENT_APPROVED_PROFILE_ID,
     PROCEDURAL_PROFILE_ID,
     SIMULATOR_PROFILE_ID,
     DEEPSEEK_PLACEHOLDER_PROFILE_ID,
@@ -102,7 +105,7 @@ SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _STATE_PROTECTION_ERROR = "state protection requires a frozen slotted dataclass"
 
 
-class RightsPolicyError(ValueError):  # noqa: D203,D211
+class RightsPolicyError(ValueError):
     """Raised when rights policy or a rights envelope fails closed."""
 
 
@@ -148,7 +151,7 @@ def protect_frozen_slots(cls: type) -> type:
         raise TypeError(_STATE_PROTECTION_ERROR)
     slot_names = _validated_slot_names(slots)
     restorer = cast(Callable[[object, object], None], generated_setstate)
-    setattr(cls, "__setstate__", _guarded_state_restorer(cls, slot_names, restorer))
+    type.__setattr__(cls, "__setstate__", _guarded_state_restorer(cls, slot_names, restorer))
     return cls
 
 

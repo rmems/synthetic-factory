@@ -9,13 +9,13 @@ import copy
 import json
 import unittest
 
-from rights_test_support import SpoofedString
-from test_rights_policy import (
+from rights_policy_support import (
     RIGHTS_POLICY_SPEC,
     _policy_item,
     mutable_policy_document,
     rights_policy,
 )
+from rights_test_support import SpoofedString
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")
@@ -31,11 +31,14 @@ class RightsPolicyGuardTests(unittest.TestCase):
         class MissingSetstate:
             __slots__ = ("value",)
 
-        class NonTupleSlots:
-            __slots__ = "value"
+        def discard_state(self, _state):
+            """Accept and discard restored state; only the hook's presence matters."""
 
-            def __setstate__(self, _state):
-                """Accept and discard restored state; only the hook's presence matters."""
+        NonTupleSlots = type(
+            "NonTupleSlots",
+            (),
+            {"__slots__": "value", "__setstate__": discard_state},
+        )
 
         class EmptySlots:
             __slots__ = ()

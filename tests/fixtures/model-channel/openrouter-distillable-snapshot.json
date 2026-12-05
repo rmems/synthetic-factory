@@ -9,6 +9,12 @@
       "created": 1786549364
     },
     {
+      "id": "deepseek/deepseek-v4.1-flash-1017",
+      "canonical_slug": "deepseek/deepseek-v4.1-flash-20261017",
+      "hugging_face_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "created": 1792225624
+    },
+    {
       "id": "nvidia/nemotron-3.5-lightning",
       "canonical_slug": "nvidia/nemotron-3.5-lightning-20260807",
       "hugging_face_id": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16",

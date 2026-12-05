@@ -9,11 +9,25 @@ the reviewed-rights and kind-contract checks.
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import PurePosixPath
-from typing import Any, Callable, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-if __package__:
-    from . import _assert_direct_sibling, _expose_package_sibling
+if TYPE_CHECKING:
+    from .curate_identity_json import IdentityCurationError
+    from .record_kind import PREFERENCE_SIDE_KINDS, SUPPORTED_RECORD_KINDS
+    from .rights_mapping import (
+        HOSTED_FRONTIER_PROFILE_ID,
+        INTENDED_USES,
+        PROJECT_TRAINING_POLICIES,
+    )
+    from .rights_policy import (
+        PROVIDERS,
+        RIGHTS_CHANNELS,
+        RIGHTS_PROFILE_IDS,
+    )
+elif __package__:
+    from . import _assert_direct_sibling
 
     _assert_direct_sibling("curate_identity_registry_fields")
     from .curate_identity_json import IdentityCurationError
@@ -293,5 +307,17 @@ def _require_preference_side_kinds(
         )
 
 
+apply_field_rules = _apply_field_rules
+PATH_RULES = _PATH_RULES
+RIGHTS_VOCABULARY_RULES = _RIGHTS_VOCABULARY_RULES
+MODEL_CHANNEL_RIGHTS_RULES = _MODEL_CHANNEL_RIGHTS_RULES
+SHAPE_RULES = _SHAPE_RULES
+PREFERENCE_SIDE_RULES = _PREFERENCE_SIDE_RULES
+require_kind_contracts = _require_kind_contracts
+require_preference_side_kinds = _require_preference_side_kinds
+
+
 if __package__:
+    from . import _expose_package_sibling
+
     _expose_package_sibling(__name__)

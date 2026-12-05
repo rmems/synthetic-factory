@@ -7,168 +7,67 @@ and hidden-thought keys before a record is accepted.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
-import re
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
-from ._contract import (
-    bind_import_twin, check_episode, dumps_exact_json, is_under_raw, load_strict_json,
-    normalized_key, rename_noreplace,
-)
+from . import accounting, hyperagent, openai_client, openrouter
 from . import ollama as ollama_spec
-from . import openai_client
-from . import openrouter
 from . import source_policy as policy
 from . import vllm as vllm_spec
+from ._contract import (
+    bind_import_twin,
+    dumps_exact_json,
+    exact_fraction,
+    is_under_raw,
+    rename_noreplace,
+)
+from .candidate import (
+    GenerateError,
+    _assistant_content,
+    _contains_self_certify,
+    _extract_json_object,
+    _require_episode,
+    _sha256_text,
+    _utc_now,
+    strip_untrainable,
+)
+
+contains_self_certify = _contains_self_certify
+utc_now = _utc_now
+
 
 if __name__.startswith("pipelines."):
     from ..operator_paths import KIND_DESTINATION, operator_path
 else:
     from operator_paths import KIND_DESTINATION, operator_path
 
-THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-FORBIDDEN_KEYS = frozenset({
-    "thought",
-    "chain_of_thought",
-    "scratch",
-    "inner_monologue",
-    "internal_reasoning",
-    "internal_reasoning_verbatim",
-    "reasoning",
-    "reasoning_content",
-    "training_ready",
-    "oracle_pass",
-    "oracle_verified",
-    "execution_verified",
-    "training_eligible",
-})
-FORBIDDEN_PREFIXES = ("internal_reasoning", "oracle_")
-SELF_CERTIFY_KEYS = frozenset({
-    "training_ready",
-    "oracle_pass",
-    "oracle_verified",
-    "execution_verified",
-    "training_eligible",
-})
-
-
-class GenerateError(ValueError):
-    """A model-channel generation request or candidate failed closed."""
-
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _strip_think(text: str) -> str:
-    return THINK_RE.sub("", text).strip()
-
-
-def _is_forbidden_key(key: object) -> bool:
-    if not isinstance(key, str):
-        return False
-    key = normalized_key(key)
-    if key in FORBIDDEN_KEYS:
-        return True
-    return any(key.startswith(prefix) for prefix in FORBIDDEN_PREFIXES)
-
-
-def strip_untrainable(value: Any) -> Any:
-    """Drop reasoning traces and self-certification keys from a candidate."""
-    if isinstance(value, dict):
-        return {
-            key: strip_untrainable(item)
-            for key, item in value.items()
-            if not _is_forbidden_key(key)
-        }
-    if isinstance(value, list):
-        return [strip_untrainable(item) for item in value]
-    if isinstance(value, str):
-        return _strip_think(value)
-    return value
-
-
-def _contains_self_certify(value: Any) -> bool:
-    if isinstance(value, dict):
-        if any(normalized_key(key) in SELF_CERTIFY_KEYS for key in value):
-            return True
-        return any(_contains_self_certify(item) for item in value.values())
-    if isinstance(value, list):
-        return any(_contains_self_certify(item) for item in value)
-    return False
-
-
-def _unfence(text: str) -> str:
-    """Read the first complete fence without regex backtracking on model output."""
-    _, opening, tail = text.partition("```")
-    body, closing, _ = tail.partition("```")
-    if not opening or not closing:
-        return text
-    if body[:4].lower() == "json":
-        body = body[4:]
-    return body.strip()
-
-
-def _extract_json_object(content: str) -> dict[str, Any]:
-    text = _unfence(_strip_think(content))
-    try:
-        payload = load_strict_json(text)
-    except ValueError as exc:
-        raise GenerateError(f"model output is not strict JSON: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise GenerateError("model output must be a JSON object")
-    return payload
-
-
-def _first_message(response: Mapping[str, Any]) -> dict:
-    choices = response.get("choices")
-    if not isinstance(choices, list) or not choices:
-        raise GenerateError("completion is missing choices")
-    message = choices[0].get("message") if isinstance(choices[0], dict) else None
-    if not isinstance(message, dict):
-        raise GenerateError("completion is missing message")
-    return message
-
-
-def _assistant_content(response: Mapping[str, Any]) -> str:
-    content = _first_message(response).get("content")
-    if not isinstance(content, str) or not content.strip():
-        raise GenerateError("completion content is empty")
-    return content
-
-
-def _require_episode(record: Mapping[str, Any]) -> None:
-    errors = check_episode(
-        record, "candidate episode", forbid_hidden_thought=True, enforce_terminal_outcome=True,
-    )
-    if errors:
-        raise GenerateError("; ".join(errors))
-
-
-def _task_hash(task: Mapping[str, Any]) -> str:
+def task_sha256(task: Mapping[str, Any]) -> str:
     encoded = json.dumps(dict(task), sort_keys=True, allow_nan=False, ensure_ascii=False)
     return _sha256_text(encoded)
+
+
+def _nonnegative_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _usage(response: Mapping[str, Any]) -> dict[str, Any]:
     usage = response.get("usage")
     if not isinstance(usage, dict):
         return {}
-    kept = {}
+    kept: dict[str, Any] = {}
     for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
         value = usage.get(key)
-        if isinstance(value, int):
+        if _nonnegative_int(value):
             kept[key] = value
+    cost = usage.get("cost")
+    exact_cost = exact_fraction(cost)
+    if exact_cost is not None and exact_cost >= 0:
+        kept["cost"] = cost
     return kept
 
 
@@ -177,7 +76,7 @@ class ProvenanceContext:
     task: Mapping[str, Any]
     generated_at: str
     runtime: Mapping[str, Any]
-    openrouter_evidence: Mapping[str, str] | None
+    route_evidence: Mapping[str, str] | None
 
 
 def _attach_provenance(record: dict[str, Any], row: Mapping[str, Any], context: ProvenanceContext) -> dict[str, Any]:
@@ -192,13 +91,13 @@ def _attach_provenance(record: dict[str, Any], row: Mapping[str, Any], context: 
         model_revision=row["model_revision"],
         generation_surface=row["generation_surface"],
         runtime_tag=row["runtime_tag"],
-        prompt_task_sha256=_task_hash(context.task),
+        prompt_task_sha256=task_sha256(context.task),
         generated_at=context.generated_at,
         candidate_only=True,
     )
     meta.update({f"runtime_{key}": value for key, value in context.runtime.items()})
-    if context.openrouter_evidence is not None:
-        meta.update(context.openrouter_evidence)
+    if context.route_evidence is not None:
+        meta.update(context.route_evidence)
     record["meta"] = meta
     return record
 
@@ -227,10 +126,12 @@ def _messages(task: Mapping[str, Any]) -> list[dict[str, str]]:
 
 @dataclass(frozen=True, kw_only=True)
 class GenerationOptions:
-    endpoint: str
+    endpoint: str | None = None
     api_key: str | None = None
     runtime: Mapping[str, Any] | None = None
     openrouter_snapshot: Path | None = None
+    hyperagent_evidence: Path | None = None
+    hyperagent_output: Path | None = None
     generated_at: str | None = None
 
 
@@ -243,53 +144,132 @@ def _openrouter_evidence(row: Mapping, options: GenerationOptions, stamp: str) -
     return openrouter.evidence(
         model_id=row["model_id"], snapshot=snapshot, entry=entry,
         terms_sha256=license_evidence["openrouter_terms_sha256"],
-        underlying_license_sha256=license_evidence["license_sha256"], generated_at=stamp,
+        underlying_license_sha256=license_evidence["license_sha256"],
+        underlying_terms_sha256=license_evidence.get("deepseek_terms_sha256"), generated_at=stamp,
     )
+
+
+def _hyperagent_approval(options: GenerationOptions) -> Mapping[str, Any]:
+    if options.hyperagent_evidence is None:
+        raise GenerateError("Hyperagent generation requires channel approval evidence")
+    return hyperagent.load_approval(options.hyperagent_evidence)
+
+
+def _hyperagent_evidence(row: Mapping, options: GenerationOptions, stamp: str) -> dict:
+    approval = _hyperagent_approval(options)
+    return hyperagent.evidence(approval=approval, row=row, generated_at=stamp)
 
 
 def _route_evidence(row: Mapping, options: GenerationOptions, stamp: str) -> dict | None:
     if row["channel"] == "openrouter_api":
         return _openrouter_evidence(row, options, stamp)
+    if row["channel"] == "hyperagent":
+        return _hyperagent_evidence(row, options, stamp)
     if row["channel"] == "local_vllm":
         vllm_spec.require_plain_generation(options.runtime or {"require_tool_parser": False})
     if row["channel"] == "local_ollama":
         ollama_spec.require_runtime_provenance(row, options.runtime)
+        if options.endpoint is None:
+            raise GenerateError("local_ollama generation requires an OpenAI-compatible endpoint")
         return ollama_spec.verify_served_identity(options.endpoint, row)
     return None
 
 
 def _completion(row: Mapping, task: Mapping, options: GenerationOptions) -> dict:
-    remote = row["channel"] == "openrouter_api"
+    if options.endpoint is None:
+        raise GenerateError(f"{row['channel']} generation requires an OpenAI-compatible endpoint")
+    openrouter_remote = row["channel"] == "openrouter_api"
     response = openai_client.chat_completions(
         options.endpoint,
         row["runtime_tag"] if row["channel"] in ("local_vllm", "local_ollama") else row["model_id"],
         _messages(task), api_key=options.api_key,
-        extra=openrouter.provider_extra() if remote else None,
+        extra=openrouter.provider_extra() if openrouter_remote else None,
     )
-    if remote:
+    if openrouter_remote:
         openrouter.refuse_fallback(row["model_id"], response.get("model"))
     return response
 
 
-def _accepted_record(response: Mapping) -> dict:
-    record = _extract_json_object(_assistant_content(response))
-    if _contains_self_certify(record):
+def serving_provider(response: Mapping[str, Any]) -> str:
+    """Capture the upstream serving vendor; absence fails closed."""
+    candidates = [response.get("provider"), response.get("serving_provider")]
+    metadata = response.get("openrouter_metadata")
+    if isinstance(metadata, Mapping):
+        candidates.append(metadata.get("provider"))
+    for value in candidates:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    raise GenerateError("completion is missing serving provider provenance")
+
+
+def _accepted_content(content: str) -> dict:
+    record = _extract_json_object(content)
+    if contains_self_certify(record):
         raise GenerateError("candidate attempted to self-certify oracle or training truth")
     record = strip_untrainable(record)
     _require_episode(record)
     return record
 
 
+def _accepted_record(response: Mapping) -> dict:
+    return _accepted_content(_assistant_content(response))
+
+
+def _hyperagent_output(row: Mapping, task: Mapping, options: GenerationOptions) -> Mapping[str, Any]:
+    if options.hyperagent_output is None:
+        raise GenerateError("Hyperagent generation requires harness-captured thread output")
+    output = hyperagent.load_output(options.hyperagent_output)
+    hyperagent.validate_output(output, row, task_sha256=task_sha256(task))
+    return output
+
+
+def _generate_hyperagent(row: Mapping, task: Mapping, options: GenerationOptions) -> dict[str, Any]:
+    approval = _hyperagent_approval(options)
+    output = _hyperagent_output(row, task, options)
+    stamp = str(output["generated_at"])
+    evidence = hyperagent.evidence(approval=approval, row=row, generated_at=stamp)
+    context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)
+    attached = _attach_provenance(_accepted_content(hyperagent.output_text(output, "content")), row, context)
+    vendor = hyperagent.output_text(output, "serving_provider").strip()
+    attached["meta"].update(
+        serving_provider=vendor,
+        hyperagent_agent_id=hyperagent.output_text(output, "agent_id"),
+        hyperagent_thread_id=hyperagent.output_text(output, "thread_id"),
+        hyperagent_model_monitor_status=hyperagent.output_text(output, "model_monitor_status").strip(),
+        hyperagent_harness_monitor_status=hyperagent.output_text(output, "harness_monitor_status").strip(),
+        hyperagent_manual_review_status=hyperagent.output_text(output, "manual_review_status").strip(),
+    )
+    run_id = hyperagent.optional_text(output, "run_id")
+    if run_id is not None:
+        attached["meta"]["hyperagent_run_id"] = run_id
+    attached["_generation"] = {
+        "usage": hyperagent.output_usage(output),
+        "response_model": row["model_id"],
+        "serving_provider": vendor,
+    }
+    return attached
+
+
 def generate_candidate(path_id: str, task: Mapping[str, Any], **kwargs) -> dict[str, Any]:
     """Call one reviewed generator; keyword options follow GenerationOptions."""
     options = GenerationOptions(**kwargs)
     row = policy.reviewed_row(path_id)
-    stamp = options.generated_at or _utc_now()
+    if row["channel"] == "hyperagent":
+        return _generate_hyperagent(row, task, options)
+    stamp = options.generated_at or utc_now()
     evidence = _route_evidence(row, options, stamp)
     response = _completion(row, task, options)
     context = ProvenanceContext(task, stamp, dict(options.runtime or {}), evidence)
     attached = _attach_provenance(_accepted_record(response), row, context)
-    attached["_generation"] = {"usage": _usage(response), "response_model": response.get("model")}
+    if row["channel"] == "openrouter_api":
+        vendor = serving_provider(response)
+        attached["meta"]["serving_provider"] = vendor
+    else:
+        vendor = None
+    attached["_generation"] = {
+        "usage": _usage(response), "response_model": response.get("model"),
+        "serving_provider": vendor,
+    }
     return attached
 
 
@@ -300,6 +280,7 @@ class RunOutput:
     attempted: int
     rejected: list[str]
     produced_at: str
+    rejected_count: int | None = None
 
 
 def write_run(out_dir: Path, **kwargs) -> dict[str, Any]:
@@ -334,7 +315,7 @@ def _write_run_files(directory: Path, records: list[Mapping[str, Any]], summary:
         for record in accepted:
             handle.write(dumps_exact_json(record) + "\n")
     (directory / "RUN.json").write_text(
-        json.dumps(summary, indent=2, allow_nan=False) + "\n",
+        dumps_exact_json(summary, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -360,10 +341,13 @@ def _run_summary(output: RunOutput) -> dict[str, Any]:
         "produced_at": output.produced_at,
         "attempted": output.attempted,
         "accepted": len(output.records),
-        "rejected": len(output.rejected),
+        "rejected": (
+            len(output.rejected) if output.rejected_count is None else output.rejected_count
+        ),
         "rejected_reasons": output.rejected,
         "candidate_only": True,
         "self_certified_oracle": False,
+        "generation": accounting.generation_accounting(output.records),
     }
 
 

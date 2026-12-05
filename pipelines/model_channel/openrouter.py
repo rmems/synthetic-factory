@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any
 
 from ._contract import bind_import_twin, freeze, load_strict_json
 
@@ -22,6 +23,7 @@ else:
     from operator_paths import operator_path
 
 DISTILLABLE_URL = "https://openrouter.ai/api/v1/models?distillable=true"
+EXACT_MODEL_ID_ERROR = "OpenRouter model id must be an exact non-empty tag"
 
 
 class OpenRouterError(ValueError):
@@ -29,7 +31,7 @@ class OpenRouterError(ValueError):
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _is_alias_id(model_id: str) -> bool:
@@ -71,29 +73,47 @@ def load_snapshot(path: Path, *, argument: str = "--openrouter-snapshot") -> Map
     })
 
 
-def _require_model_id(model_id: str) -> None:
-    if not isinstance(model_id, str) or not model_id.strip():
-        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+def _require_exact_text(model_id: str) -> None:
+    if not isinstance(model_id, str):
+        raise OpenRouterError(EXACT_MODEL_ID_ERROR)
+    if not model_id.strip():
+        raise OpenRouterError(EXACT_MODEL_ID_ERROR)
     if model_id != model_id.strip():
-        raise OpenRouterError("OpenRouter model id must be an exact non-empty tag")
+        raise OpenRouterError(EXACT_MODEL_ID_ERROR)
+
+
+def _require_no_alias(model_id: str) -> None:
     if _is_alias_id(model_id):
         raise OpenRouterError(f"refusing OpenRouter alias or variant identity: {model_id!r}")
+
+
+def _require_model_id(model_id: str) -> None:
+    _require_exact_text(model_id)
+    _require_no_alias(model_id)
 
 
 def _matching_entries(snapshot: Mapping, model_id: str) -> list[Mapping]:
     return [item for item in snapshot["data"] if isinstance(item, Mapping) and item.get("id") == model_id]
 
 
-def catalog_entry(snapshot: Mapping[str, Any], model_id: str) -> Mapping[str, Any]:
-    """Return the exact catalog object for model_id or fail closed."""
-    _require_model_id(model_id)
-    matches = _matching_entries(snapshot, model_id)
+def _require_distillable(matches: list[Mapping], model_id: str) -> None:
     if any(item.get("distillable") is False for item in matches):
         raise OpenRouterError(f"{model_id!r} is present but distillable is not true")
+
+
+def _require_single_match(matches: list[Mapping], model_id: str) -> None:
     if not matches:
         raise OpenRouterError(f"{model_id!r} is absent from the distillable catalog snapshot")
     if len(matches) != 1:
         raise OpenRouterError(f"{model_id!r} is duplicated in the distillable snapshot")
+
+
+def catalog_entry(snapshot: Mapping[str, Any], model_id: str) -> Mapping[str, Any]:
+    """Return the exact catalog object for model_id or fail closed."""
+    _require_model_id(model_id)
+    matches = _matching_entries(snapshot, model_id)
+    _require_distillable(matches, model_id)
+    _require_single_match(matches, model_id)
     return matches[0]
 
 
@@ -121,6 +141,7 @@ def _canonical_slug(entry: Mapping, model_id: str) -> str:
 class EvidenceOptions:
     terms_sha256: str
     underlying_license_sha256: str
+    underlying_terms_sha256: str | None = None
     generated_at: str | None = None
 
 
@@ -130,7 +151,7 @@ def evidence(*, model_id: str, snapshot: Mapping[str, Any], entry: Mapping[str, 
     retrieved = snapshot.get("retrieved_at")
     if not isinstance(retrieved, str) or not retrieved.strip():
         raise OpenRouterError("distillable snapshot must record retrieved_at")
-    return {
+    result = {
         "openrouter_model_id": model_id,
         "canonical_slug": _canonical_slug(entry, model_id),
         "provider_route": "openrouter_api",
@@ -142,6 +163,9 @@ def evidence(*, model_id: str, snapshot: Mapping[str, Any], entry: Mapping[str, 
         "generated_at": options.generated_at or _utc_now(),
         "source_url": str(snapshot.get("source_url") or DISTILLABLE_URL),
     }
+    if options.underlying_terms_sha256 is not None:
+        result["underlying_terms_sha256"] = options.underlying_terms_sha256
+    return result
 
 
 bind_import_twin(__name__)

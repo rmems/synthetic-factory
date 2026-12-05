@@ -10,21 +10,21 @@ import subprocess  # nosec B404 -- tests execute only a fixed Python interpreter
 import sys
 import unittest
 
-from rights_test_support import SpoofedString
-from test_rights_policy import (
+from rights_policy_support import (
     MAPPING,
     PIPELINES,
     RIGHTS_POLICY_SPEC,
     ROOT,
-    RightsPolicyTestCase,
+    RightsPolicyHarness,
     mutable_policy_document,
     rights_classifier,
     rights_policy,
 )
+from rights_test_support import SpoofedString
 
 
 @unittest.skipIf(RIGHTS_POLICY_SPEC is None, "rights policy runtime is not implemented")
-class RightsClassifierTests(RightsPolicyTestCase):
+class RightsClassifierTests(RightsPolicyHarness, unittest.TestCase):
     def test_incomplete_decision_construction_fails(self):
         with self.assertRaises(TypeError):
             rights_classifier.RightsDecision()
@@ -189,8 +189,8 @@ assert packaged["rights_document"].RightsDocument is packaged["rights_document_s
                 ),
                 "source_sha256": self.SOURCE_SHA256,
                 "factory_registry_sha256": self.REGISTRY_SHA256,
+                field: "sha256:" + "A" * 64,
             }
-            arguments[field] = "sha256:" + "A" * 64
             with self.subTest(field=field), self.assertRaises(rights_policy.RightsPolicyError):
                 rights_classifier.classify_rights(**arguments)
 

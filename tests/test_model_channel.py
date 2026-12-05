@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import importlib
 import json
 import sys
 import tempfile
@@ -18,20 +20,24 @@ PIPELINES = REPO / "pipelines"
 sys.path.insert(0, str(PIPELINES))
 sys.path.insert(0, str(REPO / "tests"))
 
-import curate_identity as identity  # noqa: E402
-import rights_classifier  # noqa: E402
-import rights_policy  # noqa: E402
-import round_txn  # noqa: E402
-from round_txn_test_helpers import write_records  # noqa: E402
-from model_channel import generate  # noqa: E402
-from model_channel import openrouter  # noqa: E402
-from model_channel import source_policy as policy  # noqa: E402
-from model_channel import vllm as vllm_mod  # noqa: E402
+identity = importlib.import_module("curate_identity")
+rights_classifier = importlib.import_module("rights_classifier")
+rights_policy = importlib.import_module("rights_policy")
+round_txn = importlib.import_module("round_txn")
+generate = importlib.import_module("model_channel.generate")
+hyperagent = importlib.import_module("model_channel.hyperagent")
+openrouter = importlib.import_module("model_channel.openrouter")
+policy = importlib.import_module("model_channel.source_policy")
+vllm_mod = importlib.import_module("model_channel.vllm")
+write_records = importlib.import_module("round_txn_test_helpers").write_records
 
 SNAPSHOT = REPO / "tests/fixtures/model-channel/openrouter-distillable-snapshot.json"
 TASK = {"goal": "repair a deterministic fixture that fails when the lock file exists"}
 NANO = "nemotron-nano-4b-vllm-factory"
 PHI = "openrouter-phi-4-factory"
+FLASH_OPENROUTER = "openrouter-deepseek-v4.1-flash-factory"
+FLASH_HYPERAGENT = "hyperagent-deepseek-v4.1-flash-factory"
+HYPERAGENT_EVIDENCE = REPO / "config/model-channel/evidence/hyperagent-deepseek-approval.json"
 
 
 def episode_payload(**overrides):
@@ -52,9 +58,33 @@ def episode_payload(**overrides):
     return record
 
 
+def hyperagent_output(path: Path, content: str, task=None, **overrides):
+    if task is None:
+        task = TASK
+    payload = {
+        "schema": "hyperagent-thread-output-v1",
+        "agent_id": "agent-fixture",
+        "thread_id": "thread-fixture",
+        "run_id": "run-fixture",
+        "model_identity": "deepseek/deepseek-v4.1-flash-1017",
+        "serving_provider": "DeepSeek",
+        "generated_at": "2026-12-05T01:45:00Z",
+        "content": content,
+        "model_monitor_status": "passed",
+        "harness_monitor_status": "passed",
+        "manual_review_status": "not_required",
+        "prompt_task_sha256": generate.task_sha256(task),
+        "usage": {"prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33, "cost": 0.00000123},
+    }
+    payload.update(overrides)
+    path.write_text(json.dumps(payload))
+    return path
+
+
 class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
-        return
+        """Count fixture-server traffic without writing it to test output."""
+        self.suppressed_log_messages = getattr(self, "suppressed_log_messages", 0) + 1
 
     def do_GET(self):
         if self.path == "/api/tags":
@@ -78,6 +108,7 @@ class _Handler(BaseHTTPRequestHandler):
         payload = {
             "id": "chatcmpl-fixture",
             "model": self.server.response_model,
+            "provider": "fixture-upstream",
             "choices": [
                 {
                     "index": 0,
@@ -89,8 +120,11 @@ class _Handler(BaseHTTPRequestHandler):
                 "prompt_tokens": 11,
                 "completion_tokens": 22,
                 "total_tokens": 33,
+                "cost": 0.00000123,
             },
         }
+        if getattr(self.server, "omit_provider", False):
+            payload.pop("provider", None)
         body = json.dumps(payload).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -126,8 +160,8 @@ class ModelChannelPolicyTests(unittest.TestCase):
         for row in policy.reviewed_rows():
             loaded = registry.by_path_id[row["path_id"]]
             self.assertEqual(loaded.source_type, "model_channel")
-            self.assertEqual(loaded.intended_use, "training_candidate")
-            self.assertEqual(loaded.project_training_policy, "allowed")
+            self.assertEqual(loaded.intended_use, row["intended_use"])
+            self.assertEqual(loaded.project_training_policy, row["project_training_policy"])
             self.assertEqual(loaded.training_ready_policy, "never")
             self.assertEqual(loaded.model_id, row["model_id"])
             self.assertEqual(loaded.channel, row["channel"])
@@ -135,6 +169,24 @@ class ModelChannelPolicyTests(unittest.TestCase):
             self.assertEqual(
                 loaded.model_channel_policy_sha256, policy.POLICY_SHA256
             )
+
+    def test_deepseek_flash_rows_pin_existing_evidence_bytes(self):
+        pairs = (
+            ("license_evidence_path", "license_sha256"),
+            ("deepseek_terms_path", "deepseek_terms_sha256"),
+            ("deepseek_open_platform_terms_path", "deepseek_open_platform_terms_sha256"),
+        )
+        for path_id in (FLASH_OPENROUTER, FLASH_HYPERAGENT):
+            evidence = policy.reviewed_row(path_id)["source_license_evidence"]
+            for path_key, hash_key in pairs:
+                with self.subTest(path_id=path_id, evidence=path_key):
+                    payload = (REPO / evidence[path_key]).read_bytes()
+                    self.assertEqual(hashlib.sha256(payload).hexdigest(), evidence[hash_key])
+        openrouter_evidence = policy.reviewed_row(FLASH_OPENROUTER)["source_license_evidence"]
+        payload = (REPO / openrouter_evidence["openrouter_terms_path"]).read_bytes()
+        self.assertEqual(
+            hashlib.sha256(payload).hexdigest(), openrouter_evidence["openrouter_terms_sha256"]
+        )
 
     def test_channels_are_not_conflated_across_same_vendor(self):
         registry = identity.load_registry()
@@ -288,7 +340,7 @@ class ModelChannelGenerateTests(unittest.TestCase):
         self.assertNotIn("thought", stripped)
         self.assertNotIn("training_ready", stripped)
         self.assertEqual(stripped["goal"], "visible  goal")
-        self.assertTrue(generate._contains_self_certify(dirty))
+        self.assertTrue(generate.contains_self_certify(dirty))
 
         content = json.dumps(episode_payload(training_ready=True))
         with (
@@ -352,6 +404,121 @@ class ModelChannelGenerateTests(unittest.TestCase):
         self.assertEqual(
             record["meta"]["is_trainable_text"], "distillable_catalog_membership"
         )
+        self.assertEqual(record["meta"]["serving_provider"], "fixture-upstream")
+
+    def test_deepseek_flash_channels_keep_separate_identities(self):
+        content = json.dumps(episode_payload())
+        stamp = "2026-12-05T01:45:00Z"
+        model = "deepseek/deepseek-v4.1-flash-1017"
+        with _Server(content, model) as server:
+            openrouter_record = generate.generate_candidate(
+                FLASH_OPENROUTER,
+                TASK,
+                endpoint=server.endpoint,
+                openrouter_snapshot=SNAPSHOT,
+                generated_at=stamp,
+            )
+        self.assertEqual(openrouter_record["meta"]["channel"], "openrouter_api")
+        self.assertEqual(
+            openrouter_record["meta"]["canonical_slug"],
+            "deepseek/deepseek-v4.1-flash-20261017",
+        )
+        self.assertEqual(openrouter_record["meta"]["serving_provider"], "fixture-upstream")
+        self.assertIn("underlying_terms_sha256", openrouter_record["meta"])
+
+        with tempfile.TemporaryDirectory() as temp:
+            output = hyperagent_output(Path(temp) / "hyperagent.json", content)
+            hyperagent_record = generate.generate_candidate(
+                FLASH_HYPERAGENT,
+                TASK,
+                hyperagent_evidence=HYPERAGENT_EVIDENCE,
+                hyperagent_output=output,
+                generated_at=stamp,
+            )
+        self.assertEqual(hyperagent_record["meta"]["channel"], "hyperagent")
+        self.assertEqual(hyperagent_record["meta"]["provider_route"], "hyperagent")
+        self.assertEqual(
+            hyperagent_record["meta"]["is_trainable_text"],
+            "hyperagent_distillation_approval",
+        )
+        self.assertEqual(hyperagent_record["meta"]["serving_provider"], "DeepSeek")
+        self.assertNotEqual(
+            openrouter_record["meta"]["factory"], hyperagent_record["meta"]["factory"]
+        )
+        self.assertNotEqual(
+            policy.reviewed_row(FLASH_OPENROUTER)["rights_profile_id"],
+            policy.reviewed_row(FLASH_HYPERAGENT)["rights_profile_id"],
+        )
+
+    def test_remote_channels_fail_closed_without_serving_provider(self):
+        content = json.dumps(episode_payload())
+        with _Server(content, "microsoft/phi-4") as server:
+            server.httpd.omit_provider = True
+            with self.assertRaisesRegex(generate.GenerateError, "serving provider"):
+                generate.generate_candidate(
+                    PHI,
+                    TASK,
+                    endpoint=server.endpoint,
+                    openrouter_snapshot=SNAPSHOT,
+                    generated_at="2026-09-15T05:30:00Z",
+                )
+
+    def test_hyperagent_refuses_missing_or_mismatched_harness_output(self):
+        content = json.dumps(episode_payload())
+        with self.assertRaisesRegex(generate.GenerateError, "channel approval evidence"):
+            generate.generate_candidate(
+                FLASH_HYPERAGENT,
+                TASK,
+                generated_at="2026-12-05T01:45:00Z",
+            )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaisesRegex(generate.GenerateError, "harness-captured thread output"):
+                generate.generate_candidate(
+                    FLASH_HYPERAGENT,
+                    TASK,
+                    hyperagent_evidence=HYPERAGENT_EVIDENCE,
+                    generated_at="2026-12-05T01:45:00Z",
+                )
+            mismatched = hyperagent_output(
+                root / "mismatched.json", content, model_identity="deepseek/other"
+            )
+            with self.assertRaisesRegex(hyperagent.HyperagentError, "model identity"):
+                generate.generate_candidate(
+                    FLASH_HYPERAGENT,
+                    TASK,
+                    hyperagent_evidence=HYPERAGENT_EVIDENCE,
+                    hyperagent_output=mismatched,
+                    generated_at="2026-12-05T01:45:00Z",
+                )
+            no_vendor = hyperagent_output(
+                root / "no-vendor.json", content, serving_provider=" "
+            )
+            with self.assertRaisesRegex(hyperagent.HyperagentError, "serving_provider"):
+                generate.generate_candidate(
+                    FLASH_HYPERAGENT,
+                    TASK,
+                    hyperagent_evidence=HYPERAGENT_EVIDENCE,
+                    hyperagent_output=no_vendor,
+                    generated_at="2026-12-05T01:45:00Z",
+                )
+
+    def test_hyperagent_refuses_output_captured_for_a_different_task(self):
+        content = json.dumps(episode_payload())
+        with tempfile.TemporaryDirectory() as temp:
+            output = hyperagent_output(
+                Path(temp) / "wrong-task.json",
+                content,
+                prompt_task_sha256="0" * 64,
+            )
+            with self.assertRaisesRegex(hyperagent.HyperagentError, "prompt task"):
+                generate.generate_candidate(
+                    FLASH_HYPERAGENT,
+                    TASK,
+                    hyperagent_evidence=HYPERAGENT_EVIDENCE,
+                    hyperagent_output=output,
+                    generated_at="2026-12-05T01:45:00Z",
+                )
 
     def test_vllm_spec_pins_conservative_context_and_refuses_required_parsers(self):
         spec = vllm_mod.launch_spec(
@@ -399,10 +566,14 @@ class ModelChannelRoundTxnTests(unittest.TestCase):
         local["meta"] = {"factory": NANO, "round": 1}
         remote = episode_payload(id="phi-r01-1")
         remote["meta"] = {"factory": PHI, "round": 1}
+        hyperagent_remote = episode_payload(id="flash-ha-r01-1")
+        hyperagent_remote["meta"] = {"factory": FLASH_HYPERAGENT, "round": 1}
         local_manifest = self._publish(NANO, local)
         remote_manifest = self._publish(PHI, remote)
+        hyperagent_manifest = self._publish(FLASH_HYPERAGENT, hyperagent_remote)
         self.assertEqual(local_manifest["records"], 1)
         self.assertEqual(remote_manifest["records"], 1)
+        self.assertEqual(hyperagent_manifest["records"], 1)
 
 
 
