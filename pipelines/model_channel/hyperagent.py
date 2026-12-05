@@ -145,6 +145,10 @@ def _monitor_status(output: Mapping[str, Any], key: str) -> str:
     return value
 
 
+def _monitoring_flagged(*statuses: str) -> bool:
+    return "flagged" in statuses
+
+
 def _validate_output_monitoring(output: Mapping[str, Any]) -> None:
     model_status = _monitor_status(output, "model_monitor_status")
     harness_status = _monitor_status(output, "harness_monitor_status")
@@ -153,10 +157,11 @@ def _validate_output_monitoring(output: Mapping[str, Any]) -> None:
         raise HyperagentError(
             "Hyperagent thread output manual_review_status must be not_required or approved"
         )
-    if (model_status == "flagged" or harness_status == "flagged") and review != "approved":
-        raise HyperagentError(
-            "Hyperagent flagged monitor output requires approved manual review"
-        )
+    if not _monitoring_flagged(model_status, harness_status):
+        return
+    if review == "approved":
+        return
+    raise HyperagentError("Hyperagent flagged monitor output requires approved manual review")
 
 
 def _validate_output_usage(output: Mapping[str, Any]) -> None:
