@@ -157,8 +157,8 @@ class ModelChannelPolicyTests(unittest.TestCase):
         for row in policy.reviewed_rows():
             loaded = registry.by_path_id[row["path_id"]]
             self.assertEqual(loaded.source_type, "model_channel")
-            self.assertEqual(loaded.intended_use, "training_candidate")
-            self.assertEqual(loaded.project_training_policy, "allowed")
+            self.assertEqual(loaded.intended_use, row["intended_use"])
+            self.assertEqual(loaded.project_training_policy, row["project_training_policy"])
             self.assertEqual(loaded.training_ready_policy, "never")
             self.assertEqual(loaded.model_id, row["model_id"])
             self.assertEqual(loaded.channel, row["channel"])

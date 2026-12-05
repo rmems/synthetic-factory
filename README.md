@@ -67,8 +67,10 @@ or in export `provenance.json` includes both structural and rights checks.
 Raw-run audits remain structural diagnostics and do not grant export authority. Hosted frontier rows stay `research_only` / `blocked`. The procedural
 `python-function-repair-factory` and `oracle-grounded` rows are training-candidate paths
 (`training_candidate` / `allowed`) after sealed source admission, fresh
-replay, and completed-round gates; the reviewed model-channel rows carry
-`allowed` as channel eligibility, not a publish or training-ready claim.
+replay, and completed-round gates; approved model-channel rows carry
+`allowed` as channel eligibility, not a publish or training-ready claim, while
+unresolved web-ingestion rows remain `research_only` / `blocked`
+([docs/hyperagent-web-ingestion.md](docs/hyperagent-web-ingestion.md)).
 Project policy and provider training
 status are independent: both must be `allowed`, with reviewed evidence and an
 exact source-byte binding, before a record can enter a training-ready export.

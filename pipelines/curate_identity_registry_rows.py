@@ -120,6 +120,7 @@ _REVIEWED_GENERATOR_RIGHTS = MappingProxyType(
         ('openrouter-deepseek-v4-pro', 'deepseek/deepseek-v4-pro-0813'): ('deepseek', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
         ('openrouter-deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1017'): ('deepseek', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
         ('hyperagent-deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1017'): ('deepseek', 'hyperagent', 'hyperagent-approved-candidate-v1'),
+        ('hyperagent-web-deepseek-v4.1-flash', 'unresolved-web-model-revision'): ('deepseek', 'hyperagent', 'unknown-provenance-fail-closed-v1'),
         ('openrouter-nemotron-3.5-lightning', 'nvidia/nemotron-3.5-lightning'): ('nvidia', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
         ('openrouter-kimi-k3', 'moonshotai/kimi-k3'): ('moonshot', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
         ('openrouter-qwen3.8-flash', 'qwen/qwen3.8-flash'): ('alibaba', 'openrouter_api', 'openrouter-distillable-candidate-v1'),

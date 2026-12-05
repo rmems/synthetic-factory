@@ -1,0 +1,18 @@
+{
+  "schema": "hyperagent-web-scope-review-v1",
+  "reviewed_at": "2026-12-05T07:05:00Z",
+  "approval_artifact_path": "config/model-channel/evidence/hyperagent-deepseek-approval.json",
+  "approval_artifact_sha256": "2fb1ba17ea6913110954d7c3b7c437abac61d5eef60b0ef0deb06d2b9e4c49cc",
+  "approval_covers_web_generation": false,
+  "redistribution_scope": "unresolved",
+  "distillation_scope": "unresolved",
+  "model_revision_evidence": "unresolved",
+  "serving_provider_evidence": "unresolved",
+  "findings": [
+    "The written Hyperagent approval is explicitly bound to channel_transport hyperagent_mcp_thread.",
+    "The Hyperagent website displays DeepSeek V4.1 Flash without exposing the 1017 checkpoint revision.",
+    "No independently captured serving-provider evidence is available for website-generated artifacts in this repository.",
+    "The approval artifact does not separately establish website redistribution or distillation scope."
+  ],
+  "decision": "web-generated records are ingested only as unresolved-provenance research candidates and fail closed for training admission"
+}

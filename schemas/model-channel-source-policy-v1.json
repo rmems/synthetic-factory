@@ -219,7 +219,7 @@
       "generation_method": "hyperagent_mcp_thread",
       "model_id": "deepseek/deepseek-v4.1-flash-1017",
       "model_revision": "08c8657f02291e11b6f6b63e0e16014f8e748518",
-      "generation_surface": "hyperagent_mcp",
+      "generation_surface": "hyperagent_mcp_thread",
       "runtime_tag": "deepseek/deepseek-v4.1-flash-1017",
       "provider": "deepseek",
       "channel": "hyperagent",
@@ -240,6 +240,44 @@
         "deepseek_terms_path": "config/model-channel/evidence/deepseek-terms-of-use-2026-03-27.html.txt",
         "deepseek_open_platform_terms_path": "config/model-channel/evidence/deepseek-open-platform-terms-2026-04-29.html.txt",
         "hyperagent_approval_path": "config/model-channel/evidence/hyperagent-deepseek-approval.json"
+      },
+      "record_kinds": [
+        "episode"
+      ],
+      "identity_authoritative": true,
+      "training_ready_policy": "never",
+      "allowed_curation_lanes": [
+        "curate_identity"
+      ],
+      "provenance_contract_by_kind": {
+        "episode": "synthetic_shape_implies_designed"
+      }
+    },
+    {
+      "path_id": "hyperagent-web-deepseek-v4.1-flash-factory",
+      "generator": "hyperagent-web-deepseek-v4.1-flash",
+      "generator_version": "unresolved-web-model-revision",
+      "generator_ownership": "third_party_checkpoint",
+      "generation_method": "hyperagent_web_artifact",
+      "model_id": "deepseek/deepseek-v4.1-flash",
+      "model_revision": "unresolved",
+      "generation_surface": "hyperagent_web",
+      "runtime_tag": "hyperagent-web-deepseek-v4.1-flash",
+      "provider": "deepseek",
+      "channel": "hyperagent",
+      "rights_profile_id": "unknown-provenance-fail-closed-v1",
+      "intended_use": "research_only",
+      "project_training_policy": "blocked",
+      "publication_target": null,
+      "source_license_evidence": {
+        "channel_model_id": "deepseek/deepseek-v4.1-flash",
+        "channel_display_name": "DeepSeek V4.1 Flash",
+        "revision": "unresolved",
+        "model_revision_status": "unresolved",
+        "serving_provider_status": "unresolved",
+        "hyperagent_web_scope_review_sha256": "ba4d1079a575e0f955b8e252fcf41a91f85dd86e027a7a61e8a519070ce62bfa",
+        "hyperagent_web_scope_review_path": "config/model-channel/evidence/hyperagent-web-scope-review.json",
+        "hyperagent_mcp_approval_sha256": "2fb1ba17ea6913110954d7c3b7c437abac61d5eef60b0ef0deb06d2b9e4c49cc"
       },
       "record_kinds": [
         "episode"

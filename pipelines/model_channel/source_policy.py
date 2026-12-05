@@ -16,7 +16,7 @@ from ._contract import bind_import_twin, freeze, load_strict_json
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "schemas/model-channel-source-policy-v1.json"
 # Independent trust anchor: update only with the reviewed catalog change.
-POLICY_SHA256 = "7c0566074435c1c4c1ee6b9dc7fcd03e304f19e0021f65aff5f8a1e17636c96d"
+POLICY_SHA256 = "9f09786a245a3998345f03c1c8f01d14728a90117ac4fd45b02fbd6b9abe479b"
 MODEL_CHANNEL_FIELDS = frozenset({
     "model_id",
     "model_revision",
