@@ -33,8 +33,7 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def load_approval(path: Path, *, argument: str = "--hyperagent-evidence") -> Mapping[str, Any]:
-    """Load exact bytes of the reviewed Hyperagent approval artifact."""
+def _load_json_object(path: Path, *, argument: str, description: str) -> tuple[bytes, dict]:
     try:
         confined = operator_path(path, argument=argument)
     except argparse.ArgumentTypeError as exc:
@@ -43,9 +42,17 @@ def load_approval(path: Path, *, argument: str = "--hyperagent-evidence") -> Map
         raw = confined.read_bytes()
         payload = load_strict_json(raw.decode("utf-8"))
     except (OSError, ValueError) as exc:
-        raise HyperagentError(f"Hyperagent approval evidence unreadable or invalid: {exc}") from exc
+        raise HyperagentError(f"{description} unreadable or invalid: {exc}") from exc
     if not isinstance(payload, dict):
-        raise HyperagentError("Hyperagent approval evidence must be a JSON object")
+        raise HyperagentError(f"{description} must be a JSON object")
+    return raw, payload
+
+
+def load_approval(path: Path, *, argument: str = "--hyperagent-evidence") -> Mapping[str, Any]:
+    """Load exact bytes of the reviewed Hyperagent approval artifact."""
+    raw, payload = _load_json_object(
+        path, argument=argument, description="Hyperagent approval evidence",
+    )
     payload = dict(payload)
     payload["sha256"] = hashlib.sha256(raw).hexdigest()
     return payload
@@ -76,16 +83,7 @@ def validate_approval(approval: Mapping[str, Any], row: Mapping[str, Any]) -> No
 
 def load_output(path: Path, *, argument: str = "--hyperagent-output") -> Mapping[str, Any]:
     """Load one harness-captured Hyperagent thread output envelope."""
-    try:
-        confined = operator_path(path, argument=argument)
-    except argparse.ArgumentTypeError as exc:
-        raise HyperagentError(str(exc)) from exc
-    try:
-        payload = load_strict_json(confined.read_bytes())
-    except (OSError, ValueError) as exc:
-        raise HyperagentError(f"Hyperagent thread output unreadable or invalid: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise HyperagentError("Hyperagent thread output must be a JSON object")
+    _raw, payload = _load_json_object(path, argument=argument, description="Hyperagent thread output")
     return payload
 
 
