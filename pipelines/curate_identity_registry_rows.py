@@ -13,9 +13,24 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-if __package__:
+if TYPE_CHECKING:
+    from . import _expose_package_sibling
+    from . import curate_identity_json as _identity_json
+    from . import curate_identity_registry_evidence as _evidence
+    from . import curate_identity_registry_fields as _fields
+    from .rights_mapping import (
+        CANONICAL_PROVIDERS,
+        CHANNELS,
+        HOSTED_FRONTIER_PROFILE_ID,
+    )
+    from .rights_policy import (
+        PROVIDERS,
+        RIGHTS_AUTHORIZATIONS,
+        RIGHTS_CHANNELS,
+    )
+elif __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_identity_registry_rows")

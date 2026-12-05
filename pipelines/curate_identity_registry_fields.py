@@ -11,9 +11,23 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import PurePosixPath
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-if __package__:
+if TYPE_CHECKING:
+    from . import _expose_package_sibling
+    from .curate_identity_json import IdentityCurationError
+    from .record_kind import PREFERENCE_SIDE_KINDS, SUPPORTED_RECORD_KINDS
+    from .rights_mapping import (
+        HOSTED_FRONTIER_PROFILE_ID,
+        INTENDED_USES,
+        PROJECT_TRAINING_POLICIES,
+    )
+    from .rights_policy import (
+        PROVIDERS,
+        RIGHTS_CHANNELS,
+        RIGHTS_PROFILE_IDS,
+    )
+elif __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_identity_registry_fields")

@@ -151,7 +151,7 @@ def protect_frozen_slots(cls: type) -> type:
         raise TypeError(_STATE_PROTECTION_ERROR)
     slot_names = _validated_slot_names(slots)
     restorer = cast(Callable[[object, object], None], generated_setstate)
-    cls.__setstate__ = _guarded_state_restorer(cls, slot_names, restorer)
+    type.__setattr__(cls, "__setstate__", _guarded_state_restorer(cls, slot_names, restorer))
     return cls
 
 
