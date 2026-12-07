@@ -8,12 +8,13 @@ Cloud tags (``*-cloud``) and non-loopback endpoints fail closed.
 from __future__ import annotations
 
 import http.client
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 from urllib.parse import urlparse
 
-from ._contract import bind_import_twin, load_strict_json
 from . import source_policy as policy
+from ._contract import bind_import_twin, load_strict_json
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_HOST = "127.0.0.1"

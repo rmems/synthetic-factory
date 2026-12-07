@@ -23,6 +23,7 @@
       "api",
       "consumer",
       "enterprise",
+      "hyperagent",
       "local",
       "local_ollama",
       "local_vllm",
@@ -55,6 +56,7 @@
   "required_profile_ids": [
     "deepseek-terms-placeholder-v1",
     "hosted-frontier-research-only-v1",
+    "hyperagent-approved-candidate-v1",
     "nemotron-terms-placeholder-v1",
     "open-weight-local-candidate-v1",
     "openrouter-distillable-candidate-v1",
@@ -74,6 +76,10 @@
     {
       "id": "NEMOTRON_TERMS_SNAPSHOT_PENDING",
       "description": "Nemotron outputs stay blocked until the reviewed terms/channel snapshot hash is recorded on this profile."
+    },
+    {
+      "id": "HYPERAGENT_CHANNEL_APPROVAL",
+      "description": "Hyperagent channel approval is candidate evidence for that channel only; generation-time channel/model provenance and underlying terms still fail closed."
     },
     {
       "id": "OPENROUTER_DISTILLABLE_CANDIDATE",
@@ -126,6 +132,21 @@
       },
       "reason_codes": [
         "HOSTED_FRONTIER_RESEARCH_ONLY"
+      ]
+    },
+    {
+      "id": "hyperagent-approved-candidate-v1",
+      "intended_use": "training_candidate",
+      "project_training_policy": "allowed",
+      "evidence_statuses": {
+        "research_retention_status": "unresolved",
+        "research_evaluation_status": "unresolved",
+        "redistribution_status": "unresolved",
+        "provider_training_status": "unresolved",
+        "weight_publication_status": "unresolved"
+      },
+      "reason_codes": [
+        "HYPERAGENT_CHANNEL_APPROVAL"
       ]
     },
     {
@@ -337,6 +358,21 @@
       ]
     },
     {
+      "id": "HYPERAGENT_APPROVED_DEEPSEEK",
+      "providers": [
+        "deepseek"
+      ],
+      "channels": [
+        "hyperagent"
+      ],
+      "rights_profile_id": "hyperagent-approved-candidate-v1",
+      "intended_use": "training_candidate",
+      "project_training_policy": "allowed",
+      "reason_codes": [
+        "HYPERAGENT_CHANNEL_APPROVAL"
+      ]
+    },
+    {
       "id": "OPENROUTER_DISTILLABLE_API",
       "providers": [
         "nvidia",
@@ -444,6 +480,7 @@
         "api",
         "consumer",
         "enterprise",
+        "hyperagent",
         "local",
         "local_ollama",
         "local_vllm",

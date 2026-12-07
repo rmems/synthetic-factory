@@ -13,7 +13,12 @@ from typing import Any
 
 if __name__.startswith("pipelines."):
     from ..compose_destination_rename import rename_noreplace
-    from ..exact_json import ExactJSONFloat, dumps_exact_json
+    from ..exact_json import (
+        ExactJSONFloat,
+        dumps_exact_json,
+        exact_fraction,
+        json_number_from_fraction,
+    )
     from ..oracle_grounded.import_twins import bind_import_twin
     from ..raw_tree_guard import is_under_raw
     from ..tag_jsonutil import reject_duplicate_object_keys, reject_json_constant
@@ -21,7 +26,12 @@ if __name__.startswith("pipelines."):
     from ..validate_run_episode_turns import _normalized_hidden_key as normalized_key
 else:
     from compose_destination_rename import rename_noreplace
-    from exact_json import ExactJSONFloat, dumps_exact_json
+    from exact_json import (
+        ExactJSONFloat,
+        dumps_exact_json,
+        exact_fraction,
+        json_number_from_fraction,
+    )
     from oracle_grounded.import_twins import bind_import_twin
     from raw_tree_guard import is_under_raw
     from tag_jsonutil import reject_duplicate_object_keys, reject_json_constant
@@ -33,8 +43,10 @@ __all__ = [
     "bind_import_twin",
     "check_episode",
     "dumps_exact_json",
+    "exact_fraction",
     "freeze",
     "is_under_raw",
+    "json_number_from_fraction",
     "load_strict_json",
     "normalized_key",
     "rename_noreplace",

@@ -35,6 +35,7 @@ OPEN_WEIGHT_LOCAL_PROFILE_ID = _rights_mapping.OPEN_WEIGHT_LOCAL_PROFILE_ID
 OPENROUTER_DISTILLABLE_PROFILE_ID = (
     _rights_mapping.OPENROUTER_DISTILLABLE_PROFILE_ID
 )
+HYPERAGENT_APPROVED_PROFILE_ID = _rights_mapping.HYPERAGENT_APPROVED_PROFILE_ID
 MAPPING_PATH = _rights_mapping.MAPPING_PATH
 MAPPING_VERSION = _rights_mapping.MAPPING_VERSION
 MAX_RIGHTS_JSON_BYTES = _rights_mapping.MAX_RIGHTS_JSON_BYTES
@@ -116,7 +117,7 @@ class _EvidenceStatuses(NamedTuple):
     weight_publication_status: str
 
 
-class RightsAuthorization(NamedTuple):  # noqa: D203,D211
+class RightsAuthorization(NamedTuple):
     """One fully compiled verdict containing no mutable policy nodes."""
 
     intended_use: str
