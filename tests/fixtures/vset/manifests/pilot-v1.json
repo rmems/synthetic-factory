@@ -2,7 +2,7 @@
   "schema_version": "vset-release-manifest-v1",
   "actor_provenance_schema_version": "actor-provenance-v1",
   "factory_contract_version": "factory-registry-v0.4",
-  "factory_registry_sha256": "sha256:abfbbd99184b2f5b7bf2588b622f36c307176f98b716a729d53cefaeb62fadf8",
+  "factory_registry_sha256": "sha256:dac2e37289fc4951212b39eef0d69a4050066db952352af630d98d4695098432",
   "counts": {
     "records": 2,
     "by_record_kind": {
@@ -57,7 +57,7 @@
       },
       "release": {
         "factory_contract_version": "factory-registry-v0.4",
-        "factory_registry_sha256": "sha256:abfbbd99184b2f5b7bf2588b622f36c307176f98b716a729d53cefaeb62fadf8"
+        "factory_registry_sha256": "sha256:dac2e37289fc4951212b39eef0d69a4050066db952352af630d98d4695098432"
       }
     },
     {
@@ -95,9 +95,9 @@
       },
       "release": {
         "factory_contract_version": "factory-registry-v0.4",
-        "factory_registry_sha256": "sha256:abfbbd99184b2f5b7bf2588b622f36c307176f98b716a729d53cefaeb62fadf8"
+        "factory_registry_sha256": "sha256:dac2e37289fc4951212b39eef0d69a4050066db952352af630d98d4695098432"
       }
     }
   ],
-  "manifest_hash": "sha256:dd7778b188b977db6b85bea5564bc677fd2f7cd26b07996fa136e8f76676bf15"
+  "manifest_hash": "sha256:3534a897ea857bfcd220471494292493526e42af96c7656a2cc7aabdc9cacc81"
 }

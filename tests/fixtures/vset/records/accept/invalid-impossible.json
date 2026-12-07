@@ -40,7 +40,7 @@
     "factory_contract_version": "factory-registry-v0.4",
     "schema_version": "vset-record-v1",
     "manifest_hash": "sha256:e5b8e5ff691ae48b94343b00df7aa560d720dae905871d192cbb6242a36d61ba",
-    "factory_registry_sha256": "sha256:abfbbd99184b2f5b7bf2588b622f36c307176f98b716a729d53cefaeb62fadf8"
+    "factory_registry_sha256": "sha256:dac2e37289fc4951212b39eef0d69a4050066db952352af630d98d4695098432"
   },
   "payload": {
     "task_specification": "Implement Counter.decides_halts(fn) as a total function that decides whether an arbitrary Python callable would halt.",

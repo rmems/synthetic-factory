@@ -4,8 +4,9 @@ from __future__ import annotations
 import http.client
 import json
 import ssl
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any
 from urllib.parse import urlparse
 
 from ._contract import bind_import_twin, load_strict_json

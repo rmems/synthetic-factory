@@ -207,6 +207,7 @@ def _require_fallback_coverage(coverage: _RuleCoverage, where: str) -> None:
 
 
 _REVIEWED_PROFILE_ROUTES = {
+    _rights_mapping.HYPERAGENT_APPROVED_PROFILE_ID: frozenset({("deepseek", "hyperagent")}),
     _rights_mapping.PROCEDURAL_PROFILE_ID: frozenset({("procedural", "local")}),
     _rights_mapping.SIMULATOR_PROFILE_ID: frozenset({("simulator", "local")}),
     _rights_mapping.DEEPSEEK_PLACEHOLDER_PROFILE_ID: frozenset({("deepseek", "api"), ("deepseek", "local")}),

@@ -10,12 +10,27 @@ loads bytes and pins the resulting table.
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-if __package__:
-    from . import _assert_direct_sibling, _expose_package_sibling
+if TYPE_CHECKING:
+    from . import curate_identity_json as _identity_json
+    from . import curate_identity_registry_evidence as _evidence
+    from . import curate_identity_registry_fields as _fields
+    from .rights_mapping import (
+        CANONICAL_PROVIDERS,
+        CHANNELS,
+        HOSTED_FRONTIER_PROFILE_ID,
+    )
+    from .rights_policy import (
+        PROVIDERS,
+        RIGHTS_AUTHORIZATIONS,
+        RIGHTS_CHANNELS,
+    )
+elif __package__:
+    from . import _assert_direct_sibling
 
     _assert_direct_sibling("curate_identity_registry_rows")
     from . import curate_identity_json as _identity_json
@@ -103,6 +118,9 @@ _REVIEWED_GENERATOR_RIGHTS = MappingProxyType(
         ('ibm-granite-4.2-30b', '9e668ce1c538387ef24d3644e9b0606647762636'): ('ibm', 'local_vllm', 'open-weight-local-candidate-v1'),
         ('nvidia-nemotron-3-nano-4b-ollama', 'sha256:4bc6e34d03fbad91da54a96ccf62d6fcba9d0efdf665219c2292cd1a42822394'): ('nvidia', 'local_ollama', 'open-weight-local-candidate-v1'),
         ('openrouter-deepseek-v4-pro', 'deepseek/deepseek-v4-pro-0813'): ('deepseek', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
+        ('openrouter-deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1017'): ('deepseek', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
+        ('hyperagent-deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1017'): ('deepseek', 'hyperagent', 'hyperagent-approved-candidate-v1'),
+        ('hyperagent-web-deepseek-v4.1-flash', 'unresolved-web-model-revision'): ('deepseek', 'hyperagent', 'unknown-provenance-fail-closed-v1'),
         ('openrouter-nemotron-3.5-lightning', 'nvidia/nemotron-3.5-lightning'): ('nvidia', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
         ('openrouter-kimi-k3', 'moonshotai/kimi-k3'): ('moonshot', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
         ('openrouter-qwen3.8-flash', 'qwen/qwen3.8-flash'): ('alibaba', 'openrouter_api', 'openrouter-distillable-candidate-v1'),
@@ -160,12 +178,12 @@ class FactoryRegistry:
     by_path_id: Mapping[str, FactoryRow]
 
 
-_apply_field_rules = _fields._apply_field_rules
-_PATH_RULES = _fields._PATH_RULES
-_RIGHTS_VOCABULARY_RULES = _fields._RIGHTS_VOCABULARY_RULES
-_MODEL_CHANNEL_RIGHTS_RULES = _fields._MODEL_CHANNEL_RIGHTS_RULES
-_SHAPE_RULES = _fields._SHAPE_RULES
-_PREFERENCE_SIDE_RULES = _fields._PREFERENCE_SIDE_RULES
+_apply_field_rules = _fields.apply_field_rules
+_PATH_RULES = _fields.PATH_RULES
+_RIGHTS_VOCABULARY_RULES = _fields.RIGHTS_VOCABULARY_RULES
+_MODEL_CHANNEL_RIGHTS_RULES = _fields.MODEL_CHANNEL_RIGHTS_RULES
+_SHAPE_RULES = _fields.SHAPE_RULES
+_PREFERENCE_SIDE_RULES = _fields.PREFERENCE_SIDE_RULES
 _require_profile_evidence = _evidence.require_profile_evidence
 
 
@@ -249,8 +267,8 @@ def _require_reviewed_rights(
     _require_profile_evidence(raw, index)
 
 
-_require_kind_contracts = _fields._require_kind_contracts
-_require_preference_side_kinds = _fields._require_preference_side_kinds
+_require_kind_contracts = _fields.require_kind_contracts
+_require_preference_side_kinds = _fields.require_preference_side_kinds
 
 
 def _hosted_factory_row(raw: Mapping[str, Any], identity: tuple[str, str]) -> FactoryRow:
@@ -513,4 +531,6 @@ def _parse_oracle_procedural_row(raw: Any, index: int) -> FactoryRow:
 
 
 if __package__:
+    from . import _expose_package_sibling
+
     _expose_package_sibling(__name__)

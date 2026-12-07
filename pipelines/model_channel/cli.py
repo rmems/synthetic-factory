@@ -1,4 +1,4 @@
-"""Model-channel commands: generate, discover-openrouter, vllm-spec.
+"""Model-channel commands: generate, discover-openrouter, launch specs.
 
 Exit codes: 0 on success, 2 on a coded refusal or usage error.
 """
@@ -11,13 +11,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ._contract import bind_import_twin, dumps_exact_json, load_strict_json
-from . import generate
+from . import generate, hyperagent, hyperagent_web, openai_client, openrouter
 from . import ollama as ollama_mod
-from . import openai_client
-from . import openrouter
 from . import source_policy as policy
 from . import vllm as vllm_mod
+from ._contract import bind_import_twin, dumps_exact_json, load_strict_json
 
 if __name__.startswith("pipelines."):
     from ..operator_paths import confine_named, operator_path
@@ -28,9 +26,19 @@ _GENERATE_PATHS = {
     "task": "--task",
     "out": "--out",
     "openrouter_snapshot": "--openrouter-snapshot",
+    "hyperagent_evidence": "--hyperagent-evidence",
+    "hyperagent_output": "--hyperagent-output",
     "runtime_json": "--runtime-json",
 }
 _DISCOVER_PATHS = {"snapshot": "--snapshot"}
+_WEB_PATHS = {
+    "task": "--task",
+    "records_jsonl": "--records-jsonl",
+    "manifest": "--manifest",
+    "out": "--out",
+    "hyperagent_evidence": "--hyperagent-evidence",
+    "provider_evidence": "--provider-evidence",
+}
 _GENERATE_DESTINATIONS = frozenset({"out"})
 
 
@@ -41,10 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
     gen = commands.add_parser("generate", help="bounded task into candidate records")
     gen.add_argument("--path-id", required=True)
     gen.add_argument("--task", type=Path, required=True)
-    gen.add_argument("--endpoint", required=True)
+    gen.add_argument("--endpoint", default=None)
     gen.add_argument("--out", type=Path, required=True)
     gen.add_argument("--api-key", default=None)
     gen.add_argument("--openrouter-snapshot", type=Path, default=None)
+    gen.add_argument("--hyperagent-evidence", type=Path, default=None)
+    gen.add_argument("--hyperagent-output", type=Path, default=None)
     gen.add_argument("--runtime-json", type=Path, default=None)
     gen.add_argument("--produced-at", default=None)
     gen.add_argument("--json", action="store_true")
@@ -70,7 +80,24 @@ def build_parser() -> argparse.ArgumentParser:
     ospec.add_argument("--device", required=True)
     ospec.add_argument("--num-ctx", type=int, default=None)
     ospec.add_argument("--json", action="store_true")
+
+    _add_web_parser(commands)
     return parser
+
+
+def _add_web_parser(commands) -> None:
+    web = commands.add_parser(
+        "ingest-hyperagent-web",
+        help="validate native Hyperagent website JSONL and manifest artifacts",
+    )
+    web.add_argument("--task", type=Path, required=True)
+    web.add_argument("--records-jsonl", type=Path, required=True)
+    web.add_argument("--manifest", type=Path, required=True)
+    web.add_argument("--hyperagent-evidence", type=Path, required=True)
+    web.add_argument("--provider-evidence", type=Path, default=None)
+    web.add_argument("--out", type=Path, required=True)
+    web.add_argument("--produced-at", default=None)
+    web.add_argument("--json", action="store_true")
 
 
 def _print(payload: Any, as_json: bool) -> None:
@@ -90,7 +117,7 @@ def _input_object(path: Path, *, argument: str) -> dict:
         raise ValueError(str(exc)) from exc
     payload = load_strict_json(confined.read_bytes())
     if not isinstance(payload, dict):
-        raise ValueError(f"{confined} must contain a JSON object")
+        raise TypeError(f"{confined} must contain a JSON object")
     return payload
 
 
@@ -101,6 +128,8 @@ def _confine_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         )
     elif args.command == "discover-openrouter":
         confined = confine_named(parser, args, _DISCOVER_PATHS)
+    elif args.command == "ingest-hyperagent-web":
+        confined = confine_named(parser, args, _WEB_PATHS, _GENERATE_DESTINATIONS)
     else:
         return
     for name, value in confined.items():
@@ -123,6 +152,8 @@ def _run_generate(args: argparse.Namespace) -> int:
             api_key=args.api_key,
             runtime=runtime,
             openrouter_snapshot=args.openrouter_snapshot,
+            hyperagent_evidence=args.hyperagent_evidence,
+            hyperagent_output=args.hyperagent_output,
             generated_at=args.produced_at,
         )
         accepted.append(record)
@@ -130,6 +161,7 @@ def _run_generate(args: argparse.Namespace) -> int:
         generate.GenerateError,
         policy.SourcePolicyError,
         openrouter.OpenRouterError,
+        hyperagent.HyperagentError,
         openai_client.OpenAIClientError,
         vllm_mod.VLLMSpecError,
         ollama_mod.OllamaSpecError,
@@ -153,7 +185,45 @@ def record_stamp(accepted: list[dict[str, Any]]) -> str:
         stamp = meta.get("generated_at")
         if isinstance(stamp, str) and stamp:
             return stamp
-    return generate._utc_now()
+    return generate.utc_now()
+
+
+def _run_web_ingest(args: argparse.Namespace) -> int:
+    task = _input_object(args.task, argument="--task")
+    row = policy.reviewed_row(hyperagent_web.WEB_ROW_PATH_ID)
+    accepted: list[dict[str, Any]] = []
+    rejected: list[str] = []
+    attempted = hyperagent_web.artifact_record_count(args.records_jsonl)
+    try:
+        approval = hyperagent_web.load_approval(args.hyperagent_evidence)
+        artifacts = hyperagent_web.WebArtifactPaths(
+            records_jsonl=args.records_jsonl,
+            manifest=args.manifest,
+            provider_evidence=args.provider_evidence,
+        )
+        accepted = hyperagent_web.ingest_web_artifacts(
+            task=task,
+            artifacts=artifacts,
+            row=row,
+            approval=approval,
+        )
+    except (
+        hyperagent_web.HyperagentWebError,
+        generate.GenerateError,
+        hyperagent.HyperagentError,
+    ) as exc:
+        rejected.append(str(exc))
+    summary = generate.write_run(
+        args.out,
+        path_id=row["path_id"],
+        records=accepted,
+        attempted=attempted,
+        rejected=rejected,
+        rejected_count=attempted - len(accepted),
+        produced_at=args.produced_at or record_stamp(accepted),
+    )
+    _print(summary, args.json)
+    return 0 if accepted else 2
 
 
 def _run_discover(args: argparse.Namespace) -> int:
@@ -204,32 +274,27 @@ def _run_ollama_spec(args: argparse.Namespace) -> int:
     return 0
 
 
+_COMMAND_RUNNERS = {
+    "generate": _run_generate,
+    "discover-openrouter": _run_discover,
+    "vllm-spec": _run_vllm_spec,
+    "ollama-spec": _run_ollama_spec,
+    "ingest-hyperagent-web": _run_web_ingest,
+}
+
+
 def run(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _confine_args(parser, args)
     try:
-        if args.command == "generate":
-            return _run_generate(args)
-        if args.command == "discover-openrouter":
-            return _run_discover(args)
-        if args.command == "vllm-spec":
-            return _run_vllm_spec(args)
-        if args.command == "ollama-spec":
-            return _run_ollama_spec(args)
-    except (
-        generate.GenerateError,
-        policy.SourcePolicyError,
-        openrouter.OpenRouterError,
-        openai_client.OpenAIClientError,
-        vllm_mod.VLLMSpecError,
-        ollama_mod.OllamaSpecError,
-        OSError,
-        ValueError,
-    ) as exc:
+        runner = _COMMAND_RUNNERS.get(args.command)
+        if runner is None:
+            parser.error(f"unknown command {args.command}")
+        return runner(args)
+    except (OSError, TypeError, ValueError) as exc:
         sys.stderr.write(f"{exc}\n")
         return 2
-    parser.error(f"unknown command {args.command}")
 
 
 if __name__ == "__main__":

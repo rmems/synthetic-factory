@@ -7,15 +7,16 @@ Pins live here rather than as model-specific literals in shared pipelines.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from ._contract import bind_import_twin, freeze, load_strict_json
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "schemas/model-channel-source-policy-v1.json"
 # Independent trust anchor: update only with the reviewed catalog change.
-POLICY_SHA256 = "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55"
+POLICY_SHA256 = "9f09786a245a3998345f03c1c8f01d14728a90117ac4fd45b02fbd6b9abe479b"
 MODEL_CHANNEL_FIELDS = frozenset({
     "model_id",
     "model_revision",

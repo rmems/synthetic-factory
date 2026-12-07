@@ -12,7 +12,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
-from pipelines.model_channel import cli, generate, openai_client, openrouter, vllm
+from pipelines.model_channel import accounting, cli, generate, openai_client, openrouter, vllm
 from pipelines.model_channel import source_policy as policy
 from tests.test_model_channel import NANO, TASK, episode_payload
 
@@ -204,6 +204,24 @@ class ModelChannelAcceptedPaths(unittest.TestCase):
             record = generate.generate_candidate(NANO, TASK, endpoint=ENDPOINT)
         self.assertEqual(record["_generation"]["usage"], {"prompt_tokens": 3, "total_tokens": 7})
 
+    def test_negative_usage_measurements_are_not_reported_or_aggregated(self):
+        response = {
+            "choices": [{"message": {"content": json.dumps(episode_payload())}}],
+            "usage": {"prompt_tokens": -3, "completion_tokens": 4, "total_tokens": 1, "cost": -0.25},
+        }
+        with mock.patch.object(openai_client, "chat_completions", return_value=response):
+            record = generate.generate_candidate(NANO, TASK, endpoint=ENDPOINT)
+        self.assertEqual(
+            record["_generation"]["usage"], {"completion_tokens": 4, "total_tokens": 1}
+        )
+        negative_only = {"_generation": {"usage": {"prompt_tokens": -3, "cost": -0.25}}}
+        self.assertEqual(accounting.generation_accounting([negative_only]), {})
+        zero_usage = {"_generation": {"usage": {"prompt_tokens": 0, "completion_tokens": 0}}}
+        self.assertEqual(
+            accounting.generation_accounting([zero_usage]),
+            {"prompt_tokens": 0, "completion_tokens": 0},
+        )
+
 
 class ModelChannelCli(unittest.TestCase):
     def test_vllm_spec_command_prints_the_pinned_launch_contract(self):
@@ -216,7 +234,7 @@ class ModelChannelCli(unittest.TestCase):
         self.assertEqual((code, spec["path_id"], spec["runtime"]), (0, NANO, "vllm"))
 
     def test_record_stamp_falls_back_when_the_candidate_stamp_is_not_text(self):
-        with mock.patch.object(generate, "_utc_now", return_value="fallback-stamp"):
+        with mock.patch.object(generate, "utc_now", return_value="fallback-stamp"):
             stamp = cli.record_stamp([{"meta": {"generated_at": 5}}])
         self.assertEqual(stamp, "fallback-stamp")
 
