@@ -25,6 +25,7 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_remote")
+    from . import vset_oracle_boundary as boundary
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
     from . import vset_oracle_values as values
@@ -41,6 +42,7 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_remote"
     )
+    import vset_oracle_boundary as boundary
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
     import vset_oracle_values as values
@@ -121,7 +123,7 @@ class _Client:
         return self.exchange({"op": "view", "oid": oid})
 
 
-class _RemoteLoader:
+class _RemoteLoader(importlib.abc.Loader):
     def __init__(self, client: _Client, fullname: str) -> None:
         self._client = client
         self._fullname = fullname
@@ -131,7 +133,7 @@ class _RemoteLoader:
 
     def exec_module(self, module: types.ModuleType) -> None:
         proxy = self._client.do_import(self._fullname)
-        module._vset_oid = proxy.oid  # type: ignore[attr-defined]
+        setattr(module, "_vset_oid", proxy.oid)
         oid = proxy.oid
         client = self._client
 
@@ -139,7 +141,7 @@ class _RemoteLoader:
             return _client.get(_oid, name)
 
         module.__getattr__ = missing  # type: ignore[method-assign]
-        module._vset_live = True  # type: ignore[attr-defined]
+        setattr(module, "_vset_live", True)
 
 
 class _Finder:
@@ -159,6 +161,7 @@ class _Finder:
             return None
         if root not in self._src:
             return None
+        _ = (path, target)
         return importlib.util.spec_from_loader(fullname, _RemoteLoader(self._client, fullname))
 
 
@@ -182,18 +185,10 @@ def child_environment() -> dict[str, str]:
 _child_environment = child_environment
 
 
-def _inside_reviewed_boundary() -> bool:
-    marker = os.environ.get("VSET_ORACLE_OS_BOUNDARY") == "bwrap-ro-netns-v1"
-    geteuid = getattr(os, "geteuid", None)
-    # The reviewed boundary starts the job as nobody(65534). Unlike the marker,
-    # suite code cannot manufacture that effective uid after the job starts.
-    return marker and geteuid is not None and geteuid() == 65534
-
-
 def _contain(argv: list[str]) -> list[str]:
     """Run the worker as pid 1 unless an outer OS boundary already does so."""
 
-    if _inside_reviewed_boundary():
+    if boundary.inside_reviewed_boundary():
         return argv
     unshare = shutil.which("unshare")
     if unshare is None:
@@ -239,43 +234,6 @@ def _close(stream: object) -> None:
         return
 
 
-def _inside_private_pid_namespace() -> bool:
-    """Prove the proc view belongs to the boundary's private PID namespace."""
-
-    if os.name == "nt":
-        return False
-    try:
-        own_ns = os.readlink("/proc/self/ns/pid")
-        init_ns = os.readlink("/proc/1/ns/pid")
-        init_argv0 = Path("/proc/1/cmdline").read_bytes().split(b"\0", 1)[0]
-    except OSError:
-        return False
-    init_name = Path(init_argv0.decode("utf-8", "replace")).name
-    return own_ns == init_ns and init_name == "bwrap"
-
-
-def _kill_boundary_strays() -> None:
-    # Inside the reviewed job boundary the grader is the only legitimate survivor.
-    # A worker child that escaped its process group therefore has no valid reason
-    # to exist after the worker stops; outside that boundary per-worker unshare
-    # owns this cleanup instead. The env marker and uid are not enough here:
-    # scanning /proc is safe only after proving the bwrap-owned PID namespace.
-    if not (_inside_reviewed_boundary() and _inside_private_pid_namespace()):
-        return
-    try:
-        entries = list(Path("/proc").iterdir())
-    except OSError:
-        return
-    protected = {os.getpid(), 1}
-    for entry in entries:
-        if not entry.name.isdigit() or int(entry.name) in protected:
-            continue
-        try:
-            os.kill(int(entry.name), signal.SIGKILL)
-        except OSError:
-            continue
-
-
 def _stop(proc: subprocess.Popen[str]) -> None:
     if proc.poll() is None:
         _kill_group(proc)
@@ -286,16 +244,15 @@ def _stop(proc: subprocess.Popen[str]) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
-    _kill_boundary_strays()
+    boundary.kill_boundary_strays()
 
 
-_alarm_tripped = False
+_alarm_state = {"tripped": False}
 
 
 def _alarm(_signum: int, _frame: object) -> None:
     # unittest re-raises KeyboardInterrupt. Candidate replies cannot raise it.
-    global _alarm_tripped
-    _alarm_tripped = True
+    _alarm_state["tripped"] = True
     raise KeyboardInterrupt
 
 
@@ -413,13 +370,11 @@ def _load_module_as_test(
 ) -> tuple[types.ModuleType | None, str]:
     loaded: list[types.ModuleType] = []
 
-    class ModuleImport(unittest.TestCase):
-        @staticmethod
-        def test_import() -> None:
-            loaded.append(_load_saved(spec, suffix, folder))
+    def import_module() -> None:
+        loaded.append(_load_saved(spec, suffix, folder))
 
     result = unittest.TestResult()
-    unittest.TestSuite([ModuleImport("test_import")]).run(result)
+    unittest.TestSuite([unittest.FunctionTestCase(import_module)]).run(result)
     if loaded:
         return loaded[0], ""
     outcomes = result.errors + result.failures
@@ -513,8 +468,7 @@ def grade_cases(
 ) -> tuple[list[str], str]:
     """Grade one module load. ``setUpClass`` runs once for its methods."""
 
-    global _alarm_tripped
-    _alarm_tripped = False
+    _alarm_state["tripped"] = False
     values.reset_identity()
     try:
         proc = _start_child(_worker_argv(work))
@@ -529,7 +483,7 @@ def grade_cases(
     try:
         statuses, text = _grade_open(proc, spec, cases, bundle)
     except KeyboardInterrupt:
-        if not _alarm_tripped:
+        if not _alarm_state["tripped"]:
             raise
         raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, _TIMEOUT_MESSAGE) from None
     finally:

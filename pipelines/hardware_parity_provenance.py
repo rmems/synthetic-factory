@@ -99,5 +99,8 @@ def _catalog_provenance_stamps():
     }
 
 
+catalog_provenance_stamps = _catalog_provenance_stamps
+
+
 if __package__:
     _expose_package_sibling(__name__)

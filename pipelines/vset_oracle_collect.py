@@ -32,21 +32,27 @@ class _Stub:
         return self
 
     def __mro_entries__(self, bases: tuple[object, ...]) -> tuple[type, ...]:
+        _ = self
         # Collection must not import src/. Dropping the stub base lets
         # ``class Square(Base)`` finish so honest tests in the same module
         # still match the source walk. The real base is used when grading.
         return ()
 
     def __getattr__(self, name: str) -> _Stub:
+        _ = self
         return _Stub()
 
 
 class _StubLoader:
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:
+        _ = (self, spec)
         return None
 
     def exec_module(self, module: object) -> None:
+        _ = self
+
         def missing(name: str) -> _Stub:
+            _ = name
             return _Stub()
 
         module.__getattr__ = missing  # type: ignore[attr-defined]
@@ -63,6 +69,7 @@ class _StubFinder:
         path: object = None,
         target: object = None,
     ) -> importlib.machinery.ModuleSpec | None:
+        _ = (path, target)
         root = fullname.split(".", 1)[0]
         if root in sys.stdlib_module_names:
             return None
@@ -120,9 +127,8 @@ def _drop_new(before: set[str]) -> None:
 
 
 def _restore_collection(folder: str, finder: _StubFinder, before: set[str]) -> None:
-    if sys.path:
-        if sys.path[0] == folder:
-            del sys.path[0]
+    if sys.path and sys.path[0] == folder:
+        del sys.path[0]
     if finder in sys.meta_path:
         sys.meta_path.remove(finder)
     _drop_new(before)

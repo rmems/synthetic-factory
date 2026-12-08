@@ -10,6 +10,7 @@ from pathlib import Path
 from pipelines import curate_identity as identity
 from pipelines import curate_parity as parity
 from pipelines import curate_parity_policy as policy
+from pipelines import curate_parity_replay as parity_replay
 
 FIXTURES = Path(__file__).parent / "fixtures/parity-history"
 
@@ -35,7 +36,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                     replay = identity.replay_identity_mapping(mapping, registry)
                     self.assertEqual(replay.mapping, mapping)
                     self.assertEqual(replay.record, record)
-                    self.assertEqual(parity._check_detail_replay(mapping, record), mapping)
+                    self.assertEqual(parity_replay.check_detail_replay(mapping, record), mapping)
                     mappings.append(mapping)
                     output = root / mapping["source"]["path"]
                     output.parent.mkdir(parents=True, exist_ok=True)
@@ -51,8 +52,8 @@ class HistoricalParityPolicyTests(unittest.TestCase):
             for digest in ("0" * 64, policy.POLICY_SHA256, [], None):
                 mapping = copy.deepcopy(case["mapping"])
                 mapping["parity_authority"]["policy_sha256"] = digest
-                with self.subTest(digest=digest), self.assertRaises((ValueError, parity.GateError)):
-                    parity._check_detail_replay(mapping, case["record"])
+                with self.subTest(digest=digest), self.assertRaises((ValueError, parity_replay.GateError)):
+                    parity_replay.check_detail_replay(mapping, case["record"])
 
     def test_historical_parity_row_is_not_live_registry_authority(self):
         for digest in policy.HISTORY:
@@ -97,7 +98,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
         from pipelines.oracle_grounded import admission, source_policy
 
         for cases in published_cases():
-            registry = parity._replay_registry(cases[0]["mapping"])
+            registry = parity_replay.replay_registry(cases[0]["mapping"])
             row = registry.by_path_id["oracle-grounded"]
             self.assertNotEqual(row.procedural_policy_sha256, source_policy.POLICY_SHA256)
             self.assertEqual(admission.row_findings(row)[0][0], "ORACLE_ROUTE_UNAUTHORIZED")
@@ -108,7 +109,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
 
         folder, _ = policy.history_entry(next(iter(policy.HISTORY)))
         registry = json.loads((folder / "FACTORY-REGISTRY.json").read_text())
-        row = next(row for row in registry["factories"] if row["path_id"] == "oracle-grounded")
+        row = [row for row in registry["factories"] if row["path_id"] == "oracle-grounded"][0]
         source_policy.validate_registry_row(row)
         row["catalog_sha256"] = source_policy.POLICY["catalog_sha256"]
         with self.assertRaises(source_policy.SourcePolicyError):
@@ -118,7 +119,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
         for cases in published_cases():
             for case in cases:
                 record = case["record"]
-                registry = parity._replay_registry(case["mapping"])
+                registry = parity_replay.replay_registry(case["mapping"])
                 row = registry.by_path_id[record["meta"]["factory"]]
                 for field in ("generator_version", "catalog_digest"):
                     changed = copy.deepcopy(record)
@@ -129,7 +130,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                 if record["record_kind"] == "hardware_parity":
                     changed["oracle"]["software"]["spikes"][0][0] ^= 1
                 else:
-                    runtime = next(r for r in changed["oracle"]["runtimes"] if r["status"] == "executed")
+                    runtime = [r for r in changed["oracle"]["runtimes"] if r["status"] == "executed"][0]
                     runtime["outputs"]["spike_count"] += 1
                 with self.assertRaises(policy.ParityPolicyError):
                     parity.admit(changed, row)

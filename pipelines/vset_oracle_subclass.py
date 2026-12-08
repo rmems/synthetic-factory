@@ -10,6 +10,7 @@ candidate methods: ``super()`` reads the parent MRO, not the child class.
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -116,7 +117,7 @@ def spawn(cls: type, args: tuple[object, ...], kwargs: dict[str, object]) -> obj
             "kwargs": _encoded_map(kwargs),
         }
     )
-    inst = object.__new__(cls)
+    inst: Any = object.__new__(cls)
     object.__setattr__(inst, "client", client)
     object.__setattr__(inst, "oid", remote.oid)
     _call.remember(client, remote.oid, inst)

@@ -372,30 +372,30 @@ def _source_policy():
     """The procedural route's separately sealed authority, bound lazily as before."""
 
     if __package__:
-        from .code_repair import source_policy
+        from .code_repair import source_policy as policy
     else:
-        from code_repair import source_policy
-    return source_policy
+        from code_repair import source_policy as policy
+    return policy
 
 
 def _model_channel_policy():
     """The model-channel route's separately sealed catalog, bound lazily."""
 
     if __package__:
-        from .model_channel import source_policy
+        from .model_channel import source_policy as policy
     else:
-        from model_channel import source_policy
-    return source_policy
+        from model_channel import source_policy as policy
+    return policy
 
 
 def _oracle_source_policy():
     """The oracle route's separately sealed authority, bound lazily like above."""
 
     if __package__:
-        from .oracle_grounded import source_policy
+        from .oracle_grounded import source_policy as policy
     else:
-        from oracle_grounded import source_policy
-    return source_policy
+        from oracle_grounded import source_policy as policy
+    return policy
 
 
 def _is_procedural_row(raw: Any, schema_version: str) -> bool:

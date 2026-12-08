@@ -13,6 +13,7 @@ import hashlib
 import importlib.machinery
 import importlib.util
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 if __package__:  # pragma: no cover - package-child import path
@@ -214,9 +215,10 @@ class PathGuard:
     def find_spec(
         self,
         fullname: str,
-        path: object = None,
+        path: Sequence[str] | None = None,
         target: object = None,
     ):
+        _ = target
         spec = importlib.machinery.PathFinder.find_spec(fullname, path)
         if spec is None:
             return None

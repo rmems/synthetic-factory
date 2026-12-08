@@ -164,14 +164,14 @@ SourceIdentity = _sources.SourceIdentity
 _SourceIdentity = SourceIdentity
 _ManifestReplay = _tree.ManifestReplay
 
-_reject_unpaired_surrogates = _identity_json._reject_unpaired_surrogates
+_reject_unpaired_surrogates = _identity_json.reject_unpaired_surrogates
 canonical_json = _identity_json.canonical_json
 sha256_json = _identity_json.sha256_json
 ExactJSONFloat = _identity_json.ExactJSONFloat
 dumps_exact_json = _identity_json.dumps_exact_json
 _canonical_json_equal = _identity_json.canonical_json_equal
-_require_canonical_json_equal = _identity_json._require_canonical_json_equal
-_reject_json_constant = _identity_json._reject_json_constant
+_require_canonical_json_equal = _identity_json.require_canonical_json_equal
+_reject_json_constant = _identity_json.reject_json_constant
 parse_finite_json_float = _identity_json.parse_finite_json_float
 reject_duplicate_object_keys = _identity_json.reject_duplicate_object_keys
 _strict_json_loads = _identity_json.strict_json_loads
@@ -217,6 +217,7 @@ _seal_provenance_mapping = _provenance.seal_provenance_mapping
 
 _source_mapping = _materialize.source_mapping
 _exclude = _materialize.exclude
+exclude = _materialize.exclude
 _curated_resolve_owners = _materialize.curated_resolve_owners
 
 _curate_code_repair = _procedural.curate_code_repair

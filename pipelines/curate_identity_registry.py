@@ -125,7 +125,7 @@ def _registry_payload(registry_path: Path) -> tuple[bytes, Mapping[str, Any]]:
             f"factory registry is unreadable: {registry_path}: {exc}"
         ) from exc
     try:
-        payload = _identity_json._strict_json_loads(raw_bytes.decode("utf-8"))
+        payload = _identity_json.strict_json_loads(raw_bytes.decode("utf-8"))
     except ValueError as exc:
         raise IdentityCurationError(
             f"factory registry is not UTF-8 JSON: {registry_path}: {exc}"

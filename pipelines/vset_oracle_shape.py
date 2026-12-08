@@ -11,6 +11,8 @@ import dataclasses
 import os
 import sys
 import unittest.mock
+from contextlib import suppress
+from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -236,46 +238,40 @@ def _environ_delta(before: dict[str, str], after: dict[str, str]) -> tuple[dict[
     return changed, dropped
 
 
-def _enter_environ(saved: tuple[object, object], client: object, patcher: object) -> object:
+def _enter_environ(saved: tuple[Any, Any], client: Any, patcher: object) -> Any:
     before = None
     if _targets_environ(patcher):
         before = dict(os.environ)
     entered = saved[0](patcher)
-    if before is None:
-        return entered
-    if getattr(patcher, "in_dict", None) is not os.environ:
-        return entered
-    changed, dropped = _environ_delta(before, dict(os.environ))
-    client.shift_environ(changed, dropped)  # type: ignore[attr-defined]
+    if before is not None and getattr(patcher, "in_dict", None) is os.environ:
+        changed, dropped = _environ_delta(before, dict(os.environ))
+        client.shift_environ(changed, dropped)  # type: ignore[attr-defined]
     return entered
 
 
 def _leave_environ(
-    saved: tuple[object, object], client: object, patcher: object, args: tuple[object, ...]
-) -> object:
+    saved: tuple[Any, Any], client: Any, patcher: object, args: tuple[object, ...]
+) -> Any:
     tracked = getattr(patcher, "in_dict", None) is os.environ
     result = saved[1](patcher, *args)
-    if not tracked:
-        return result
-    try:
-        client.undo_environ()  # type: ignore[attr-defined]
-    except Exception:
-        return result
+    if tracked:
+        with suppress(EOFError, AttributeError):
+            client.undo_environ()  # type: ignore[attr-defined]
     return result
 
 
-def install_dict_patches(client: object) -> tuple[object, object]:
+def install_dict_patches(client: Any) -> tuple[Any, Any]:
     """Mirror ``patch.dict(os.environ)`` into the child."""
 
-    patch_cls = unittest.mock._patch_dict
+    patch_cls = cast(Any, unittest.mock._patch_dict)
     saved = (patch_cls.__enter__, patch_cls.__exit__)
 
-    def enter(self: object, _saved: tuple[object, object] = saved, _client: object = client) -> object:
+    def enter(self: object, _saved: tuple[Any, Any] = saved, _client: Any = client) -> Any:
         return _enter_environ(_saved, _client, self)
 
     def leave(
-        self: object, *args: object, _saved: tuple[object, object] = saved, _client: object = client
-    ) -> object:
+        self: object, *args: object, _saved: tuple[Any, Any] = saved, _client: Any = client
+    ) -> Any:
         return _leave_environ(_saved, _client, self, args)
 
     patch_cls.__enter__ = enter  # type: ignore[method-assign]
@@ -283,9 +279,10 @@ def install_dict_patches(client: object) -> tuple[object, object]:
     return saved
 
 
-def restore_dict_patches(saved: tuple[object, object]) -> None:
-    unittest.mock._patch_dict.__enter__ = saved[0]  # type: ignore[method-assign]
-    unittest.mock._patch_dict.__exit__ = saved[1]  # type: ignore[method-assign]
+def restore_dict_patches(saved: tuple[Any, Any]) -> None:
+    patch_cls = cast(Any, unittest.mock._patch_dict)
+    patch_cls.__enter__ = saved[0]
+    patch_cls.__exit__ = saved[1]
 
 
 def remote_hash(obj: object) -> int:

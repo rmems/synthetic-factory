@@ -14,6 +14,7 @@ import logging
 import sys
 import types
 import unittest.mock
+from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -236,8 +237,8 @@ def _write_collaborator(target: object, name: str, value: object) -> None:
     setattr(target, name, value)
 
 
-def _invoke(client: object, message: dict[str, object]) -> object:
-    target = values.take_callback(int(message["cb"]))  # type: ignore[arg-type]
+def _invoke(client: Any, message: dict[str, object]) -> Any:
+    target = cast(Any, values.take_callback(int(message["cb"])))  # type: ignore[arg-type]
     op = message.get("op")
     if op == "get":
         return _read_collaborator(target, str(message.get("attr")))
@@ -249,14 +250,14 @@ def _invoke(client: object, message: dict[str, object]) -> object:
     return target(*_positional(client, message), **_named(client, message))
 
 
-def install_patches(client: object) -> tuple[object, object]:
+def install_patches(client: Any) -> tuple[Any, Any]:
     """Mirror stdlib ``mock.patch`` targets into the child for one test."""
 
-    patch_cls = unittest.mock._patch
+    patch_cls = cast(Any, unittest.mock._patch)
     saved = (patch_cls.__enter__, patch_cls.__exit__)
 
     def enter(self: object) -> object:
-        entered = saved[0](self)
+        entered: Any = saved[0](self)
         try:
             _mirror(client, self, True)
         except Exception:
@@ -276,10 +277,11 @@ def install_patches(client: object) -> tuple[object, object]:
     return saved, shape.install_dict_patches(client)
 
 
-def restore_patches(saved: tuple[object, object]) -> None:
+def restore_patches(saved: tuple[Any, Any]) -> None:
     attr, mapping = saved
-    unittest.mock._patch.__enter__ = attr[0]  # type: ignore[index]
-    unittest.mock._patch.__exit__ = attr[1]  # type: ignore[index]
+    patch_cls = cast(Any, unittest.mock._patch)
+    patch_cls.__enter__ = attr[0]
+    patch_cls.__exit__ = attr[1]
     shape.restore_dict_patches(mapping)
 
 

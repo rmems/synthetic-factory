@@ -13,6 +13,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
+from typing import Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -81,7 +82,7 @@ def _encode_date(value: date) -> dict[str, str]:
     return {"date": value.isoformat()}
 
 
-_ENCODE = {
+_ENCODE: dict[type, Any] = {
     set: _encode_set,
     frozenset: _encode_frozen,
     bytes: _encode_bytes,

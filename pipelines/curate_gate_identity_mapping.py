@@ -164,11 +164,13 @@ def _tally_native(tally, context):
     if __package__:
         from . import curate_gate_simulator_identity as _simulator
         from . import curate_parity as _parity
+        from . import curate_parity_replay as _parity_replay
     else:
         import curate_gate_simulator_identity as _simulator
         import curate_parity as _parity
+        import curate_parity_replay as _parity_replay
     if _parity.is_native(context.entry, context.record):
-        authenticate = _parity.authenticate
+        authenticate = _parity_replay.authenticate
     elif curate_identity.classify_kind(context.record) == "fault_recovery":
         authenticate = _simulator.authenticate
     else:

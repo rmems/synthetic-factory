@@ -137,7 +137,7 @@ def replay_manifest_mapping(
             "hash-verified source replay"
         )
     if replay.result.action == "exclude":
-        _identity_json._require_canonical_json_equal(
+        _identity_json.require_canonical_json_equal(
             mapping,
             replay.result.mapping,
             f"IDENTITY-MANIFEST.json[{index}] exclusion mapping",

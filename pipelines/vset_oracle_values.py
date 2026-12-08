@@ -13,6 +13,7 @@ import ipaddress
 import operator
 import sys
 import uuid
+from typing import Any, cast
 from collections import ChainMap, Counter, OrderedDict, UserDict, UserList, defaultdict, deque
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -110,6 +111,9 @@ _STRICT = {
 
 
 class RemoteObject:
+    client: Any
+    oid: int
+
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
         if "_vset_remote_new" in cls.__dict__:
@@ -221,7 +225,7 @@ def _container_answer(obj: RemoteObject, name: str, args: tuple[object, ...]) ->
     snap = obj.client.materialize(obj.oid)  # type: ignore[attr-defined]
     if name == "__contains__":
         return bool(args[0] in snap)
-    return bool(_SNAP_OPS[name](snap, args[0]))
+    return bool(_SNAP_OPS[name](snap, cast(Any, args[0])))
 
 
 def _forward(name: str):
@@ -374,7 +378,7 @@ def _wrap(client: object, payload: dict[str, object]) -> RemoteObject:
     if found is not None:
         return found
     cls = _class_from(client, payload["cls"])  # type: ignore[arg-type]
-    obj = _blank_instance(cls)
+    obj = cast(RemoteObject, _blank_instance(cls))
     object.__setattr__(obj, "client", client)
     object.__setattr__(obj, "oid", oid)
     _subclass.mark_ready(obj)
@@ -411,12 +415,12 @@ def _userlist(client: object, payload: dict[str, object]) -> UserList[object]:
 
 
 def _userdict(client: object, payload: dict[str, object]) -> UserDict[str, object]:
-    return UserDict(_table(client, payload["items"]))
+    return UserDict(cast(Any, _table(client, payload["items"])))
 
 
 def _chainmap(client: object, payload: dict[str, object]) -> ChainMap[str, object]:
     maps = [dict(_table(client, rows)) for rows in payload["maps"]]  # type: ignore[union-attr]
-    return ChainMap(*maps)
+    return ChainMap(*cast(Any, maps))
 
 
 _IP = {

@@ -181,6 +181,9 @@ def _reject_training_ready_true(value: Any, path: str = "$") -> None:
 
 
 strict_json_loads = _strict_json_loads
+reject_json_constant = _reject_json_constant
+reject_unpaired_surrogates = _reject_unpaired_surrogates
+require_canonical_json_equal = _require_canonical_json_equal
 reject_training_ready_true = _reject_training_ready_true
 
 

@@ -11,25 +11,27 @@ import unittest
 from pathlib import Path
 
 _TESTS = Path(__file__).resolve().parent
+_PIPELINES = _TESTS.parent / "pipelines"
 if str(_TESTS) not in sys.path:
     sys.path.insert(0, str(_TESTS))
+if str(_PIPELINES) not in sys.path:
+    sys.path.insert(0, str(_PIPELINES))
 
-from vset_testutil import (
+import vset_oracle_exec as oracle_exec  # noqa: E402
+import vset_oracle_route as route  # noqa: E402
+from vset_testutil import (  # noqa: E402
     ACCEPT,
     MANIFEST,
     PACK,
     REJECT,
     vset,
 )
-from vset_testutil import (
+from vset_testutil import (  # noqa: E402
     codes as _codes,
 )
-from vset_testutil import (
+from vset_testutil import (  # noqa: E402
     load_record as _load,
 )
-
-import vset_oracle_exec as oracle_exec  # noqa: E402
-import vset_oracle_route as route  # noqa: E402
 
 
 class OracleExecutionTests(unittest.TestCase):
@@ -73,7 +75,7 @@ class OracleExecutionTests(unittest.TestCase):
     def test_validated_issue_patch_oracle_executes(self) -> None:
         record = _load(ACCEPT / "issue-patch-validated.json")
         errors, execution = vset.validate_record_with_oracle(record, PACK)
-        self.assertEqual(_codes(errors), [])
+        self.assertEqual(_codes(errors), [], [str(error) for error in errors])
         self.assertIsNotNone(execution)
         if execution is None:
             self.fail("expected an oracle execution report")
@@ -89,14 +91,14 @@ class OracleExecutionTests(unittest.TestCase):
                 errors, execution = vset.validate_record_with_oracle(
                     _load(ACCEPT / name), PACK
                 )
-                self.assertEqual(_codes(errors), [])
+                self.assertEqual(_codes(errors), [], [str(error) for error in errors])
                 self.assertTrue(execution["reference"]["ok"])
                 self.assertTrue(execution["hidden"]["ok"])
 
     def test_provisional_runs_reference_without_claiming_validated(self) -> None:
         record = _load(ACCEPT / "provisional.json")
         errors, execution = vset.validate_record_with_oracle(record, PACK)
-        self.assertEqual(_codes(errors), [])
+        self.assertEqual(_codes(errors), [], [str(error) for error in errors])
         self.assertTrue(execution["reference"]["ok"])
         self.assertIsNone(execution["hidden"])
         self.assertEqual(record["oracle"]["status"], "provisional")
@@ -104,7 +106,7 @@ class OracleExecutionTests(unittest.TestCase):
     def test_invalid_impossible_is_measured_without_self_certifying(self) -> None:
         record = _load(ACCEPT / "invalid-impossible.json")
         errors, execution = vset.validate_record_with_oracle(record, PACK)
-        self.assertEqual(_codes(errors), [])
+        self.assertEqual(_codes(errors), [], [str(error) for error in errors])
         self.assertIsNone(execution)
         self.assertEqual(record["curation"]["reason_codes"], ["vset.impossible_task"])
 
@@ -113,6 +115,9 @@ class OracleExecutionTests(unittest.TestCase):
         del record["payload"]["patch"]
         errors, execution = vset.validate_record_with_oracle(record, PACK)
         self.assertIn("vset.oracle_execution_mismatch", _codes(errors))
+        self.assertIsNotNone(execution, [str(error) for error in errors])
+        if execution is None:
+            self.fail("expected an oracle execution report")
         self.assertFalse(execution["hidden"]["ok"])
 
     def test_hidden_pass_is_meaningless_when_oracle_is_self_certified(self) -> None:
