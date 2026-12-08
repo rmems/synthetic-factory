@@ -26,6 +26,44 @@ ACTOR = {"model": "vset-binder", "version": "1", "run_id": "binder-test-1"}
 
 
 class VSetOracleBinderTests(unittest.TestCase):
+    def test_rejects_invalid_suite_entries_before_execution(self) -> None:
+        for suite in (None, [], [42], ["/abs.py"], ["../other.py"], ["readme.txt"]):
+            with self.subTest(suite=suite), self.assertRaisesRegex(binder._Unbound, "explicit"):
+                binder._require_declared_suites({"reference_tests": suite, "hidden_tests": ["h.py"]})
+        self.assertFalse(binder._snapshot_covered(""))
+
+    def test_unreadable_snapshot_is_distinct_from_missing_pack(self) -> None:
+        with self.assertRaisesRegex(binder._Unbound, "missing"):
+            binder._require_pack(None, {})
+        with (
+            mock.patch.object(binder, "pack_snapshot_hash", side_effect=OSError("unreadable")),
+            self.assertRaisesRegex(binder._Unbound, "cannot be read"),
+        ):
+            binder._require_pack(PACK, {})
+
+    def test_invalid_task_preserves_snapshot_evidence(self) -> None:
+        record = self.record()
+        for candidate, payload, reason in (
+            ({}, {}, "task_author"),
+            (record, {"outcome": "impossible"}, "impossible"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(binder._Unbound, reason) as caught:
+                binder._require_executable_task(candidate, payload, ACTOR, "snapshot")
+            self.assertEqual(caught.exception.fields["pack_snapshot_hash"], "snapshot")
+
+    def test_missing_patch_retains_snapshot(self) -> None:
+        with (
+            mock.patch.object(binder, "record_patch", return_value=None),
+            self.assertRaisesRegex(binder._Unbound, "patch is missing") as caught,
+        ):
+            binder._require_patch({}, PACK, set(), "snapshot")
+        self.assertEqual(caught.exception.fields["pack_snapshot_hash"], "snapshot")
+
+    def test_non_object_actor_is_not_echoed(self) -> None:
+        result = bind_vset_oracle(self.record(), PACK, oracle_actor=None)
+        self.assertEqual(result["status_supported"], "unbound")
+        self.assertNotIn("oracle_actor", result)
+
     @staticmethod
     def record() -> dict:
         return load_record(ACCEPT / "issue-patch-validated.json")
