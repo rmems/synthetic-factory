@@ -15,6 +15,7 @@ import logging
 import sys
 import types
 import unittest.mock
+from typing import cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -39,7 +40,7 @@ else:
 
 _REPLY_LIMIT = 1_000_000
 _SPAN_MAX = 256
-_PATCH_CLASS = type(unittest.mock.patch.object(sys, "stdout"))
+_PATCH_CLASS = cast(shape.PatchHooks, type(unittest.mock.patch.object(sys, "stdout")))
 
 
 class RemoteModule(types.ModuleType):
@@ -254,7 +255,7 @@ def _invoke(client: object, message: dict[str, object]) -> object:
     return target(*_positional(client, message), **_named(client, message))
 
 
-def install_patches(client: object) -> tuple[object, object]:
+def install_patches(client: object) -> tuple[shape.PatchMethods, shape.PatchMethods]:
     """Mirror stdlib ``mock.patch`` targets into the child for one test."""
 
     patch_cls = _PATCH_CLASS
@@ -275,15 +276,15 @@ def install_patches(client: object) -> tuple[object, object]:
             _mirror(client, self, False)
         return saved[1](self, exc_type, exc, tb)
 
-    patch_cls.__enter__ = enter  # type: ignore[method-assign]
-    patch_cls.__exit__ = leave  # type: ignore[method-assign]
+    patch_cls.__enter__ = enter
+    patch_cls.__exit__ = leave
     return saved, shape.install_dict_patches(client)
 
 
-def restore_patches(saved: tuple[object, object]) -> None:
+def restore_patches(saved: tuple[shape.PatchMethods, shape.PatchMethods]) -> None:
     attr, mapping = saved
-    _PATCH_CLASS.__enter__ = attr[0]  # type: ignore[index]
-    _PATCH_CLASS.__exit__ = attr[1]  # type: ignore[index]
+    _PATCH_CLASS.__enter__ = attr[0]
+    _PATCH_CLASS.__exit__ = attr[1]
     shape.restore_dict_patches(mapping)
 
 

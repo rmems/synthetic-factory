@@ -12,6 +12,8 @@ import dataclasses
 import os
 import sys
 import unittest.mock
+from collections.abc import Callable
+from typing import Protocol, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -235,7 +237,17 @@ def _environ_delta(before: dict[str, str], after: dict[str, str]) -> tuple[dict[
     return changed, dropped
 
 
-def _enter_environ(saved: tuple[object, object], client: object, patcher: object) -> object:
+PatchMethods = tuple[Callable[[object], object], Callable[..., object]]
+
+
+class PatchHooks(Protocol):
+    """Writable context-manager hooks on a patch factory's runtime class."""
+
+    __enter__: Callable[[object], object]
+    __exit__: Callable[..., object]
+
+
+def _enter_environ(saved: PatchMethods, client: object, patcher: object) -> object:
     before = None
     if _targets_environ(patcher):
         before = dict(os.environ)
@@ -250,7 +262,7 @@ def _enter_environ(saved: tuple[object, object], client: object, patcher: object
 
 
 def _leave_environ(
-    saved: tuple[object, object], client: object, patcher: object, args: tuple[object, ...]
+    saved: PatchMethods, client: object, patcher: object, args: tuple[object, ...]
 ) -> object:
     tracked = getattr(patcher, "in_dict", None) is os.environ
     result = saved[1](patcher, *args)
@@ -262,31 +274,31 @@ def _leave_environ(
     return result
 
 
-_DICT_PATCH_CLASS = type(unittest.mock.patch.dict({}))
+_DICT_PATCH_CLASS = cast(PatchHooks, type(unittest.mock.patch.dict({})))
 
 
-def install_dict_patches(client: object) -> tuple[object, object]:
+def install_dict_patches(client: object) -> PatchMethods:
     """Mirror ``patch.dict(os.environ)`` into the child."""
 
     patch_cls = _DICT_PATCH_CLASS
     saved = (patch_cls.__enter__, patch_cls.__exit__)
 
-    def enter(self: object, _saved: tuple[object, object] = saved, _client: object = client) -> object:
+    def enter(self: object, _saved: PatchMethods = saved, _client: object = client) -> object:
         return _enter_environ(_saved, _client, self)
 
     def leave(
-        self: object, *args: object, _saved: tuple[object, object] = saved, _client: object = client
+        self: object, *args: object, _saved: PatchMethods = saved, _client: object = client
     ) -> object:
         return _leave_environ(_saved, _client, self, args)
 
-    patch_cls.__enter__ = enter  # type: ignore[method-assign]
-    patch_cls.__exit__ = leave  # type: ignore[method-assign]
+    patch_cls.__enter__ = enter
+    patch_cls.__exit__ = leave
     return saved
 
 
-def restore_dict_patches(saved: tuple[object, object]) -> None:
-    _DICT_PATCH_CLASS.__enter__ = saved[0]  # type: ignore[method-assign]
-    _DICT_PATCH_CLASS.__exit__ = saved[1]  # type: ignore[method-assign]
+def restore_dict_patches(saved: PatchMethods) -> None:
+    _DICT_PATCH_CLASS.__enter__ = saved[0]
+    _DICT_PATCH_CLASS.__exit__ = saved[1]
 
 
 def remote_hash(obj: object) -> int:
