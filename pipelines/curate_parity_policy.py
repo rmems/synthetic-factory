@@ -17,7 +17,7 @@ else:
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "schemas/parity-source-policy-v1.json"
 # Reviewed together with the producer closure; update only after combined source freeze.
-POLICY_SHA256 = "5e5615132cbf4cd13568bcab0aa94e46e3d9a8e5d06c6a9ffc3b5d90b5462c88"
+POLICY_SHA256 = "e21a12c9894c0aef2abc2566eef5eb5c13c670367427a704719c4bfd075a7c3d"
 KINDS = frozenset({"hardware_parity", "nir_equivalence"})
 FACTORIES = frozenset({"hardware-parity-spike-trajectories", "nir-cross-runtime-equivalence"})
 HISTORY = {
@@ -77,13 +77,16 @@ def _representation(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def validate_registry_row(raw):
+def validate_registry_row(raw, *, allow_historical=False):
     if not isinstance(raw, Mapping):
         raise ParityPolicyError("parity registry row must be an object")
+    policy_digest = raw.get("parity_policy_sha256")
+    if policy_digest != POLICY_SHA256 and not allow_historical:
+        raise ParityPolicyError("live parity registry requires the current sealed policy")
     kinds = raw.get("record_kinds")
     if not isinstance(kinds, list) or len(kinds) != 1:
         raise ParityPolicyError("parity registry requires exactly one reviewed kind")
-    expected = reviewed_row(kinds[0], raw.get("parity_policy_sha256"))
+    expected = reviewed_row(kinds[0], policy_digest)
     if _representation(dict(raw)) != _representation(expected):
         raise ParityPolicyError("parity registry row drifts from independently sealed policy")
 
@@ -121,7 +124,7 @@ def require_row(row, kind):
     actual["record_kinds"] = sorted(actual["record_kinds"])
     actual["allowed_curation_lanes"] = list(actual["allowed_curation_lanes"])
     actual["provenance_contract_by_kind"] = dict(actual["provenance_contract_by_kind"])
-    validate_registry_row(actual)
+    validate_registry_row(actual, allow_historical=True)
 
 
 if __package__:

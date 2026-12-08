@@ -32,12 +32,12 @@ class RelativeSuiteTests(unittest.TestCase):
         self.assertFalse([name for name in set(sys.modules) - before if "__siblings" in name])
 
     def test_relative_import_cannot_reach_pack_parent(self):
-        with self.assertRaises(vset.VSetValidationError):
+        with self.assertRaisesRegex(vset.VSetValidationError, "beyond top-level"):
             reference_report("relative.py", {
                 "helper.py": "ANSWER = 42\n",
                 "tests/relative.py": SUITE.replace("from .helper", "from ..helper"),
             })
 
     def test_missing_sibling_fails_closed(self):
-        with self.assertRaises(vset.VSetValidationError):
+        with self.assertRaisesRegex(vset.VSetValidationError, "relative"):
             reference_report("relative.py", {"tests/relative.py": SUITE})

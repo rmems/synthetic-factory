@@ -395,9 +395,9 @@ def _bwrap_prefix(bwrap: str, workdir: Path, env: Mapping[str, str], seccomp_fd:
     for runtime in _runtime_rebinds(hidden):
         prefix.extend(("--ro-bind", str(runtime), str(runtime)))
     prefix.extend(("--chdir", host, "--clearenv", "--seccomp", str(seccomp_fd)))
-    for key, value in env.items():
+    defaults = {"HOME": host, "PATH": "/usr/bin:/bin"}
+    for key, value in (defaults | dict(env)).items():
         prefix.extend(("--setenv", key, value))
-    prefix.extend(("--setenv", "HOME", host, "--setenv", "PATH", "/usr/bin:/bin"))
     return prefix
 
 

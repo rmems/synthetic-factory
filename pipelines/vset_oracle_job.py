@@ -43,7 +43,15 @@ def execute_job(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "execution": execution}
 
 
+def _report_uncaught(exc_type: type[BaseException], exc: BaseException, tb: Any) -> None:
+    # The supervisor reads this envelope even when the process exits nonzero.
+    # Keep the exception concise there while preserving the traceback on stderr.
+    _emit({"ok": False, "error": f"{exc_type.__name__}: {exc}"})
+    sys.__excepthook__(exc_type, exc, tb)
+
+
 def main(argv: list[str] | None = None) -> int:
+    sys.excepthook = _report_uncaught
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) != 1:
         return 2
@@ -55,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised through the sandbox boundary
-    raise SystemExit(main())
+    os._exit(main())
 
 
 if __package__:  # pragma: no cover - package-child import path

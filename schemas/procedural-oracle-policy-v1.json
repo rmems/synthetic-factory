@@ -9,7 +9,7 @@
   "path_id": "oracle-grounded",
   "catalog_id": "oracle-grounded-v1",
   "catalog_relative_path": "pipelines/oracle_grounded",
-  "catalog_sha256": "158a2cc09188aeb6a758730c27711256186e96d3012139c64a44574162129c4f",
+  "catalog_sha256": "5e66c9b49d3532344f597fb0e3570c765f8dfb6f5b04d45d953595900383f0e3",
   "programs_sha256": "e00d4dbc6027404e82726372d49adcbe549a2407ec8645410452778c523e03c2",
   "source_license_evidence": {
     "repository": "rmems/synthetic-factory",

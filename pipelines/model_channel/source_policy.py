@@ -20,6 +20,9 @@ POLICY_PATH = ROOT / "schemas/model-channel-source-policy-v1.json"
 HISTORY_ROOT = ROOT / "schemas" / "model-channel-history"
 # Independent trust anchor: update only with the reviewed catalog change.
 POLICY_SHA256 = "9f09786a245a3998345f03c1c8f01d14728a90117ac4fd45b02fbd6b9abe479b"
+HISTORICAL_POLICY_SHA256S = frozenset({
+    "bc17bbeec8bfe3d26b777fa25b1d6d68bec9e03c68c4104aa816e2464c0fdc55",
+})
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 MODEL_CHANNEL_FIELDS = frozenset({
     "model_id",
@@ -63,6 +66,8 @@ def historical_policy(policy_sha256: str) -> Mapping[str, Any]:
         return POLICY
     if not _SHA256.fullmatch(policy_sha256):
         raise SourcePolicyError("model-channel policy digest is invalid")
+    if policy_sha256 not in HISTORICAL_POLICY_SHA256S:
+        raise SourcePolicyError("unreviewed historical model-channel policy")
     path = HISTORY_ROOT / policy_sha256 / POLICY_PATH.name
     return load_policy(path, policy_sha256)
 
@@ -101,12 +106,14 @@ def reviewed_rows() -> tuple[dict[str, Any], ...]:
     return tuple(reviewed_row(row["path_id"]) for row in _catalog_rows(POLICY))
 
 
-def validate_registry_row(raw: Any) -> None:
+def validate_registry_row(raw: Any, *, allow_historical: bool = False) -> None:
     """Only the exact reviewed discriminated row grants model-channel authority."""
     if not isinstance(raw, Mapping):
         raise SourcePolicyError("model-channel registry row must be an object")
     if raw.get("identity_authoritative") is not True:
         raise SourcePolicyError("model-channel registry row must be identity-authoritative")
+    if raw.get("model_channel_policy_sha256") != POLICY_SHA256 and not allow_historical:
+        raise SourcePolicyError("live model-channel registry requires the current sealed policy")
     path_id = raw.get("path_id")
     if not isinstance(path_id, str) or not path_id:
         raise SourcePolicyError("model-channel registry row must name a path_id")

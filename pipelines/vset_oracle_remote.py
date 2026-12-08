@@ -179,10 +179,18 @@ def _child_environment() -> dict[str, str]:
     return env
 
 
+def _inside_reviewed_boundary() -> bool:
+    marker = os.environ.get("VSET_ORACLE_OS_BOUNDARY") == "bwrap-ro-netns-v1"
+    geteuid = getattr(os, "geteuid", None)
+    # The reviewed boundary starts the job as nobody(65534). Unlike the marker,
+    # suite code cannot manufacture that effective uid after the job starts.
+    return marker and geteuid is not None and geteuid() == 65534
+
+
 def _contain(argv: list[str]) -> list[str]:
     """Run the worker as pid 1 unless an outer OS boundary already does so."""
 
-    if os.environ.get("VSET_ORACLE_OS_BOUNDARY") == "bwrap-ro-netns-v1":
+    if _inside_reviewed_boundary():
         return argv
     unshare = shutil.which("unshare")
     if unshare is None:
@@ -228,6 +236,26 @@ def _close(stream: object) -> None:
         return
 
 
+def _kill_boundary_strays() -> None:
+    # Inside the reviewed job boundary the grader is the only legitimate survivor.
+    # A worker child that escaped its process group therefore has no valid reason
+    # to exist after the worker stops; outside that boundary per-worker unshare
+    # owns this cleanup instead.
+    if not _inside_reviewed_boundary():
+        return
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            os.kill(int(entry.name), signal.SIGKILL)
+        except OSError:
+            continue
+
+
 def _stop(proc: subprocess.Popen[str]) -> None:
     if proc.poll() is None:
         _kill_group(proc)
@@ -238,6 +266,7 @@ def _stop(proc: subprocess.Popen[str]) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
+    _kill_boundary_strays()
 
 
 _alarm_tripped = False
@@ -359,6 +388,24 @@ class _BoundedCapture(io.StringIO):
         return len(text)
 
 
+def _load_module_as_test(
+    spec: dict[str, str], suffix: str, folder: Path
+) -> tuple[types.ModuleType | None, str]:
+    loaded: list[types.ModuleType] = []
+
+    class ModuleImport(unittest.TestCase):
+        def runTest(self) -> None:
+            loaded.append(_load_saved(spec, suffix, folder))
+
+    result = unittest.TestResult()
+    unittest.TestSuite([ModuleImport()]).run(result)
+    if loaded:
+        return loaded[0], ""
+    outcomes = result.errors + result.failures
+    detail = outcomes[0][1] if outcomes else "module import failed"
+    return None, detail
+
+
 def _execute(
     spec: dict[str, str], cases: list[tuple[str, str]], folder: Path
 ) -> tuple[list[str], str]:
@@ -369,7 +416,9 @@ def _execute(
     sys.stdout = buffer
     sys.stderr = buffer
     try:
-        module = _load_saved(spec, suffix, folder)
+        module, import_error = _load_module_as_test(spec, suffix, folder)
+        if module is None:
+            return ["ERROR"] * len(cases), (buffer.getvalue() + import_error)[-4000:]
         statuses = _run_cases(module, cases)
     finally:
         sys.stdout = previous_out
@@ -435,13 +484,6 @@ def _grade_open(
         temp.cleanup()
 
 
-def _require_live_worker(proc: subprocess.Popen[str]) -> None:
-    if proc.poll() is not None:
-        raise VSetValidationError(
-            ERR_ORACLE_EXECUTION_MISMATCH, "oracle worker terminated before grading completed"
-        )
-
-
 def grade_cases(
     work: Path,
     spec: dict[str, str],
@@ -464,7 +506,6 @@ def grade_cases(
     os.chdir(work)
     changed = ""
     try:
-        _require_live_worker(proc)
         statuses, text = _grade_open(proc, spec, cases, bundle)
     except KeyboardInterrupt:
         if not _alarm_tripped:

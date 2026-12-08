@@ -21,6 +21,8 @@ REVIEWED_COMMITS = (
     "0bbeb5e6436f4e30208e5067ee17c5ad676c6003",
     "b2b5366fc94b2d17ea31309210141edf8dcbc696",
     "d4f7d53ad6a11d0fed21cde7d767177810e4c47c",
+    "c39669bc27ddec33c044a25209b62f057aebf542",
+    "3b231f459d513e673529df0631ac9c66d313ea0b",
 )
 _POLICY = (
     ("mode", "frontier_session"),

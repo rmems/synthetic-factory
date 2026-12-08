@@ -160,13 +160,15 @@ def _check_detail_replay(detail, record):
 
 def _replay_registry(detail):
     authority = detail.get("parity_authority")
+    if authority is None:
+        return curate_identity.default_registry()
     if not isinstance(authority, Mapping):
         raise GateError("native parity mapping has no policy authority")
     selected = authority.get("policy_sha256")
     if selected == policy.POLICY_SHA256:
         return curate_identity.default_registry()
     folder, expected = policy.history_entry(selected)
-    registry = curate_identity.load_registry(folder / "FACTORY-REGISTRY.json")
+    registry = curate_identity.load_historical_registry(folder / "FACTORY-REGISTRY.json")
     if registry.sha256 != expected:
         raise GateError("historical parity registry differs from sealed bytes")
     return registry

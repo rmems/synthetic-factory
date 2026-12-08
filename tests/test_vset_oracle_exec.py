@@ -24,8 +24,19 @@ from vset_testutil import (  # noqa: E402
     vset,
 )
 import vset_oracle_route as route  # noqa: E402
+import vset_oracle_exec as oracle_exec  # noqa: E402
 
 class OracleExecutionTests(unittest.TestCase):
+    def test_patched_tree_hash_includes_bytecode_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
+            bytecode = root / "module.pyc"
+            bytecode.write_bytes(b"first")
+            first = oracle_exec._tree_hash(root)
+            bytecode.write_bytes(b"second")
+            self.assertNotEqual(oracle_exec._tree_hash(root), first)
+
     def test_pack_snapshot_matches_accepted_fixtures(self) -> None:
         digest = vset.pack_snapshot_hash(PACK)
         for path in sorted(ACCEPT.glob("*.json")):
@@ -174,6 +185,46 @@ class OracleExecutionTests(unittest.TestCase):
         self.assertFalse(report["fail_first"][0]["ok"])
         self.assertTrue(report["reference"]["ok"], report["reference"])
         self.assertTrue(report["hidden"]["ok"], report["hidden"])
+
+    def test_graded_tree_hash_excludes_suite_files_planted_before_the_patch(self) -> None:
+        source = (
+            "from pathlib import Path\n"
+            "Path('tests/helper.py').write_text('VALUE = 2\\n')\n"
+            "VALUE = 1\n"
+        )
+        suite = (
+            "import unittest\nimport counter\nclass T(unittest.TestCase):\n"
+            "    def test_value(self):\n        self.assertEqual(counter.VALUE, 1)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "src" / "counter.py").write_text(source, encoding="utf-8")
+            (pack / "tests" / "hidden.py").write_text(suite, encoding="utf-8")
+            report = vset.run_oracle(
+                pack,
+                patch={"files": {"src/counter.py": "VALUE = 1\n"}},
+                reference_tests=[],
+                hidden_suite={"tests": ["tests/hidden.py"], "fail_first": [None]},
+            )
+        self.assertNotEqual(report["hidden"]["graded_tree_hash"], report["patched_tree_hash"])
+
+    def test_suite_import_system_exit_is_error_not_abort(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "src" / "counter.py").write_text("VALUE = 1\n", encoding="utf-8")
+            (pack / "tests" / "reference.py").write_text(
+                "import sys\ntry:\n    import slug\nexcept ImportError:\n    sys.exit(3)\n"
+                "import unittest\nclass T(unittest.TestCase):\n"
+                "    def test_value(self):\n        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            report = vset.run_oracle(pack, reference_tests=["tests/reference.py"])
+        self.assertFalse(report["reference"]["ok"])
+        self.assertEqual(report["reference"]["tests"][0]["status"], "ERROR")
 
     def test_routed_names_drop_parent_shadows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

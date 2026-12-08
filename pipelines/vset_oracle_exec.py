@@ -186,8 +186,11 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
         expected.extend(ids)
     routed = _routed_names(pack_dir, work)
     present = _src_names(work)
+    graded_tree_hash = _tree_hash(work)
     try:
-        return _grade_suite(work, modules, expected, (sources, routed))
+        result = _grade_suite(work, modules, expected, (sources, routed))
+        result["graded_tree_hash"] = graded_tree_hash
+        return result
     finally:
         _drop_added_src(work, present)
 
@@ -267,8 +270,6 @@ def _tree_hash(root: Path) -> str:
     rows = []
     for path in sorted(root.rglob("*")):
         if not path.is_file():
-            continue
-        if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
             continue
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         rows.append(f"{path.relative_to(root).as_posix()}:sha256:{digest}")

@@ -186,6 +186,9 @@ class RecordRights:
             raise policy_error(_WHERE, "procedural eligibility must be a boolean")
         if not all(is_exact_string(reason) for reason in self.ineligibility_reasons):
             raise policy_error(_WHERE, "ineligibility reasons must be strings")
+        object.__setattr__(
+            self, "rights_policy_sha256", prefixed_sha256(self.rights_policy_sha256)
+        )
 
 
 @dataclass(frozen=True)
@@ -197,11 +200,12 @@ class BoundRights:
     row: Any
     eligible: bool = False
     ineligibility_reasons: tuple[str, ...] = ()
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def record_rights(self) -> RecordRights:
         return RecordRights(
             self.row, bytes_digest(self.source_bytes), bytes_digest(self.factory_registry_bytes),
-            self.eligible, self.ineligibility_reasons,
+            self.eligible, self.ineligibility_reasons, self.rights_policy_sha256,
         )
 
 
@@ -303,7 +307,7 @@ def attach_identity_rights(
     """Attach a lane-tagged envelope onto one retained identity mapping."""
 
     eligible, reasons = procedural_eligibility(mapping)
-    rights_policy_sha256 = registry.rights_policy_sha256 or RIGHTS_POLICY_SHA256
+    rights_policy_sha256 = registry.rights_policy_sha256
     envelope = envelope_for_row(RecordRights(
         row, source_sha256, registry.sha256, eligible, reasons, rights_policy_sha256,
     ))

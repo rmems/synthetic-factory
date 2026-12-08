@@ -13,7 +13,6 @@ identity facade so publication-boundary tests can inject a reviewed table.
 
 from __future__ import annotations
 
-import hashlib
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -86,6 +85,19 @@ _parse_model_channel_row = _rows._parse_model_channel_row
 
 _DEFAULT_REGISTRY: FactoryRegistry | None = None
 
+
+def registry_cache_value() -> FactoryRegistry | None:
+    """Return this module's process-local registry cache."""
+
+    return _DEFAULT_REGISTRY
+
+
+def set_registry_cache(cached: FactoryRegistry) -> None:
+    """Publish one loaded registry into this module's process-local cache."""
+
+    global _DEFAULT_REGISTRY
+    _DEFAULT_REGISTRY = cached
+
 # The parity-history registry bytes are immutable. These pins name the rights
 # mapping bytes those reviewed registries were published under, so copying the
 # registry into an identity tree does not silently reclassify it under newer policy.
@@ -146,13 +158,15 @@ def _registry_rows(payload: Mapping[str, Any]) -> tuple[str, list[Any]]:
     return schema_version, factories
 
 
-def _parse_loaded_registry_row(raw_row: Any, index: int, schema_version: str) -> FactoryRow:
+def _parse_loaded_registry_row(
+    raw_row: Any, index: int, schema_version: str, *, allow_historical: bool
+) -> FactoryRow:
     if schema_version == REGISTRY_SCHEMA_VERSION and _rows._parity_policy().claims_parity_route(raw_row):
-        return _rows._parse_parity_row(raw_row, index)
+        return _rows._parse_parity_row(raw_row, index, allow_historical=allow_historical)
     if _is_procedural_row(raw_row, schema_version):
         return _parse_procedural_row(raw_row, index)
     if _is_model_channel_row(raw_row, schema_version):
-        return _parse_model_channel_row(raw_row, index)
+        return _parse_model_channel_row(raw_row, index, allow_historical=allow_historical)
     row_payload = _registry_row_for_validation(raw_row, index, schema_version)
     return _parse_factory_row(row_payload, index)
 
@@ -163,16 +177,13 @@ def _record_registry_row(by_path_id: dict[str, FactoryRow], row: FactoryRow) -> 
     by_path_id[row.path_id] = row
 
 
-def _rights_policy_digest(registry_path: Path, registry_sha256: str) -> str:
-    if registry_sha256 in _HISTORICAL_RIGHTS_POLICY:
-        return _HISTORICAL_RIGHTS_POLICY[registry_sha256]
-    archived = registry_path.with_name("rights-policy-v1.mapping.json")
-    if not archived.is_file():
-        return RIGHTS_POLICY_SHA256
-    return "sha256:" + hashlib.sha256(archived.read_bytes()).hexdigest()
+def _rights_policy_digest(registry_sha256: str) -> str:
+    return _HISTORICAL_RIGHTS_POLICY.get(registry_sha256, RIGHTS_POLICY_SHA256)
 
 
-def load_registry(path: Path | None = None) -> FactoryRegistry:
+def load_registry(
+    path: Path | None = None, *, allow_historical: bool = False
+) -> FactoryRegistry:
     """Load reviewed registry bytes. Pin = SHA-256 of those exact bytes."""
 
     registry_path = Path(FACTORY_REGISTRY_PATH if path is None else path)
@@ -181,7 +192,10 @@ def load_registry(path: Path | None = None) -> FactoryRegistry:
     by_path_id: dict[str, FactoryRow] = {}
     for index, raw_row in enumerate(factories):
         _record_registry_row(
-            by_path_id, _parse_loaded_registry_row(raw_row, index, schema_version)
+            by_path_id,
+            _parse_loaded_registry_row(
+                raw_row, index, schema_version, allow_historical=allow_historical
+            ),
         )
     registry_sha256 = _identity_checks.sha256_bytes(raw_bytes)
     return FactoryRegistry(
@@ -189,7 +203,7 @@ def load_registry(path: Path | None = None) -> FactoryRegistry:
         sha256=registry_sha256,
         raw_bytes=raw_bytes,
         by_path_id=by_path_id,
-        rights_policy_sha256=_rights_policy_digest(registry_path, registry_sha256),
+        rights_policy_sha256=_rights_policy_digest(registry_sha256),
     )
 
 
@@ -198,7 +212,7 @@ def _facade_registry_cache():
 
     for name in ("curate_identity", "pipelines.curate_identity"):
         module = sys.modules.get(name)
-        if module is not None and "_DEFAULT_REGISTRY" in vars(module):
+        if module is not None and hasattr(module, "registry_cache_value"):
             return module
     return sys.modules[__name__]
 
@@ -206,9 +220,8 @@ def _facade_registry_cache():
 def _bind_default_registry(cached: FactoryRegistry) -> FactoryRegistry:
     """Publish the cache onto the facade when load_registry imported it first."""
 
-    global _DEFAULT_REGISTRY
-    _DEFAULT_REGISTRY = cached
-    _facade_registry_cache()._DEFAULT_REGISTRY = cached
+    set_registry_cache(cached)
+    _facade_registry_cache().set_registry_cache(cached)
     return cached
 
 
@@ -216,10 +229,16 @@ def default_registry() -> FactoryRegistry:
     """Return the committed reviewed registry, loaded once per process."""
 
     holder = _facade_registry_cache()
-    cached = holder._DEFAULT_REGISTRY
+    cached = holder.registry_cache_value()
     if cached is None:
         cached = load_registry(FACTORY_REGISTRY_PATH)
     return _bind_default_registry(cached)
+
+
+def load_historical_registry(path: Path) -> FactoryRegistry:
+    """Load one explicitly preserved registry snapshot for replay, never live admission."""
+
+    return load_registry(path, allow_historical=True)
 
 
 if __package__:

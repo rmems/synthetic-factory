@@ -84,7 +84,14 @@ def _verified_envelope(mapping: Mapping, envelope: Mapping, physical_line: bytes
         eligible, reasons = procedural_eligibility(mapping)
         return verify_bound_envelope(
             envelope,
-            BoundRights(physical_line, registry.raw_bytes, row, eligible, reasons),
+            BoundRights(
+                physical_line,
+                registry.raw_bytes,
+                row,
+                eligible,
+                reasons,
+                registry.rights_policy_sha256,
+            ),
         )
     except RightsPolicyError as exc:
         raise ComposeError(str(exc)) from exc
@@ -117,7 +124,7 @@ def bind_retained_rights(
 def _verified_composed_source(mapping: Mapping):
     source_meta = mapping.get("source")
     if not isinstance(source_meta, Mapping):
-        raise TypeError("composed identity lacks source bytes")
+        raise ValueError("composed identity lacks source bytes")
     return hash_verified_manifest_source(source_meta, 0)
 
 

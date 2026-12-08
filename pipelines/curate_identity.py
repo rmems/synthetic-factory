@@ -138,7 +138,20 @@ RIGHTS_PROFILE_IDS = _identity_registry.RIGHTS_PROFILE_IDS
 # Facade-owned process cache: publication-boundary tests patch this name.
 # Copy a sibling cache that default_registry already populated so load-once
 # survives importing the facade second.
-_DEFAULT_REGISTRY = _identity_registry._DEFAULT_REGISTRY
+_DEFAULT_REGISTRY = _identity_registry.registry_cache_value()
+
+
+def registry_cache_value():
+    """Return the facade-owned process-local registry cache."""
+
+    return _DEFAULT_REGISTRY
+
+
+def set_registry_cache(cached) -> None:
+    """Publish one loaded registry into the facade-owned process cache."""
+
+    global _DEFAULT_REGISTRY
+    _DEFAULT_REGISTRY = cached
 
 
 IdentityCurationError = _identity_json.IdentityCurationError
@@ -173,6 +186,7 @@ _is_procedural_row = _identity_registry._is_procedural_row
 _registry_row_for_validation = _identity_registry._registry_row_for_validation
 _parse_procedural_row = _identity_registry._parse_procedural_row
 load_registry = _identity_registry.load_registry
+load_historical_registry = _identity_registry.load_historical_registry
 default_registry = _identity_registry.default_registry
 
 sha256_bytes = _identity_checks.sha256_bytes

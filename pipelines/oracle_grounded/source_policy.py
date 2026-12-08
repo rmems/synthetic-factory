@@ -39,7 +39,7 @@ from .import_twins import bind_import_twin
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "schemas/procedural-oracle-policy-v1.json"
 # Independent trust anchor: update only with the reviewed generator/policy change.
-POLICY_SHA256 = "73e5e0eccd9d86ce7d06561981832061fc8c90a2a8dd104d398d655c17f21389"
+POLICY_SHA256 = "3a5e8d6a3588dd586ce164dec5af2e9c9e125dd015580f5903a29c5c592a48f5"
 # Deserialization only: admission_checks still requires the current reviewed_row.
 HISTORICAL_POLICY_SHA256 = "cec001aec01c13ce0acd217fcb418c93acb331d5e23fea828b4b971a7b2797fe"
 PROCEDURAL_FIELDS = frozenset({

@@ -19,6 +19,7 @@ sys.path.insert(0, str(PIPELINES))
 
 import curate_identity as identity  # noqa: E402
 import record_kind  # noqa: E402
+import rights_policy  # noqa: E402
 import round_txn  # noqa: E402
 
 FABLE_ACT = "agentic-coding-trajectory-factory"
@@ -1247,6 +1248,7 @@ def _single_row_registry(row, digest_character):
         sha256=digest_character * 64,
         raw_bytes=b"{}",
         by_path_id={row.path_id: row},
+        rights_policy_sha256=rights_policy.RIGHTS_POLICY_SHA256,
     )
 
 

@@ -16,9 +16,10 @@ import shutil
 import subprocess  # nosec B404
 import sys
 import tempfile
+import threading
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -38,7 +39,9 @@ MAX_STDOUT_BYTES = 4 * 1024 * 1024
 DEFAULT_TIMEOUT_S = 120.0
 
 _CHILD_ENV = {
+    "HOME": "/tmp",
     "LC_ALL": "C.UTF-8",
+    "PATH": "/usr/bin:/bin",
     "PYTHONDONTWRITEBYTECODE": "1",
     "PYTHONHASHSEED": "0",
     "VSET_ORACLE_OS_BOUNDARY": BOUNDARY_IDENTITY,
@@ -63,7 +66,18 @@ def _copy_factory_data(root: Path) -> None:
     shutil.copytree(repo / "schemas", root / "schemas")
 
 
+def _reject_pack_symlinks(pack_dir: Path) -> None:
+    symlinks = [path for path in pack_dir.rglob("*") if path.is_symlink()]
+    if symlinks:
+        names = [path.relative_to(pack_dir).as_posix() for path in symlinks[:5]]
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH,
+            f"pack contains symlinks outside the reviewed tree contract: {names}",
+        )
+
+
 def _copy_pack(pack_dir: Path, destination: Path) -> None:
+    _reject_pack_symlinks(pack_dir)
     try:
         shutil.copytree(
             pack_dir,
@@ -91,6 +105,12 @@ def os_boundary_available() -> bool:
     """Whether the reviewed boundary can start on this machine."""
 
     return os_sandbox.os_boundary_available()
+
+
+def boundary_environment() -> dict[str, str]:
+    """Return the exact environment passed to the confined oracle job."""
+
+    return dict(_CHILD_ENV)
 
 
 def _write_job(root: Path, payload: Mapping[str, Any]) -> Path:
@@ -130,13 +150,31 @@ def _parse_stdout(stdout: str) -> dict[str, Any]:
     return result
 
 
+def _failed_result(
+    completed: subprocess.CompletedProcess[str], result: dict[str, Any] | None
+) -> NoReturn:
+    envelope_error = result.get("error") if result is not None else None
+    detail = (
+        _bounded_error(str(envelope_error))
+        if envelope_error
+        else _bounded_error(completed.stderr) or f"exit status {completed.returncode}"
+    )
+    raise VSetValidationError(
+        ERR_ORACLE_EXECUTION_MISMATCH, f"isolated oracle worker failed: {detail}"
+    )
+
+
 def _completed_result(completed: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    result = None
+    try:
+        result = _parse_stdout(completed.stdout)
+    except VSetValidationError:
+        if completed.returncode == 0:
+            raise
     if completed.returncode != 0:
-        detail = _bounded_error(completed.stderr) or f"exit status {completed.returncode}"
-        raise VSetValidationError(
-            ERR_ORACLE_EXECUTION_MISMATCH, f"isolated oracle worker failed: {detail}"
-        )
-    result = _parse_stdout(completed.stdout)
+        _failed_result(completed, result)
+    if result is None:
+        result = _parse_stdout(completed.stdout)
     if result.get("ok") is not True or not isinstance(result.get("execution"), dict):
         detail = _bounded_error(str(result.get("error", "missing execution report")))
         raise VSetValidationError(
@@ -145,37 +183,83 @@ def _completed_result(completed: subprocess.CompletedProcess[str]) -> dict[str, 
     return result["execution"]
 
 
+def _drain_stream(stream: Any, limit: int, result: list[Any]) -> None:
+    data = bytearray()
+    exceeded = False
+    while chunk := stream.read(65536):
+        if len(data) <= limit:
+            data.extend(chunk)
+            if len(data) > limit:
+                exceeded = True
+                del data[limit + 1 :]
+    result.extend((bytes(data), exceeded))
+
+
+def _terminate(process: subprocess.Popen[bytes]) -> None:
+    process.kill()
+    process.wait()
+
+
+def _await_oracle(process: subprocess.Popen[bytes], timeout_s: float) -> None:
+    try:
+        process.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired as exc:
+        _terminate(process)
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle timed out"
+        ) from exc
+
+
 def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.CompletedProcess[str]:
     isolation = _boundary()
     confined = isolation.confine(argv, root, dict(_CHILD_ENV))
     try:
         # The argv is a fixed interpreter/script list assembled here; no shell is enabled.
-        return subprocess.run(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        process = subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
             list(confined.argv),
             stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             pass_fds=confined.pass_fds,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise VSetValidationError(
-            ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle timed out"
-        ) from exc
     except OSError as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot start isolated oracle: {exc}"
         ) from exc
     finally:
         confined.close()
+    stdout: list[Any] = []
+    stderr: list[Any] = []
+    threads = [
+        threading.Thread(target=_drain_stream, args=(process.stdout, MAX_STDOUT_BYTES, stdout)),
+        threading.Thread(target=_drain_stream, args=(process.stderr, MAX_STDOUT_BYTES, stderr)),
+    ]
+    for thread in threads:
+        thread.start()
+    try:
+        _await_oracle(process, timeout_s)
+    finally:
+        if process.poll() is None:
+            _terminate(process)
+        for thread in threads:
+            thread.join()
+    if (len(stdout) > 1 and stdout[1]) or (len(stderr) > 1 and stderr[1]):
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle output exceeded its bound"
+        )
+    return subprocess.CompletedProcess(
+        argv,
+        process.returncode,
+        stdout[0].decode("utf-8", "replace") if stdout else "",
+        stderr[0].decode("utf-8", "replace") if stderr else "",
+    )
 
 
 def run_oracle_isolated(
     pack_dir: Path,
     *,
     patch: Mapping[str, Any] | None = None,
-    reference_tests: Iterable[str] = ("tests/reference.py",),
+    reference_tests: Iterable[str],
     hidden_suite: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run ``vset_oracle_exec.run_oracle`` under the reviewed OS boundary.

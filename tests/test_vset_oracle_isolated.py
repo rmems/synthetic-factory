@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import socketserver
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,8 +27,8 @@ class _SilentHandler(socketserver.BaseRequestHandler):
 
 
 def _write_pack(root: Path, test_text: str) -> None:
-    (root / "src").mkdir()
-    (root / "tests").mkdir()
+    (root / "src").mkdir(parents=True)
+    (root / "tests").mkdir(parents=True)
     (root / "tests" / "probe.py").write_text(test_text, encoding="utf-8")
 
 
@@ -34,7 +36,6 @@ class IsolatedOracleBoundaryTests(unittest.TestCase):
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_pack_tests_cannot_read_operator_home_or_reach_host_network(self) -> None:
         canary = Path.home() / ".vset-oracle-isolation-canary"
-        canary.write_text("operator-only", encoding="utf-8")
         server = socketserver.TCPServer(("127.0.0.1", 0), _SilentHandler)
         port = server.server_address[1]
         test_text = f"""
@@ -49,6 +50,7 @@ class BoundaryTests(unittest.TestCase):
             socket.create_connection(("127.0.0.1", {port}), timeout=0.2)
 """
         try:
+            canary.write_text("operator-only", encoding="utf-8")
             with tempfile.TemporaryDirectory() as tmp:
                 pack = Path(tmp)
                 _write_pack(pack, test_text)
@@ -57,6 +59,40 @@ class BoundaryTests(unittest.TestCase):
             server.server_close()
             canary.unlink(missing_ok=True)
         self.assertTrue(report["reference"]["ok"], report["reference"])
+
+    def test_pack_symlinks_are_rejected_before_staging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pack = root / "pack"
+            _write_pack(pack, "import unittest\n")
+            outside = root / "outside.txt"
+            outside.write_text("operator-only", encoding="utf-8")
+            (pack / "tests" / "linked.py").symlink_to(outside)
+            with self.assertRaisesRegex(VSetValidationError, "symlinks"):
+                isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
+
+    def test_output_capture_is_bounded_while_draining(self) -> None:
+        import io
+
+        result = []
+        isolated._drain_stream(
+            io.BytesIO(b"x" * (isolated.MAX_STDOUT_BYTES + 2)),
+            isolated.MAX_STDOUT_BYTES,
+            result,
+        )
+        self.assertTrue(result[1])
+        self.assertLessEqual(len(result[0]), isolated.MAX_STDOUT_BYTES + 1)
+
+    def test_nonzero_error_envelope_preserves_the_exception_message(self) -> None:
+        envelope = json.dumps({"ok": False, "error": "TypeError: oracle job must be an object"})
+        completed = subprocess.CompletedProcess(
+            [], 1, envelope + "\n", "Traceback frame path only"
+        )
+        with self.assertRaisesRegex(
+            VSetValidationError, "TypeError: oracle job must be an object"
+        ) as caught:
+            isolated._completed_result(completed)
+        self.assertNotIn("Traceback frame", str(caught.exception))
 
     def test_missing_os_boundary_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(

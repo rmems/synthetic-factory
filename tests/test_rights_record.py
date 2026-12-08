@@ -118,6 +118,28 @@ class RightsRecordTests(unittest.TestCase):
         with self.assertRaises(RightsPolicyError):
             verify_bound_envelope(envelope, evidence)
 
+    def test_bound_verification_preserves_historical_policy_digest(self):
+        historical = "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be"
+        envelope = self._procedural(eligible=True)
+        envelope["rights_policy_sha256"] = historical
+        evidence = BoundRights(
+            source_bytes=self.SOURCE_BYTES,
+            factory_registry_bytes=self.registry.raw_bytes,
+            row=self.procedural_row,
+            eligible=True,
+            rights_policy_sha256=historical,
+        )
+        self.assertEqual(verify_bound_envelope(envelope, evidence), envelope)
+
+    def test_record_rights_rejects_a_malformed_policy_digest(self):
+        with self.assertRaises(RightsPolicyError):
+            RecordRights(
+                self.procedural_row,
+                source_sha256=self.source_digest,
+                factory_registry_sha256=self.registry.sha256,
+                rights_policy_sha256="not-a-digest",
+            )
+
     def test_matching_hosted_bytes_still_cannot_export(self):
         envelope = self._hosted()
         verified = verify_bound_envelope(

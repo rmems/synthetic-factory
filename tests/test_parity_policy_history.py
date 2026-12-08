@@ -23,7 +23,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
         for cases in published_cases():
             selected = cases[0]["mapping"]["parity_authority"]["policy_sha256"]
             folder, digest = policy.history_entry(selected)
-            registry = identity.load_registry(folder / "FACTORY-REGISTRY.json")
+            registry = identity.load_historical_registry(folder / "FACTORY-REGISTRY.json")
             self.assertEqual(registry.sha256, digest)
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -51,22 +51,35 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                 with self.subTest(digest=digest), self.assertRaises((ValueError, parity.GateError)):
                     parity._check_detail_replay(mapping, case["record"])
 
+    def test_historical_parity_row_is_not_live_registry_authority(self):
+        for digest in policy.HISTORY:
+            for kind in ("hardware_parity", "nir_equivalence"):
+                row = policy.reviewed_row(kind, digest)
+                with self.subTest(kind=kind), self.assertRaisesRegex(
+                    policy.ParityPolicyError, "current sealed policy"
+                ):
+                    policy.validate_registry_row(row)
+
     def test_historical_registry_row_cannot_mix_versions_or_expand_rights(self):
         for digest in policy.HISTORY:
-            original = policy.reviewed_row("hardware_parity", digest)
-            for key, value in (("generator_version", "sha256:" + "0" * 64),
-                               ("project_training_policy", "allowed"),
-                               ("parity_policy_sha256", policy.POLICY_SHA256)):
-                row = dict(original, **{key: value})
-                with self.subTest(key=key), self.assertRaises(policy.ParityPolicyError):
-                    policy.validate_registry_row(row)
+            for kind in ("hardware_parity", "nir_equivalence"):
+                original = policy.reviewed_row(kind, digest)
+                for key, value in (("generator_version", "sha256:" + "0" * 64),
+                                   ("project_training_policy", "allowed"),
+                                   ("parity_policy_sha256", policy.POLICY_SHA256)):
+                    row = dict(original, **{key: value})
+                    with self.subTest(kind=kind, key=key), self.assertRaises(policy.ParityPolicyError):
+                        policy.validate_registry_row(row, allow_historical=True)
 
     def test_default_current_policy_cannot_relabel_historical_producer(self):
         for cases in published_cases():
             for case in cases:
                 record = case["record"]
                 source = identity.SourceRecord(record, case["mapping"]["source"]["path"], 1)
-                self.assertEqual(identity.curate_record(source).action, "exclude")
+                result = identity.curate_record(source)
+                self.assertEqual(result.action, "exclude")
+                self.assertEqual(result.mapping["reason_codes"], ["identity.parity_invalid"])
+                self.assertEqual(result.mapping["details"], ["parity producer differs from sealed policy"])
 
     def test_archived_policy_requires_exact_sealed_bytes(self):
         selected = next(iter(policy.HISTORY))

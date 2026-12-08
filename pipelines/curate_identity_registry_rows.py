@@ -176,7 +176,7 @@ class FactoryRegistry:
     sha256: str
     raw_bytes: bytes
     by_path_id: Mapping[str, FactoryRow]
-    rights_policy_sha256: str | None = None
+    rights_policy_sha256: str
 
 
 _apply_field_rules = _fields.apply_field_rules
@@ -418,10 +418,10 @@ def _parity_policy():
     return curate_parity_policy
 
 
-def _parse_parity_row(raw, index):
+def _parse_parity_row(raw, index, *, allow_historical=False):
     policy = _parity_policy()
     try:
-        policy.validate_registry_row(raw)
+        policy.validate_registry_row(raw, allow_historical=allow_historical)
     except policy.ParityPolicyError as exc:
         raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
     row = _hosted_factory_row(raw, (raw["generator"], raw["generator_version"]))
@@ -475,10 +475,12 @@ def _procedural_row(policy: Any, raw: Any, index: int) -> FactoryRow:
     )
 
 
-def _validated_model_channel_row(raw: Any, index: int) -> Mapping:
+def _validated_model_channel_row(
+    raw: Any, index: int, *, allow_historical: bool = False
+) -> Mapping:
     policy = _model_channel_policy()
     try:
-        policy.validate_registry_row(raw)
+        policy.validate_registry_row(raw, allow_historical=allow_historical)
     except policy.SourcePolicyError as exc:
         raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
     if not isinstance(raw, Mapping):
@@ -489,8 +491,10 @@ def _validated_model_channel_row(raw: Any, index: int) -> Mapping:
     return raw
 
 
-def _parse_model_channel_row(raw: Any, index: int) -> FactoryRow:
-    raw = _validated_model_channel_row(raw, index)
+def _parse_model_channel_row(
+    raw: Any, index: int, *, allow_historical: bool = False
+) -> FactoryRow:
+    raw = _validated_model_channel_row(raw, index, allow_historical=allow_historical)
     _apply_field_rules(raw, _PATH_RULES, index)
     identity = _generator_identity(raw, index)
     _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)

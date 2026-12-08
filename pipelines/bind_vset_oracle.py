@@ -24,17 +24,27 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("bind_vset_oracle")
     from .vset_constants import normalize_identity, pack_snapshot_hash
-    from .vset_oracle_isolated import BOUNDARY_IDENTITY, run_oracle_isolated
+    from .vset_oracle_isolated import (
+        BOUNDARY_IDENTITY,
+        boundary_environment,
+        run_oracle_isolated,
+    )
     from .vset_oracle_remote import _child_environment
     from .vset_patch import pre_patches, record_patch
+    from .vset_record import validate_record
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "bind_vset_oracle"
     )
     from vset_constants import normalize_identity, pack_snapshot_hash
-    from vset_oracle_isolated import BOUNDARY_IDENTITY, run_oracle_isolated
+    from vset_oracle_isolated import (
+        BOUNDARY_IDENTITY,
+        boundary_environment,
+        run_oracle_isolated,
+    )
     from vset_oracle_remote import _child_environment
     from vset_patch import pre_patches, record_patch
+    from vset_record import validate_record
 
 
 @dataclass(frozen=True)
@@ -224,6 +234,18 @@ def _binding_context(
 ) -> _BindingContext:
     _require_actor(oracle_actor)
     record_map, oracle, env, payload = _record_envelopes(record)
+    if isinstance(record_map, Mapping):
+        for role in ("task_author", "solver"):
+            _role_identity(record_map, role)
+    validation_errors = validate_record(
+        cast(dict[str, Any], record) if isinstance(record, dict) else record,
+        pack_dir=Path(pack_dir) if isinstance(pack_dir, (str, Path)) else None,
+    )
+    _require(
+        not validation_errors,
+        "schema-invalid records are not executed",
+        validation_error=str(validation_errors[0]) if validation_errors else None,
+    )
     reference, hidden = _require_declared_suites(oracle)
     pack, snapshot = _require_pack(pack_dir, env)
     declared = set(reference + hidden)
@@ -282,6 +304,7 @@ def _oracle_environment_digest() -> str:
             "runner": "vset_oracle_isolated.run_oracle_isolated",
             "os_boundary": BOUNDARY_IDENTITY,
             "candidate_execution": "isolated child interpreter inside the oracle OS boundary",
+            "boundary_environment": boundary_environment(),
             "worker_environment": _child_environment(),
         }
     )

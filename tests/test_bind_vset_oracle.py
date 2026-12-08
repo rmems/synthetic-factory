@@ -17,6 +17,7 @@ for _path in (str(_TESTS), str(_PIPELINES)):
 import verify_execution
 import bind_vset_oracle as binder
 import vset_oracle_exec as oracle_exec
+import vset_oracle_isolated as isolated
 import vset_oracle_remote as remote
 from bind_vset_oracle import bind_vset_oracle
 from vset_testutil import ACCEPT, PACK, REJECT, load_record
@@ -33,6 +34,7 @@ class VSetOracleBinderTests(unittest.TestCase):
     def bind(record: dict, pack=PACK):
         return bind_vset_oracle(record, pack, oracle_actor=ACTOR)
 
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_patch_proves_f2p_and_p2p_pre_and_post(self) -> None:
         record = self.record()
         evidence = self.bind(record)
@@ -53,6 +55,7 @@ class VSetOracleBinderTests(unittest.TestCase):
                 self.assertTrue(pair[side]["tests"])
         self.assertEqual(record["oracle"]["status"], "validated")
 
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_unpatched_pack_does_not_count_as_f2p(self) -> None:
         record = self.record()
         record["payload"]["patch"]["files"]["src/counter.py"] = (
@@ -78,13 +81,16 @@ class VSetOracleBinderTests(unittest.TestCase):
         mismatch["environment"]["repo_snapshot_hash"] = "sha256:" + "0" * 64
         self.assertEqual(self.bind(mismatch)["status_supported"], "unbound")
 
-    def test_solver_claim_does_not_upgrade_status(self) -> None:
+    def test_schema_invalid_solver_claim_is_not_executed(self) -> None:
         record = load_record(REJECT / "self-certify-solver-pass.json")
-        evidence = self.bind(record)
-        self.assertEqual(evidence["status_supported"], "provisional")
-        self.assertNotIn("validated", evidence.values())
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            evidence = self.bind(record)
+        execute.assert_not_called()
+        self.assertEqual(evidence["status_supported"], "unbound")
+        self.assertEqual(evidence["reason"], "schema-invalid records are not executed")
         self.assertEqual(record["oracle"]["status"], "validated")
 
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_review_remediation_baseline_uses_initial_patch(self) -> None:
         record = load_record(ACCEPT / "review-remediation-validated.json")
         record["payload"]["initial_patch"] = copy.deepcopy(record["payload"]["revised_patch"])
@@ -94,7 +100,9 @@ class VSetOracleBinderTests(unittest.TestCase):
 
     def test_invalid_impossible_is_not_executed(self) -> None:
         record = load_record(ACCEPT / "invalid-impossible.json")
-        evidence = self.bind(record)
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            evidence = self.bind(record)
+        execute.assert_not_called()
         self.assertEqual(evidence["status_supported"], "unbound")
         self.assertEqual(record["oracle"]["status"], "invalid")
         self.assertNotIn("fail_to_pass", evidence)
@@ -111,6 +119,7 @@ class VSetOracleBinderTests(unittest.TestCase):
                 self.assertIn(f"conflated with {role}", evidence["reason"])
         self.assertEqual(evidence["oracle_actor"], actor)
 
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_suite_result_hashes_are_deterministic(self) -> None:
         record = self.record()
         first = self.bind(record)
@@ -155,16 +164,10 @@ class VSetOracleBinderTests(unittest.TestCase):
         status, _reason = verify_execution.verify_record_execution(self.record(), "vset")
         self.assertEqual(status, "inconclusive")
 
-    def test_terminated_worker_cannot_supply_a_negative_test_result(self) -> None:
-        proc = mock.Mock()
-        proc.poll.return_value = -9
-        with mock.patch.object(remote, "_start_child", return_value=proc), mock.patch.object(
-            remote, "_grade_open", return_value=(["ERROR"], "")
-        ), mock.patch.object(remote, "_stop"), self.assertRaisesRegex(
-            remote.VSetValidationError, "worker terminated"
-        ):
-            remote.grade_cases(PACK, {}, [("Test", "test")], ({}, frozenset()))
+    # Worker-crash fail-closed coverage lives in
+    # tests.test_vset_oracle_boundary.test_failed_and_crashed_references.
 
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_empty_or_skipped_baseline_cannot_count_as_fail_to_pass(self) -> None:
         evidence = self.bind(self.record())
         for rows in ([], [{"id": "test", "status": "SKIP"}]):
@@ -175,7 +178,7 @@ class VSetOracleBinderTests(unittest.TestCase):
             ):
                 self.assertEqual(self.bind(self.record())["status_supported"], "unbound")
 
-    def test_digest_tracks_only_worker_environment(self) -> None:
+    def test_digest_tracks_effective_oracle_environment(self) -> None:
         with mock.patch.object(binder, "_child_environment", return_value={"PATH": "/one"}):
             first = binder._oracle_environment_digest()
         with mock.patch.object(binder, "_child_environment", return_value={"PATH": "/two"}):
