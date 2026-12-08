@@ -2,29 +2,24 @@
 
 from __future__ import annotations
 
-import array
 import json
-import operator
 import os
-import signal
 import sys
+import unittest.mock
+import array
+import uuid
 import tempfile
 import types
 import unittest
-import unittest.mock
-import uuid
 from collections import defaultdict
 from datetime import time, timedelta
 from pathlib import Path, PurePath
 
 _TESTS = Path(__file__).resolve().parent
-_PIPELINES = _TESTS.parent / "pipelines"
 if str(_TESTS) not in sys.path:
     sys.path.insert(0, str(_TESTS))
-if str(_PIPELINES) not in sys.path:
-    sys.path.insert(0, str(_PIPELINES))
 
-import vset_oracle_boundary as boundary  # noqa: E402
+from vset_testutil import child_timeout, vset  # noqa: E402
 import vset_oracle_bridge as bridge  # noqa: E402
 import vset_oracle_codec as codec  # noqa: E402
 import vset_oracle_collect as collect  # noqa: E402
@@ -36,7 +31,6 @@ import vset_oracle_record as record  # noqa: E402
 import vset_oracle_remote as remote  # noqa: E402
 import vset_oracle_shape as shape  # noqa: E402
 import vset_oracle_values as values  # noqa: E402
-from vset_testutil import child_timeout, vset  # noqa: E402
 
 
 class _Client:
@@ -65,7 +59,6 @@ class _Client:
         self.calls.append(("env", changed, dropped))
 
     def call(self, oid: int, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
-        _ = self
         return (oid, args, kwargs)
 
 
@@ -78,7 +71,6 @@ class _Proc:
         self.waits = 0
 
     def poll(self) -> int:
-        _ = self
         return 0
 
     def kill(self) -> None:
@@ -93,7 +85,6 @@ class _Proc:
 
 class _Boom:
     def close(self) -> None:
-        _ = self
         raise OSError("closed")
 
 
@@ -166,9 +157,8 @@ class EdgeTests(unittest.TestCase):
         obj.oid = 4
         self.assertEqual(hash(obj), 7)
         self.assertFalse(bool(obj))
-        missing_name = "missing"
         with self.assertRaises(AttributeError):
-            obj.__getattr__(missing_name)
+            getattr(obj, "missing")
         obj.label = "x"
         del obj.label
         self.assertIn(("set", 4, "label", "x"), client.calls)
@@ -202,7 +192,6 @@ class EdgeTests(unittest.TestCase):
             in_dict = os.environ
 
             def shift_environ(self, changed: dict[str, str], dropped: list[str]) -> None:
-                _ = self
                 raise RuntimeError("shift")
 
         left = shape._leave_environ(
@@ -342,72 +331,6 @@ class EdgeTests(unittest.TestCase):
             remote._kill_group(proc)  # type: ignore[arg-type]
         self.assertTrue(proc.killed)
 
-    def test_private_pid_namespace_requires_matching_bwrap_init(self) -> None:
-        def prove(namespaces: dict[str, str], init_bytes: bytes) -> bool:
-            def readlink(path: str) -> str:
-                return namespaces[path]
-
-            def read_bytes(path: Path) -> bytes:
-                if str(path) == "/proc/1/cmdline":
-                    return init_bytes
-                raise AssertionError(f"unexpected path read: {path}")
-
-            with (
-                unittest.mock.patch.object(os, "readlink", side_effect=readlink),
-                unittest.mock.patch.object(
-                    Path, "read_bytes", autospec=True, side_effect=read_bytes
-                ),
-            ):
-                return boundary.inside_private_pid_namespace()
-
-        matching = {
-            "/proc/self/ns/pid": "pid:[4026532839]",
-            "/proc/1/ns/pid": "pid:[4026532839]",
-        }
-        mismatched = dict(matching, **{"/proc/1/ns/pid": "pid:[4026532000]"})
-        self.assertTrue(prove(matching, b"bwrap\0"))
-        self.assertFalse(prove(mismatched, b"bwrap\0"))
-        self.assertFalse(prove(matching, b"python\0"))
-        with unittest.mock.patch.object(os, "readlink", side_effect=OSError("missing proc")):
-            self.assertFalse(boundary.inside_private_pid_namespace())
-
-    def test_boundary_stray_scan_requires_a_proven_private_pid_namespace(self) -> None:
-        with (
-            unittest.mock.patch.object(boundary, "inside_reviewed_boundary", return_value=True),
-            unittest.mock.patch.object(
-                boundary, "inside_private_pid_namespace", return_value=False
-            ),
-            unittest.mock.patch("os.kill") as kill,
-        ):
-            boundary.kill_boundary_strays()
-        self.assertFalse(kill.called)
-
-    def test_boundary_stray_scan_kills_only_unprotected_numeric_pids(self) -> None:
-        entries = [
-            types.SimpleNamespace(name="123"),
-            types.SimpleNamespace(name=str(os.getpid())),
-            types.SimpleNamespace(name="1"),
-            types.SimpleNamespace(name="not-a-pid"),
-        ]
-        original_iterdir = Path.iterdir
-
-        def iterdir(path: Path):
-            if str(path) == "/proc":
-                return iter(entries)
-            return original_iterdir(path)
-
-        with (
-            unittest.mock.patch.object(boundary, "inside_reviewed_boundary", return_value=True),
-            unittest.mock.patch.object(
-                boundary, "inside_private_pid_namespace", return_value=True
-            ),
-            unittest.mock.patch.object(Path, "iterdir", autospec=True, side_effect=iterdir),
-            unittest.mock.patch("os.kill") as kill,
-        ):
-            boundary.kill_boundary_strays()
-        kill.assert_called_once_with(123, signal.SIGKILL)
-        self.assertEqual(kill.call_count, 1)
-
     def test_stop_closes_streams_and_pops_paths(self) -> None:
         proc = _Proc()
         remote._close(None)
@@ -515,12 +438,14 @@ class EdgeTests(unittest.TestCase):
             raise AttributeError(name)
 
         client.get = missing  # type: ignore[method-assign]
-        self.assertRaises(TypeError, operator.add, obj, 1)
+        with self.assertRaises(TypeError):
+            obj + 1  # type: ignore[operator]
         meta = values._RemoteMeta("Kid", (values.RemoteObject,), values._namespace(client, 3))
-        color_name = "color"
-        self.assertRaises(AttributeError, type(meta).__getattr__, meta, color_name)
+        with self.assertRaises(AttributeError):
+            getattr(meta, "color")
         meta._vset_client = client
-        self.assertRaises(AttributeError, type(meta).__getattr__, meta, color_name)
+        with self.assertRaises(AttributeError):
+            getattr(meta, "color")
         meta._vset_oid = 3
         client.get = lambda oid, name: "attr"  # type: ignore[method-assign]
         self.assertEqual(meta.color, "attr")

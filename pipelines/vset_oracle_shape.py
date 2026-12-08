@@ -10,9 +10,8 @@ import builtins
 import dataclasses
 import os
 import sys
-import unittest.mock
 from contextlib import suppress
-from typing import Any, cast
+from typing import Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -260,29 +259,8 @@ def _leave_environ(
     return result
 
 
-def install_dict_patches(client: Any) -> tuple[Any, Any]:
-    """Mirror ``patch.dict(os.environ)`` into the child."""
-
-    patch_cls = cast(Any, unittest.mock._patch_dict)
-    saved = (patch_cls.__enter__, patch_cls.__exit__)
-
-    def enter(self: object, _saved: tuple[Any, Any] = saved, _client: Any = client) -> Any:
-        return _enter_environ(_saved, _client, self)
-
-    def leave(
-        self: object, *args: object, _saved: tuple[Any, Any] = saved, _client: Any = client
-    ) -> Any:
-        return _leave_environ(_saved, _client, self, args)
-
-    patch_cls.__enter__ = enter  # type: ignore[method-assign]
-    patch_cls.__exit__ = leave  # type: ignore[method-assign]
-    return saved
-
-
-def restore_dict_patches(saved: tuple[Any, Any]) -> None:
-    patch_cls = cast(Any, unittest.mock._patch_dict)
-    patch_cls.__enter__ = saved[0]
-    patch_cls.__exit__ = saved[1]
+enter_environ = _enter_environ
+leave_environ = _leave_environ
 
 
 def remote_hash(obj: object) -> int:

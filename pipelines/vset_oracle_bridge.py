@@ -250,39 +250,95 @@ def _invoke(client: Any, message: dict[str, object]) -> Any:
     return target(*_positional(client, message), **_named(client, message))
 
 
-def install_patches(client: Any) -> tuple[Any, Any]:
-    """Mirror stdlib ``mock.patch`` targets into the child for one test."""
+class _ContextProxy:
+    """Public patch proxy whose context transitions use the instrumented patcher."""
 
-    patch_cls = cast(Any, unittest.mock._patch)
-    saved = (patch_cls.__enter__, patch_cls.__exit__)
+    def __init__(self, patcher: Any) -> None:
+        self._patcher = patcher
 
-    def enter(self: object) -> object:
-        entered: Any = saved[0](self)
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        return self._patcher(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._patcher, name)
+
+    def __enter__(self) -> object:
+        return self._patcher.__enter__()
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> object:
+        return self._patcher.__exit__(exc_type, exc, tb)
+
+
+def _instrument_module_patch(client: Any, patcher: Any) -> Any:
+    raw_enter = patcher.__enter__
+    raw_exit = patcher.__exit__
+
+    def enter() -> object:
+        entered = raw_enter()
         try:
-            _mirror(client, self, True)
+            _mirror(client, patcher, True)
         except Exception:
-            saved[1](self, None, None, None)
+            raw_exit(None, None, None)
             raise
         return entered
 
-    def leave(self: object, exc_type: object, exc: object, tb: object) -> object:
-        try:
-            _mirror(client, self, False)
-        except Exception:
-            return saved[1](self, exc_type, exc, tb)
-        return saved[1](self, exc_type, exc, tb)
+    def leave(*args: object) -> object:
+        _mirror(client, patcher, False)
+        return raw_exit(*args)
 
-    patch_cls.__enter__ = enter  # type: ignore[method-assign]
-    patch_cls.__exit__ = leave  # type: ignore[method-assign]
-    return saved, shape.install_dict_patches(client)
+    patcher.__enter__ = enter
+    patcher.__exit__ = leave
+    return patcher
 
 
-def restore_patches(saved: tuple[Any, Any]) -> None:
-    attr, mapping = saved
-    patch_cls = cast(Any, unittest.mock._patch)
-    patch_cls.__enter__ = attr[0]
-    patch_cls.__exit__ = attr[1]
-    shape.restore_dict_patches(mapping)
+def _instrument_dict_patch(client: Any, patcher: Any) -> Any:
+    raw_enter = patcher.__enter__
+    raw_exit = patcher.__exit__
+    enter_saved = (lambda _patcher: raw_enter(), None)
+    leave_saved = (None, lambda _patcher, *args: raw_exit(*args))
+
+    def enter() -> object:
+        return shape.enter_environ(enter_saved, client, patcher)
+
+    def leave(*args: object) -> object:
+        return shape.leave_environ(leave_saved, client, patcher, args)
+
+    patcher.__enter__ = enter
+    patcher.__exit__ = leave
+    return patcher
+
+
+def _proxied_factory(factory: Any, instrument: Any) -> Any:
+    def build(*args: object, **kwargs: object) -> _ContextProxy:
+        return _ContextProxy(instrument(factory(*args, **kwargs)))
+
+    return build
+
+
+def install_patches(client: Any) -> Any:
+    """Mirror stdlib ``mock.patch`` targets into the child for one test."""
+
+    real_patch = unittest.mock.patch
+    def module_patch(patcher):
+        return _instrument_module_patch(client, patcher)
+
+    def dict_patch(patcher):
+        return _instrument_dict_patch(client, patcher)
+
+    def patched(*args: object, **kwargs: object) -> _ContextProxy:
+        return _ContextProxy(module_patch(real_patch(*args, **kwargs)))
+
+    patched.object = _proxied_factory(real_patch.object, module_patch)
+    patched.dict = _proxied_factory(real_patch.dict, dict_patch)
+    patched.multiple = _proxied_factory(real_patch.multiple, module_patch)
+    patched.stopall = real_patch.stopall
+    patched.TEST_PREFIX = real_patch.TEST_PREFIX
+    unittest.mock.patch = patched
+    return real_patch
+
+
+def restore_patches(saved: Any) -> None:
+    unittest.mock.patch = saved
 
 
 def _child_module(name: str) -> bool:

@@ -8,18 +8,24 @@ from collections.abc import Mapping
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
     _assert_direct_sibling("curate_parity")
-    from . import curate_identity_json as _json
-    from . import curate_identity_materialize as _materialize
-    from . import curate_identity_registry as _identity_registry
-    from . import curate_identity_sources as _sources
     from . import curate_parity_policy as policy
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)("curate_parity")
-    import curate_identity_json as _json
-    import curate_identity_materialize as _materialize
-    import curate_identity_registry as _identity_registry
-    import curate_identity_sources as _sources
     import curate_parity_policy as policy
+
+
+def _identity_dependencies():
+    if __package__:
+        from . import curate_identity_json as json_module
+        from . import curate_identity_materialize as materialize
+        from . import curate_identity_registry as registry
+        from . import curate_identity_sources as sources
+    else:
+        import curate_identity_json as json_module
+        import curate_identity_materialize as materialize
+        import curate_identity_registry as registry
+        import curate_identity_sources as sources
+    return json_module, materialize, registry, sources
 
 
 def _current_stamps(kind):
@@ -81,10 +87,11 @@ def _require_producer(record, kind, row):
 
 
 def admit(record, row):
+    json_module, _, _, _ = _identity_dependencies()
     kind = _record_kind(record)
     policy.require_row(row, kind)
     _require_payload_factory(record, row)
-    _json.reject_training_ready_true(record)
+    json_module.reject_training_ready_true(record)
     _require_producer(record, kind, row)
     _require_record_validation(record)
     return {"policy_sha256": row.parity_policy_sha256, "catalog_id": row.catalog_id,
@@ -94,17 +101,18 @@ def admit(record, row):
 
 
 def curate(original, row, mapping):
+    json_module, materialize, _, sources = _identity_dependencies()
     try:
         authority = admit(original, row)
     except ValueError as exc:
-        return _materialize.exclude(mapping, "identity.parity_invalid", details=[str(exc)])
+        return materialize.exclude(mapping, "identity.parity_invalid", details=[str(exc)])
     curated = copy.deepcopy(original)
     output_id = curated["id"]
     mapping.update(action="retained", reason_codes=["identity.preserved", "provenance.preserved"],
-                   output_id=output_id, output_sha256=_json.sha256_json(curated),
+                   output_id=output_id, output_sha256=json_module.sha256_json(curated),
                    id_mappings=[{"owner_path": "/", "output_id": output_id}], provenance_mappings=[],
                    parity_authority=authority)
-    return _sources.CurationResult("retained", curated, mapping)
+    return sources.CurationResult("retained", curated, mapping)
 
 
 def _claims_research_record(record, factory):
@@ -118,11 +126,12 @@ def _claims_research_record(record, factory):
 
 def observe_research(audit, obj, where, factory):
     """Account validated native evidence without adding any eligible records."""
+    _, _, registry, _ = _identity_dependencies()
     if not _claims_research_record(obj, factory):
         return False
     audit.totals["parity_research_records"] += 1
     try:
-        admit(obj, _identity_registry.default_registry().by_path_id.get(factory))
+        admit(obj, registry.default_registry().by_path_id.get(factory))
     except ValueError as exc:
         audit.record_errors.append(f"{where}: {exc}")
         audit.totals["invalid_parity_records"] += 1
