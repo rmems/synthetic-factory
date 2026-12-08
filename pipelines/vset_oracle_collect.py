@@ -46,7 +46,6 @@ class _Stub:
 class _StubLoader:
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:
         _ = (self, spec)
-        return None
 
     def exec_module(self, module: object) -> None:
         _ = self

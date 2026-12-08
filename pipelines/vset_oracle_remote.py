@@ -133,7 +133,8 @@ class _RemoteLoader(importlib.abc.Loader):
 
     def exec_module(self, module: types.ModuleType) -> None:
         proxy = self._client.do_import(self._fullname)
-        setattr(module, "_vset_oid", proxy.oid)
+        oid_attr = "_vset_oid"
+        setattr(module, oid_attr, proxy.oid)
         oid = proxy.oid
         client = self._client
 
@@ -141,7 +142,8 @@ class _RemoteLoader(importlib.abc.Loader):
             return _client.get(_oid, name)
 
         module.__getattr__ = missing  # type: ignore[method-assign]
-        setattr(module, "_vset_live", True)
+        live_attr = "_vset_live"
+        setattr(module, live_attr, True)
 
 
 class _Finder:
