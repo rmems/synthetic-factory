@@ -42,6 +42,8 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                     output.write_text(mapping["source"]["original"] + "\n")
                 (root / "IDENTITY-MANIFEST.json").write_text(json.dumps(mappings))
                 identity.validate_identity_tree(root, expected_registry_digest=digest)
+                with self.assertRaisesRegex(identity.IdentityTreeError, "current sealed policy"):
+                    identity.validate_identity_tree(root)
 
     def test_unknown_or_mixed_policy_versions_are_rejected(self):
         for cases in published_cases():

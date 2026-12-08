@@ -18,6 +18,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -37,6 +38,13 @@ else:
 BOUNDARY_IDENTITY = os_sandbox.IDENTITY_BWRAP
 MAX_STDOUT_BYTES = 4 * 1024 * 1024
 DEFAULT_TIMEOUT_S = 120.0
+
+
+@dataclass(frozen=True)
+class _OracleProcessResult:
+    returncode: int
+    stdout: str
+    stderr: str
 
 _CHILD_ENV = {
     "HOME": "/",
@@ -151,7 +159,7 @@ def _parse_stdout(stdout: str) -> dict[str, Any]:
 
 
 def _failed_result(
-    completed: subprocess.CompletedProcess[str], result: dict[str, Any] | None
+    completed: _OracleProcessResult, result: dict[str, Any] | None
 ) -> NoReturn:
     envelope_error = result.get("error") if result is not None else None
     detail = (
@@ -175,7 +183,7 @@ def _execution_payload(result: Mapping[str, Any]) -> dict[str, Any]:
     )
 
 
-def _completed_result(completed: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+def _completed_result(completed: _OracleProcessResult) -> dict[str, Any]:
     result = None
     try:
         result = _parse_stdout(completed.stdout)
@@ -270,7 +278,7 @@ def _stream_text(result: list[Any]) -> str:
     return result[0].decode("utf-8", "replace") if result else ""
 
 
-def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.CompletedProcess[str]:
+def _run_confined(argv: list[str], root: Path, timeout_s: float) -> _OracleProcessResult:
     process = _spawn_confined(argv, root)
     stdout, stderr, threads = _start_drains(process)
     _finish_oracle(process, timeout_s, threads)
@@ -278,8 +286,12 @@ def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.C
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle output exceeded its bound"
         )
-    return subprocess.CompletedProcess(
-        argv, process.returncode, _stream_text(stdout), _stream_text(stderr)
+    if process.returncode is None:
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle exit status is unavailable"
+        )
+    return _OracleProcessResult(
+        process.returncode, _stream_text(stdout), _stream_text(stderr)
     )
 
 

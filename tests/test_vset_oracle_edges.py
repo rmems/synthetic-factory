@@ -331,6 +331,15 @@ class EdgeTests(unittest.TestCase):
             remote._kill_group(proc)  # type: ignore[arg-type]
         self.assertTrue(proc.killed)
 
+    def test_boundary_stray_scan_requires_a_proven_private_pid_namespace(self) -> None:
+        with (
+            unittest.mock.patch.object(remote, "_inside_reviewed_boundary", return_value=True),
+            unittest.mock.patch.object(remote, "_inside_private_pid_namespace", return_value=False),
+            unittest.mock.patch("os.kill") as kill,
+        ):
+            remote._kill_boundary_strays()
+        kill.assert_not_called()
+
     def test_stop_closes_streams_and_pops_paths(self) -> None:
         proc = _Proc()
         remote._close(None)

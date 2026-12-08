@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import socketserver
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _TESTS = Path(__file__).resolve().parent
@@ -85,14 +86,30 @@ class BoundaryTests(unittest.TestCase):
 
     def test_nonzero_error_envelope_preserves_the_exception_message(self) -> None:
         envelope = json.dumps({"ok": False, "error": "TypeError: oracle job must be an object"})
-        completed = subprocess.CompletedProcess(
-            [], 1, envelope + "\n", "Traceback frame path only"
+        completed = SimpleNamespace(
+            returncode=1, stdout=envelope + "\n", stderr="Traceback frame path only"
         )
         with self.assertRaisesRegex(
             VSetValidationError, "TypeError: oracle job must be an object"
         ) as caught:
             isolated._completed_result(completed)
         self.assertNotIn("Traceback frame", str(caught.exception))
+
+    def test_uncaught_job_exception_emits_final_error_envelope(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            job_input = Path(tmp) / "job.json"
+            job_input.write_text("{}", encoding="utf-8")
+            completed = subprocess.run(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+                [sys.executable, str(_PIPELINES / "vset_oracle_job.py"), str(job_input)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertNotEqual(completed.returncode, 0)
+        payload = json.loads(completed.stdout.splitlines()[-1])
+        self.assertFalse(payload["ok"])
+        self.assertIn("KeyError", payload["error"])
+        self.assertIn("pack", payload["error"])
 
     def test_missing_os_boundary_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(

@@ -90,22 +90,18 @@ is_procedural_row = _is_procedural_row
 registry_row_for_validation = _registry_row_for_validation
 parse_procedural_row = _parse_procedural_row
 
-REGISTRY_CACHE: list[FactoryRegistry | None] = [None]
-_DEFAULT_REGISTRY: FactoryRegistry | None = REGISTRY_CACHE[0]
+_DEFAULT_REGISTRY: FactoryRegistry | None = None
 
 
 def registry_cache_value() -> FactoryRegistry | None:
     """Return this module's process-local registry cache."""
 
-    if _DEFAULT_REGISTRY is not None:
-        return _DEFAULT_REGISTRY
-    return REGISTRY_CACHE[0]
+    return _DEFAULT_REGISTRY
 
 
 def set_registry_cache(cached: FactoryRegistry) -> None:
-    """Publish one loaded registry into this module's process-local cache."""
+    """Publish one freshly loaded registry into this module's process-local cache."""
 
-    REGISTRY_CACHE[0] = cached
     globals()["_DEFAULT_REGISTRY"] = cached
 
 # The parity-history registry bytes are immutable. These pins name the rights
@@ -243,9 +239,9 @@ def default_registry() -> FactoryRegistry:
 
     holder = _facade_registry_cache()
     cached = holder.registry_cache_value()
-    if cached is None:
-        cached = load_registry(FACTORY_REGISTRY_PATH)
-    return _bind_default_registry(cached)
+    if cached is not None:
+        return cached
+    return _bind_default_registry(load_registry(FACTORY_REGISTRY_PATH))
 
 
 def load_historical_registry(path: Path) -> FactoryRegistry:

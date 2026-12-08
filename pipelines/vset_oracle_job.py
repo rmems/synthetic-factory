@@ -51,7 +51,6 @@ def _report_uncaught(exc_type: type[BaseException], exc: BaseException, tb: Any)
 
 
 def main(argv: list[str] | None = None) -> int:
-    sys.excepthook = _report_uncaught
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) != 1:
         return 2
@@ -63,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised through the sandbox boundary
+    sys.excepthook = _report_uncaught
     os._exit(main())
 
 

@@ -166,7 +166,7 @@ def _worker_argv(work: Path) -> list[str]:
     return [sys.executable, *_INTERPRETER_FLAGS, "-c", _WORKER_SOURCE, str(work)]
 
 
-def _child_environment() -> dict[str, str]:
+def child_environment() -> dict[str, str]:
     """Keep the worker off the operator environment.
 
     ``-I`` does not drop ordinary variables, and candidate ``src/`` can read
@@ -177,6 +177,9 @@ def _child_environment() -> dict[str, str]:
     if os.name == "nt" and "SYSTEMROOT" in os.environ:
         env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     return env
+
+
+_child_environment = child_environment
 
 
 def _inside_reviewed_boundary() -> bool:
@@ -236,19 +239,36 @@ def _close(stream: object) -> None:
         return
 
 
+def _inside_private_pid_namespace() -> bool:
+    """Prove the proc view belongs to the boundary's private PID namespace."""
+
+    if os.name == "nt":
+        return False
+    try:
+        own_ns = os.readlink("/proc/self/ns/pid")
+        init_ns = os.readlink("/proc/1/ns/pid")
+        init_argv0 = Path("/proc/1/cmdline").read_bytes().split(b"\0", 1)[0]
+    except OSError:
+        return False
+    init_name = Path(init_argv0.decode("utf-8", "replace")).name
+    return own_ns == init_ns and init_name == "bwrap"
+
+
 def _kill_boundary_strays() -> None:
     # Inside the reviewed job boundary the grader is the only legitimate survivor.
     # A worker child that escaped its process group therefore has no valid reason
     # to exist after the worker stops; outside that boundary per-worker unshare
-    # owns this cleanup instead.
-    if not _inside_reviewed_boundary():
+    # owns this cleanup instead. The env marker and uid are not enough here:
+    # scanning /proc is safe only after proving the bwrap-owned PID namespace.
+    if not (_inside_reviewed_boundary() and _inside_private_pid_namespace()):
         return
     try:
         entries = list(Path("/proc").iterdir())
     except OSError:
         return
+    protected = {os.getpid(), 1}
     for entry in entries:
-        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+        if not entry.name.isdigit() or int(entry.name) in protected:
             continue
         try:
             os.kill(int(entry.name), signal.SIGKILL)

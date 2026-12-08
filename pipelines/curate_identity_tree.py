@@ -223,7 +223,10 @@ def _tree_sidecars(dest: Path) -> tuple[Path, Path]:
 
 def _pinned_tree_registry(sidecar: Path, expected_registry_digest: str | None):
     try:
-        registry = _identity_registry.load_historical_registry(sidecar)
+        if expected_registry_digest is None:
+            registry = _identity_registry.load_registry(sidecar)
+        else:
+            registry = _identity_registry.load_historical_registry(sidecar)
     except IdentityCurationError as exc:
         raise IdentityTreeError(
             f"FACTORY-REGISTRY.json is invalid: {exc}"

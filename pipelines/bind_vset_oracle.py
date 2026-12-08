@@ -17,7 +17,7 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, cast
+from typing import Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -29,7 +29,7 @@ if __package__:  # pragma: no cover - package-child import path
         boundary_environment,
         run_oracle_isolated,
     )
-    from .vset_oracle_remote import _child_environment
+    from .vset_oracle_remote import child_environment
     from .vset_patch import pre_patches, record_patch
     from .vset_record import validate_record
 else:
@@ -42,9 +42,11 @@ else:
         boundary_environment,
         run_oracle_isolated,
     )
-    from vset_oracle_remote import _child_environment
+    from vset_oracle_remote import child_environment
     from vset_patch import pre_patches, record_patch
     from vset_record import validate_record
+
+_child_environment = child_environment
 
 
 @dataclass(frozen=True)
@@ -155,16 +157,16 @@ def _record_envelopes(
 def _require_declared_suites(oracle: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     reference = _declared_suites(oracle.get("reference_tests"))
     hidden = _declared_suites(oracle.get("hidden_tests"))
-    _require(reference is not None, "explicit reference_tests and hidden_tests are required")
-    _require(hidden is not None, "explicit reference_tests and hidden_tests are required")
-    return cast(list[str], reference), cast(list[str], hidden)
+    if reference is None or hidden is None:
+        raise _Unbound("explicit reference_tests and hidden_tests are required")
+    return reference, hidden
 
 
 def _require_pack(pack_dir: Path | str | None, env: Mapping[str, Any]) -> tuple[Path, str]:
-    _require(pack_dir is not None, "repo pack is missing")
-    pack_input = cast(Path | str, pack_dir)
-    _require(Path(pack_input).is_dir(), "repo pack is missing")
-    pack = Path(pack_input).resolve()
+    if pack_dir is None:
+        raise _Unbound("repo pack is missing")
+    _require(Path(pack_dir).is_dir(), "repo pack is missing")
+    pack = Path(pack_dir).resolve()
     try:
         snapshot = pack_snapshot_hash(pack)
     except (OSError, ValueError) as exc:
@@ -186,16 +188,18 @@ def _require_patch(
         pack_snapshot_hash=snapshot,
     )
     patch = record_patch(record)
-    _require(isinstance(patch, Mapping), "record patch is missing", pack_snapshot_hash=snapshot)
-    return cast(Mapping[str, Any], patch)
+    if not isinstance(patch, Mapping):
+        raise _Unbound("record patch is missing", pack_snapshot_hash=snapshot)
+    return patch
 
 
 def _role_identity(record: Mapping[str, Any], role: str) -> Mapping[str, Any]:
     actor = record.get(role)
     reason = f"missing or invalid {role} actor identity"
-    _require(isinstance(actor, Mapping), reason)
+    if not isinstance(actor, Mapping):
+        raise _Unbound(reason)
     _require(_valid_actor(actor), reason)
-    return cast(Mapping[str, Any], actor)
+    return actor
 
 
 def _conflated_role(record: Mapping[str, Any], oracle_actor: Mapping[str, str]) -> str | None:
@@ -238,7 +242,7 @@ def _binding_context(
         for role in ("task_author", "solver"):
             _role_identity(record_map, role)
     validation_errors = validate_record(
-        cast(dict[str, Any], record) if isinstance(record, dict) else record,
+        record,
         pack_dir=Path(pack_dir) if isinstance(pack_dir, (str, Path)) else None,
     )
     _require(

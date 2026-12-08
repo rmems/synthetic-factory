@@ -111,8 +111,9 @@ def validate_registry_row(raw: Any, *, allow_historical: bool = False) -> None:
     if not isinstance(raw, Mapping):
         raise SourcePolicyError("model-channel registry row must be an object")
     _require_row_shape(raw)
+    path_id = _row_path_id(raw)
     _require_current_digest(raw, allow_historical)
-    _require_reviewed_row(raw, _row_path_id(raw))
+    _require_reviewed_row(raw, path_id)
 
 
 def _require_row_shape(raw: Mapping[str, Any]) -> None:

@@ -144,15 +144,13 @@ _DEFAULT_REGISTRY = _identity_registry.registry_cache_value()
 def registry_cache_value():
     """Return the facade-owned process-local registry cache."""
 
-    if _DEFAULT_REGISTRY is not None:
-        return _DEFAULT_REGISTRY
-    return _identity_registry.REGISTRY_CACHE[0]
+    return _DEFAULT_REGISTRY
 
 
 def set_registry_cache(cached) -> None:
-    """Publish one loaded registry into the facade-owned process cache."""
+    """Publish one freshly loaded registry into the facade-owned process cache."""
 
-    _identity_registry.REGISTRY_CACHE[0] = cached
+    _identity_registry.set_registry_cache(cached)
     globals()["_DEFAULT_REGISTRY"] = cached
 
 

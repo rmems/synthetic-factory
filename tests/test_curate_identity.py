@@ -1896,6 +1896,7 @@ class TestIdentityWriterExcludeAndPin(unittest.TestCase):
         fake = mock.Mock(name="reviewed-registry")
         with mock.patch.object(identity, "_DEFAULT_REGISTRY", fake):
             self.assertIs(identity.default_registry(), fake)
+        self.assertIsNot(identity.default_registry(), fake)
 
     def _assert_unloadable_registry_files_rejected(self, tmp):
         missing = Path(tmp) / "missing.json"
