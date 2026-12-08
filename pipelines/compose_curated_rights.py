@@ -124,7 +124,7 @@ def bind_retained_rights(
 def _verified_composed_source(mapping: Mapping):
     source_meta = mapping.get("source")
     if not isinstance(source_meta, Mapping):
-        raise ValueError("composed identity lacks source bytes")
+        raise TypeError("composed identity lacks source bytes")
     return hash_verified_manifest_source(source_meta, 0)
 
 

@@ -17,10 +17,10 @@ REPO = Path(__file__).resolve().parents[1]
 PIPELINES = REPO / "pipelines"
 sys.path.insert(0, str(PIPELINES))
 
-import curate_identity as identity  # noqa: E402
-import record_kind  # noqa: E402
-import rights_policy  # noqa: E402
-import round_txn  # noqa: E402
+import curate_identity as identity
+import record_kind
+import rights_policy
+import round_txn
 
 FABLE_ACT = "agentic-coding-trajectory-factory"
 FABLE_THALAMIC = "thalamic-trajectory-factory"
