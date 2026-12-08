@@ -481,9 +481,7 @@ def curate_record(
         result = _identity_stages.curate_nonprocedural_record(
             context, _nonprocedural_dependencies()
         )
-    return _attach_retained_rights(
-        result, row, source.sha256, registry.sha256, registry.rights_policy_sha256
-    )
+    return _attach_retained_rights(result, row, source.sha256, registry)
 
 
 def _register_retained_ids(

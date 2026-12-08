@@ -176,7 +176,7 @@ def curate_known_kind(kind: str, original: Any, row: Any, mapping: dict[str, Any
     return None
 
 
-def attach_retained_rights(result, row, source_sha256, registry_sha256, rights_policy_sha256=None):
+def attach_retained_rights(result, row, source_sha256, registry):
     if result.action == "retained":
         if row is None:
             raise IdentityCurationError(
@@ -187,8 +187,7 @@ def attach_retained_rights(result, row, source_sha256, registry_sha256, rights_p
                 result.mapping,
                 row,
                 source_sha256=source_sha256,
-                factory_registry_sha256=registry_sha256,
-                **({"rights_policy_sha256": rights_policy_sha256} if rights_policy_sha256 else {}),
+                registry=registry,
             )
         except RightsPolicyError as exc:
             raise IdentityCurationError(str(exc)) from exc

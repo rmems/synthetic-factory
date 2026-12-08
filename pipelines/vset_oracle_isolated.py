@@ -103,7 +103,7 @@ def _bounded_error(text: str, limit: int = 500) -> str:
     return " ".join(text.split())[:limit]
 
 
-def _parse_stdout(stdout: str) -> dict[str, Any]:
+def _stdout_lines(stdout: str) -> list[str]:
     if len(stdout.encode("utf-8", "replace")) > MAX_STDOUT_BYTES:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle output exceeded its bound"
@@ -113,8 +113,12 @@ def _parse_stdout(stdout: str) -> dict[str, Any]:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle produced no result envelope"
         )
+    return lines
+
+
+def _parse_stdout(stdout: str) -> dict[str, Any]:
     try:
-        result = json.loads(lines[-1])
+        result = json.loads(_stdout_lines(stdout)[-1])
     except json.JSONDecodeError as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle result envelope is not JSON"
@@ -174,7 +178,6 @@ def run_oracle_isolated(
     patch: Mapping[str, Any] | None = None,
     reference_tests: Iterable[str] = ("tests/reference.py",),
     hidden_suite: Mapping[str, Any] | None = None,
-    timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Run ``vset_oracle_exec.run_oracle`` under the reviewed OS boundary.
 
@@ -205,7 +208,7 @@ def run_oracle_isolated(
         }
         job_input = _write_job(root, payload)
         argv = [sys.executable, str(runtime / "vset_oracle_job.py"), str(job_input)]
-        completed = _run_confined(argv, root, timeout_s)
+        completed = _run_confined(argv, root, DEFAULT_TIMEOUT_S)
         return _completed_result(completed)
 
 

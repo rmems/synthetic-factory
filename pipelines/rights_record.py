@@ -298,14 +298,14 @@ def attach_identity_rights(
     row: Any,
     *,
     source_sha256: str,
-    factory_registry_sha256: str,
-    rights_policy_sha256: str = RIGHTS_POLICY_SHA256,
+    registry: Any,
 ) -> dict[str, Any]:
     """Attach a lane-tagged envelope onto one retained identity mapping."""
 
     eligible, reasons = procedural_eligibility(mapping)
+    rights_policy_sha256 = registry.rights_policy_sha256 or RIGHTS_POLICY_SHA256
     envelope = envelope_for_row(RecordRights(
-        row, source_sha256, factory_registry_sha256, eligible, reasons, rights_policy_sha256,
+        row, source_sha256, registry.sha256, eligible, reasons, rights_policy_sha256,
     ))
     mapping[ENVELOPE_FIELD] = envelope
     mapping[LANE_FIELD] = envelope_lane(envelope)
