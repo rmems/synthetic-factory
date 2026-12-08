@@ -16,45 +16,31 @@ if __package__:
 
     _assert_direct_sibling("compose_curated_rights")
     from .compose_contract import ACTION_RETAINED, ComposeError
-    from .curate_identity_registry import default_registry
-    from .curate_identity_json import sha256_json
-    from .curate_identity import hash_verified_manifest_source
     from .compose_curated_context import SourceCoordinates
     from .compose_curated_identity import _compose_identity_stage_with_source
+    from .curate_identity import hash_verified_manifest_source
+    from .curate_identity_json import sha256_json
+    from .curate_identity_registry import default_registry
     from .rights_mapping import RightsPolicyError
-    from .rights_record import (
-        BoundRights,
-        procedural_eligibility,
-        ENVELOPE_FIELD,
-        LANE_FIELD,
-        LANE_RESEARCH,
-        LANE_TRAINING,
-        envelope_lane,
-        identity_envelope,
-        verify_bound_envelope,
-    )
+    from .rights_record import (ENVELOPE_FIELD, LANE_FIELD, LANE_RESEARCH,
+                                LANE_TRAINING, BoundRights, envelope_lane,
+                                identity_envelope, procedural_eligibility,
+                                verify_bound_envelope)
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "compose_curated_rights"
     )
     from compose_contract import ACTION_RETAINED, ComposeError
-    from curate_identity_registry import default_registry
-    from curate_identity_json import sha256_json
-    from curate_identity import hash_verified_manifest_source
     from compose_curated_context import SourceCoordinates
     from compose_curated_identity import _compose_identity_stage_with_source
+    from curate_identity import hash_verified_manifest_source
+    from curate_identity_json import sha256_json
+    from curate_identity_registry import default_registry
     from rights_mapping import RightsPolicyError
-    from rights_record import (
-        BoundRights,
-        procedural_eligibility,
-        ENVELOPE_FIELD,
-        LANE_FIELD,
-        LANE_RESEARCH,
-        LANE_TRAINING,
-        envelope_lane,
-        identity_envelope,
-        verify_bound_envelope,
-    )
+    from rights_record import (ENVELOPE_FIELD, LANE_FIELD, LANE_RESEARCH,
+                               LANE_TRAINING, BoundRights, envelope_lane,
+                               identity_envelope, procedural_eligibility,
+                               verify_bound_envelope)
 
 
 def identity_mapping(decision: Any) -> dict[str, Any] | None:
@@ -116,7 +102,7 @@ def bind_retained_rights(
 def _verified_composed_source(mapping: Mapping):
     source_meta = mapping.get("source")
     if not isinstance(source_meta, Mapping):
-        raise ValueError("composed identity lacks source bytes")
+        raise TypeError("composed identity lacks source bytes")
     return hash_verified_manifest_source(source_meta, 0)
 
 

@@ -1,24 +1,24 @@
 """Authenticate native parity observations without conferring training rights."""
 from __future__ import annotations
 
-import sys
 import copy
+import sys
 from collections.abc import Mapping
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
     _assert_direct_sibling("curate_parity")
-    from . import curate_parity_policy as policy
-    from . import curate_identity_json as _json
     from . import curate_identity
+    from . import curate_identity_json as _json
+    from . import curate_parity_policy as policy
     from .curate_gate_contract import GateError
     from .curate_gate_digest import record_sha256
     from .exact_json_compare import same_exact_json
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)("curate_parity")
-    import curate_parity_policy as policy
-    import curate_identity_json as _json
     import curate_identity
+    import curate_identity_json as _json
+    import curate_parity_policy as policy
     from curate_gate_contract import GateError
     from curate_gate_digest import record_sha256
     from exact_json_compare import same_exact_json

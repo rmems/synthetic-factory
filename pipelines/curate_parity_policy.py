@@ -4,8 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -17,7 +17,7 @@ else:
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "schemas/parity-source-policy-v1.json"
 # Reviewed together with the producer closure; update only after combined source freeze.
-POLICY_SHA256 = "f25e79f0ca7907cc8e1263a0b105cc436184528a9e08c1401dd16ef66f101da7"
+POLICY_SHA256 = "5e5615132cbf4cd13568bcab0aa94e46e3d9a8e5d06c6a9ffc3b5d90b5462c88"
 KINDS = frozenset({"hardware_parity", "nir_equivalence"})
 FACTORIES = frozenset({"hardware-parity-spike-trajectories", "nir-cross-runtime-equivalence"})
 HISTORY = {

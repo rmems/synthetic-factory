@@ -15,8 +15,8 @@ for _path in (str(_TESTS), str(_PIPELINES)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import vset_oracle_isolated as isolated  # noqa: E402
-from vset_constants import VSetValidationError  # noqa: E402
+import vset_oracle_isolated as isolated
+from vset_constants import VSetValidationError
 
 
 class _SilentHandler(socketserver.BaseRequestHandler):

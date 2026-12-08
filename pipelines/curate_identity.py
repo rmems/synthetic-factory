@@ -33,14 +33,14 @@ import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping, NamedTuple
+from typing import Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_identity")
-    from .curate_identity_simulator_process import replay_session
     from . import curate_identity_checks as _identity_checks
     from . import curate_identity_evidence as _evidence
     from . import curate_identity_json as _identity_json
@@ -59,11 +59,11 @@ if __package__:
     from . import curate_identity_writer as _writer
     from . import operator_paths as _operator_paths
     from . import record_kind as _record_kind
+    from .curate_identity_simulator_process import replay_session
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity"
     )
-    from curate_identity_simulator_process import replay_session
     import curate_identity_checks as _identity_checks
     import curate_identity_evidence as _evidence
     import curate_identity_json as _identity_json
@@ -82,6 +82,7 @@ else:
     import curate_identity_writer as _writer
     import operator_paths as _operator_paths
     import record_kind as _record_kind
+    from curate_identity_simulator_process import replay_session
 
 FactoryRow = _identity_registry.FactoryRow
 FactoryRegistry = _identity_registry.FactoryRegistry

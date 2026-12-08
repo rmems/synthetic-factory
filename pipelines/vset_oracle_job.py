@@ -50,9 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         payload = json.loads(Path(args[0]).read_text(encoding="utf-8"))
         if not isinstance(payload, dict):
-            raise ValueError("oracle job must be an object")
+            raise TypeError("oracle job must be an object")
         result = execute_job(payload)
-    except BaseException as exc:  # The boundary turns every failure into unbound evidence.
+    except BaseException as exc:  # pylint: disable=broad-exception-caught
+        # The boundary turns every failure into unbound evidence.
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     _emit(result)
     return 0

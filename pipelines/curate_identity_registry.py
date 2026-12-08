@@ -208,7 +208,7 @@ def _bind_default_registry(cached: FactoryRegistry) -> FactoryRegistry:
 
     global _DEFAULT_REGISTRY
     _DEFAULT_REGISTRY = cached
-    setattr(_facade_registry_cache(), "_DEFAULT_REGISTRY", cached)
+    _facade_registry_cache()._DEFAULT_REGISTRY = cached
     return cached
 
 
@@ -216,7 +216,7 @@ def default_registry() -> FactoryRegistry:
     """Return the committed reviewed registry, loaded once per process."""
 
     holder = _facade_registry_cache()
-    cached = getattr(holder, "_DEFAULT_REGISTRY")
+    cached = holder._DEFAULT_REGISTRY
     if cached is None:
         cached = load_registry(FACTORY_REGISTRY_PATH)
     return _bind_default_registry(cached)

@@ -13,7 +13,6 @@ import sys
 import types
 from pathlib import Path
 
-
 _package = sys.modules[__name__]
 _package_dir = Path(__file__).resolve().parent
 
@@ -477,7 +476,7 @@ else:
 
     sys.modules.setdefault("exact_json", exact_json)
 
-setattr(_package, "exact_json_encoding", exact_json_encoding)
-setattr(_package, "exact_json", exact_json)
+_package.exact_json_encoding = exact_json_encoding
+_package.exact_json = exact_json
 
 del _package

@@ -19,20 +19,21 @@ import hashlib
 import json
 import math
 import sys
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_identity_json")
     from .exact_json import ExactJSONFloat, dumps_exact_json
-    from .record_kind import classify_kind, PRESERVED_NATIVE_KINDS
+    from .record_kind import PRESERVED_NATIVE_KINDS, classify_kind
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity_json"
     )
     from exact_json import ExactJSONFloat, dumps_exact_json
-    from record_kind import classify_kind, PRESERVED_NATIVE_KINDS
+    from record_kind import PRESERVED_NATIVE_KINDS, classify_kind
 
 
 class IdentityCurationError(ValueError):

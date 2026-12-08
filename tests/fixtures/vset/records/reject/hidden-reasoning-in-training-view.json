@@ -34,7 +34,7 @@
     "factory_contract_version": "factory-registry-v0.4",
     "schema_version": "vset-record-v1",
     "manifest_hash": "sha256:3477b16e02fa2499123d568bb859aafe10119f4773d8b56961612808f9f761c1",
-    "factory_registry_sha256": "sha256:b16c5d445fadd562e3e91fd14621857b9a8848604cee9686fe6d28b4add5587b"
+    "factory_registry_sha256": "sha256:e704647aa3bbb2f8432766d25cbb095b64745240f3341572506a0f6026a461ec"
   },
   "payload": {
     "task_specification": "Add Counter.sub(delta).",

@@ -25,12 +25,13 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_remote")
-    from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from .vset_oracle_layout import bind_suite_package
-    from .vset_oracle_codec import encode as _encode
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
     from . import vset_oracle_values as values
+    from .vset_constants import (ERR_ORACLE_EXECUTION_MISMATCH,
+                                 VSetValidationError)
+    from .vset_oracle_codec import encode as _encode
+    from .vset_oracle_layout import bind_suite_package
     from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
     from .vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
@@ -38,12 +39,13 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_remote"
     )
-    from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from vset_oracle_layout import bind_suite_package
-    from vset_oracle_codec import encode as _encode
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
     import vset_oracle_values as values
+    from vset_constants import (ERR_ORACLE_EXECUTION_MISMATCH,
+                                VSetValidationError)
+    from vset_oracle_codec import encode as _encode
+    from vset_oracle_layout import bind_suite_package
     from vset_oracle_status import case_status as _case_status
     from vset_oracle_status import status as _whole_status
     from vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
@@ -421,7 +423,7 @@ def _grade_open(
     try:
         hooks = bridge.install_patches(client)
         return _execute(spec, cases, Path(folder))
-    except (Exception, SystemExit) as exc:
+    except (Exception, SystemExit) as exc:  # pylint: disable=broad-exception-caught
         return ["ERROR"] * len(cases), f"{type(exc).__name__}: {exc}"
     finally:
         sys.dont_write_bytecode = previous_bytecode
