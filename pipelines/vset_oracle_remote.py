@@ -427,8 +427,6 @@ def _grade_open(
     try:
         hooks = bridge.install_patches(client)
         return _execute(spec, cases, Path(folder))
-    except (Exception, SystemExit) as exc:  # pylint: disable=broad-except,broad-exception-caught
-        return ["ERROR"] * len(cases), f"{type(exc).__name__}: {exc}"
     finally:
         sys.dont_write_bytecode = previous_bytecode
         _release_grade(hooks, guard, finder, folder)
