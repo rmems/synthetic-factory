@@ -57,45 +57,56 @@ PROVIDERS = _rows.PROVIDERS
 RIGHTS_AUTHORIZATIONS = _rows.RIGHTS_AUTHORIZATIONS
 RIGHTS_CHANNELS = _rows.RIGHTS_CHANNELS
 RIGHTS_PROFILE_IDS = _rows.RIGHTS_PROFILE_IDS
-_RIGHTS_ROW_FIELDS = _rows._RIGHTS_ROW_FIELDS
-_REQUIRED_ROW_FIELDS = _rows._REQUIRED_ROW_FIELDS
-_REVIEWED_GENERATOR_RIGHTS = _rows._REVIEWED_GENERATOR_RIGHTS
+_RIGHTS_ROW_FIELDS = _rows.RIGHTS_ROW_FIELDS
+_REQUIRED_ROW_FIELDS = _rows.REQUIRED_ROW_FIELDS
+_REVIEWED_GENERATOR_RIGHTS = _rows.REVIEWED_GENERATOR_RIGHTS
 
-_apply_field_rules = _rows._apply_field_rules
-_PATH_RULES = _rows._PATH_RULES
-_RIGHTS_VOCABULARY_RULES = _rows._RIGHTS_VOCABULARY_RULES
-_SHAPE_RULES = _rows._SHAPE_RULES
-_PREFERENCE_SIDE_RULES = _rows._PREFERENCE_SIDE_RULES
+_apply_field_rules = _rows.apply_field_rules
+_PATH_RULES = _rows.PATH_RULES
+_RIGHTS_VOCABULARY_RULES = _rows.RIGHTS_VOCABULARY_RULES
+_SHAPE_RULES = _rows.SHAPE_RULES
+_PREFERENCE_SIDE_RULES = _rows.PREFERENCE_SIDE_RULES
 generator_identity = _rows.generator_identity
 legacy_generator_identity = _rows.legacy_generator_identity
 _generator_identity = generator_identity
 _legacy_generator_identity = legacy_generator_identity
-_require_reviewed_rights = _rows._require_reviewed_rights
-_require_kind_contracts = _rows._require_kind_contracts
-_require_preference_side_kinds = _rows._require_preference_side_kinds
-_hosted_factory_row = _rows._hosted_factory_row
-_parse_factory_row = _rows._parse_factory_row
-_legacy_registry_row = _rows._legacy_registry_row
-_source_policy = _rows._source_policy
-_is_procedural_row = _rows._is_procedural_row
-_is_model_channel_row = _rows._is_model_channel_row
-_registry_row_for_validation = _rows._registry_row_for_validation
-_parse_procedural_row = _rows._parse_procedural_row
-_parse_model_channel_row = _rows._parse_model_channel_row
+_require_reviewed_rights = _rows.require_reviewed_rights
+_require_kind_contracts = _rows.require_kind_contracts
+_require_preference_side_kinds = _rows.require_preference_side_kinds
+_hosted_factory_row = _rows.hosted_factory_row
+_parse_factory_row = _rows.parse_factory_row
+_legacy_registry_row = _rows.legacy_registry_row
+_source_policy = _rows.source_policy
+_is_procedural_row = _rows.is_procedural_row
+_is_model_channel_row = _rows.is_model_channel_row
+_registry_row_for_validation = _rows.registry_row_for_validation
+_parse_procedural_row = _rows.parse_procedural_row
+_parse_model_channel_row = _rows.parse_model_channel_row
+RIGHTS_ROW_FIELDS = _rows.RIGHTS_ROW_FIELDS
+REVIEWED_GENERATOR_RIGHTS = _rows.REVIEWED_GENERATOR_RIGHTS
+parse_factory_row = _parse_factory_row
+legacy_registry_row = _legacy_registry_row
+is_procedural_row = _is_procedural_row
+registry_row_for_validation = _registry_row_for_validation
+parse_procedural_row = _parse_procedural_row
 
-_DEFAULT_REGISTRY: FactoryRegistry | None = None
+REGISTRY_CACHE: list[FactoryRegistry | None] = [None]
+_DEFAULT_REGISTRY: FactoryRegistry | None = REGISTRY_CACHE[0]
 
 
 def registry_cache_value() -> FactoryRegistry | None:
     """Return this module's process-local registry cache."""
 
-    return _DEFAULT_REGISTRY
+    if _DEFAULT_REGISTRY is not None:
+        return _DEFAULT_REGISTRY
+    return REGISTRY_CACHE[0]
 
 
 def set_registry_cache(cached: FactoryRegistry) -> None:
     """Publish one loaded registry into this module's process-local cache."""
 
-    sys.modules[__name__]._DEFAULT_REGISTRY = cached
+    REGISTRY_CACHE[0] = cached
+    globals()["_DEFAULT_REGISTRY"] = cached
 
 # The parity-history registry bytes are immutable. These pins name the rights
 # mapping bytes those reviewed registries were published under, so copying the
@@ -160,8 +171,11 @@ def _registry_rows(payload: Mapping[str, Any]) -> tuple[str, list[Any]]:
 def _parse_loaded_registry_row(
     raw_row: Any, index: int, schema_version: str, *, allow_historical: bool
 ) -> FactoryRow:
-    if schema_version == REGISTRY_SCHEMA_VERSION and _rows._parity_policy().claims_parity_route(raw_row):
-        return _rows._parse_parity_row(raw_row, index, allow_historical=allow_historical)
+    if (
+        schema_version == REGISTRY_SCHEMA_VERSION
+        and _rows.parity_policy().claims_parity_route(raw_row)
+    ):
+        return _rows.parse_parity_row(raw_row, index, allow_historical=allow_historical)
     if _is_procedural_row(raw_row, schema_version):
         return _parse_procedural_row(raw_row, index)
     if _is_model_channel_row(raw_row, schema_version):

@@ -124,8 +124,8 @@ REGISTRY_SCHEMA_VERSION = _identity_registry.REGISTRY_SCHEMA_VERSION
 HOSTED_REGISTRY_SCHEMA_VERSION = _identity_registry.HOSTED_REGISTRY_SCHEMA_VERSION
 LEGACY_REGISTRY_SCHEMA_VERSION = _identity_registry.LEGACY_REGISTRY_SCHEMA_VERSION
 SUPPORTED_REGISTRY_SCHEMA_VERSIONS = _identity_registry.SUPPORTED_REGISTRY_SCHEMA_VERSIONS
-_RIGHTS_ROW_FIELDS = _identity_registry._RIGHTS_ROW_FIELDS
-_REVIEWED_GENERATOR_RIGHTS = _identity_registry._REVIEWED_GENERATOR_RIGHTS
+_RIGHTS_ROW_FIELDS = _identity_registry.RIGHTS_ROW_FIELDS
+_REVIEWED_GENERATOR_RIGHTS = _identity_registry.REVIEWED_GENERATOR_RIGHTS
 CANONICAL_PROVIDERS = _identity_registry.CANONICAL_PROVIDERS
 CHANNELS = _identity_registry.CHANNELS
 HOSTED_FRONTIER_PROFILE_ID = _identity_registry.HOSTED_FRONTIER_PROFILE_ID
@@ -144,13 +144,16 @@ _DEFAULT_REGISTRY = _identity_registry.registry_cache_value()
 def registry_cache_value():
     """Return the facade-owned process-local registry cache."""
 
-    return _DEFAULT_REGISTRY
+    if _DEFAULT_REGISTRY is not None:
+        return _DEFAULT_REGISTRY
+    return _identity_registry.REGISTRY_CACHE[0]
 
 
 def set_registry_cache(cached) -> None:
     """Publish one loaded registry into the facade-owned process cache."""
 
-    sys.modules[__name__]._DEFAULT_REGISTRY = cached
+    _identity_registry.REGISTRY_CACHE[0] = cached
+    globals()["_DEFAULT_REGISTRY"] = cached
 
 
 IdentityCurationError = _identity_json.IdentityCurationError
@@ -179,11 +182,11 @@ _reject_training_ready_true = _identity_json.reject_training_ready_true
 
 _generator_identity = _identity_registry.generator_identity
 _legacy_generator_identity = _identity_registry.legacy_generator_identity
-_parse_factory_row = _identity_registry._parse_factory_row
-_legacy_registry_row = _identity_registry._legacy_registry_row
-_is_procedural_row = _identity_registry._is_procedural_row
-_registry_row_for_validation = _identity_registry._registry_row_for_validation
-_parse_procedural_row = _identity_registry._parse_procedural_row
+_parse_factory_row = _identity_registry.parse_factory_row
+_legacy_registry_row = _identity_registry.legacy_registry_row
+_is_procedural_row = _identity_registry.is_procedural_row
+_registry_row_for_validation = _identity_registry.registry_row_for_validation
+_parse_procedural_row = _identity_registry.parse_procedural_row
 load_registry = _identity_registry.load_registry
 load_historical_registry = _identity_registry.load_historical_registry
 default_registry = _identity_registry.default_registry

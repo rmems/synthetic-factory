@@ -540,6 +540,31 @@ def _parse_oracle_procedural_row(raw: Any, index: int) -> FactoryRow:
     return _procedural_row(_oracle_source_policy(), raw, index)
 
 
+# Public sibling interface: curate_identity_registry consumes these names while
+# the underscored aliases above remain available for existing internal seams.
+RIGHTS_ROW_FIELDS = _RIGHTS_ROW_FIELDS
+REQUIRED_ROW_FIELDS = _REQUIRED_ROW_FIELDS
+REVIEWED_GENERATOR_RIGHTS = _REVIEWED_GENERATOR_RIGHTS
+apply_field_rules = _apply_field_rules
+PATH_RULES = _PATH_RULES
+RIGHTS_VOCABULARY_RULES = _RIGHTS_VOCABULARY_RULES
+SHAPE_RULES = _SHAPE_RULES
+PREFERENCE_SIDE_RULES = _PREFERENCE_SIDE_RULES
+require_reviewed_rights = _require_reviewed_rights
+require_kind_contracts = _require_kind_contracts
+require_preference_side_kinds = _require_preference_side_kinds
+hosted_factory_row = _hosted_factory_row
+parse_factory_row = _parse_factory_row
+legacy_registry_row = _legacy_registry_row
+source_policy = _source_policy
+is_procedural_row = _is_procedural_row
+is_model_channel_row = _is_model_channel_row
+registry_row_for_validation = _registry_row_for_validation
+parse_procedural_row = _parse_procedural_row
+parse_model_channel_row = _parse_model_channel_row
+parity_policy = _parity_policy
+parse_parity_row = _parse_parity_row
+
 if __package__:
     from . import _expose_package_sibling
 
