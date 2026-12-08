@@ -2,35 +2,36 @@
 
 from __future__ import annotations
 
+import array
 import json
 import os
 import sys
-import unittest.mock
-import array
-import uuid
 import tempfile
 import types
 import unittest
+import unittest.mock
+import uuid
 from collections import defaultdict
 from datetime import time, timedelta
 from pathlib import Path, PurePath
 
 _TESTS = Path(__file__).resolve().parent
-if str(_TESTS) not in sys.path:
-    sys.path.insert(0, str(_TESTS))
+for _path in (_TESTS, _TESTS.parent / "pipelines"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
-from vset_testutil import child_timeout, vset  # noqa: E402
-import vset_oracle_bridge as bridge  # noqa: E402
-import vset_oracle_codec as codec  # noqa: E402
-import vset_oracle_collect as collect  # noqa: E402
-import vset_oracle_exc as oracle_exc  # noqa: E402
-import vset_oracle_exec as oracle_exec  # noqa: E402
-import vset_oracle_grade as grade  # noqa: E402
-import vset_oracle_layout as layout  # noqa: E402
-import vset_oracle_record as record  # noqa: E402
-import vset_oracle_remote as remote  # noqa: E402
-import vset_oracle_shape as shape  # noqa: E402
-import vset_oracle_values as values  # noqa: E402
+import vset_oracle_bridge as bridge
+import vset_oracle_codec as codec
+import vset_oracle_collect as collect
+import vset_oracle_exc as oracle_exc
+import vset_oracle_exec as oracle_exec
+import vset_oracle_grade as grade
+import vset_oracle_layout as layout
+import vset_oracle_record as record
+import vset_oracle_remote as remote
+import vset_oracle_shape as shape
+import vset_oracle_values as values
+from vset_testutil import child_timeout, vset
 
 
 class _Client:
@@ -158,7 +159,7 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(hash(obj), 7)
         self.assertFalse(bool(obj))
         with self.assertRaises(AttributeError):
-            getattr(obj, "missing")
+            _ = obj.missing
         obj.label = "x"
         del obj.label
         self.assertIn(("set", 4, "label", "x"), client.calls)
@@ -442,10 +443,10 @@ class EdgeTests(unittest.TestCase):
             obj + 1  # type: ignore[operator]
         meta = values._RemoteMeta("Kid", (values.RemoteObject,), values._namespace(client, 3))
         with self.assertRaises(AttributeError):
-            getattr(meta, "color")
+            _ = meta.color
         meta._vset_client = client
         with self.assertRaises(AttributeError):
-            getattr(meta, "color")
+            _ = meta.color
         meta._vset_oid = 3
         client.get = lambda oid, name: "attr"  # type: ignore[method-assign]
         self.assertEqual(meta.color, "attr")

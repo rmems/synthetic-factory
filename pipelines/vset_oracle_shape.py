@@ -7,6 +7,7 @@ so the two files do not import each other at module scope.
 from __future__ import annotations
 
 import builtins
+import contextlib
 import dataclasses
 import os
 import sys
@@ -222,9 +223,7 @@ def _targets_environ(patcher: object) -> bool:
     target = getattr(patcher, "in_dict", None)
     if target is os.environ:
         return True
-    if target == "os.environ":
-        return True
-    return False
+    return target == "os.environ"
 
 
 def _environ_delta(before: dict[str, str], after: dict[str, str]) -> tuple[dict[str, str], list[str]]:
@@ -257,17 +256,19 @@ def _leave_environ(
     result = saved[1](patcher, *args)
     if not tracked:
         return result
-    try:
+    # Local restoration already succeeded even if the worker disconnected.
+    with contextlib.suppress(Exception):
         client.undo_environ()  # type: ignore[attr-defined]
-    except Exception:
-        return result
     return result
+
+
+_DICT_PATCH_CLASS = type(unittest.mock.patch.dict({}))
 
 
 def install_dict_patches(client: object) -> tuple[object, object]:
     """Mirror ``patch.dict(os.environ)`` into the child."""
 
-    patch_cls = unittest.mock._patch_dict
+    patch_cls = _DICT_PATCH_CLASS
     saved = (patch_cls.__enter__, patch_cls.__exit__)
 
     def enter(self: object, _saved: tuple[object, object] = saved, _client: object = client) -> object:
@@ -284,8 +285,8 @@ def install_dict_patches(client: object) -> tuple[object, object]:
 
 
 def restore_dict_patches(saved: tuple[object, object]) -> None:
-    unittest.mock._patch_dict.__enter__ = saved[0]  # type: ignore[method-assign]
-    unittest.mock._patch_dict.__exit__ = saved[1]  # type: ignore[method-assign]
+    _DICT_PATCH_CLASS.__enter__ = saved[0]  # type: ignore[method-assign]
+    _DICT_PATCH_CLASS.__exit__ = saved[1]  # type: ignore[method-assign]
 
 
 def remote_hash(obj: object) -> int:
