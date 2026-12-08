@@ -15,7 +15,7 @@ import logging
 import sys
 import types
 import unittest.mock
-from typing import cast
+from typing import Protocol, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -43,8 +43,20 @@ _SPAN_MAX = 256
 _PATCH_CLASS = cast(shape.PatchHooks, type(unittest.mock.patch.object(sys, "stdout")))
 
 
+class _ModuleClient(Protocol):
+    def set_attr(self, oid: int, name: str, value: object) -> None: ...
+    def delete_attr(self, oid: int, name: str) -> None: ...
+
+
 class RemoteModule(types.ModuleType):
     """Candidate module whose attribute writes reach the child."""
+
+    def __init__(self, name: str, client: _ModuleClient) -> None:
+        super().__init__(name)
+        self._vset_client = client
+        self._vset_remote = True
+        self._vset_live = False
+        self._vset_oid = 0
 
     def __setattr__(self, name: str, value: object) -> None:
         if not self.__dict__.get("_vset_live"):
@@ -68,13 +80,8 @@ class RemoteModule(types.ModuleType):
             raise
 
 
-def remote_module(spec: importlib.machinery.ModuleSpec, client: object) -> RemoteModule:
-    module = RemoteModule(spec.name)
-    module._vset_client = client
-    module._vset_remote = True
-    module._vset_live = False
-    module._vset_oid = 0
-    return module
+def remote_module(spec: importlib.machinery.ModuleSpec, client: _ModuleClient) -> RemoteModule:
+    return RemoteModule(spec.name, client)
 
 
 def _read_line(stdout: object) -> object:

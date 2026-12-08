@@ -255,7 +255,7 @@ def apply_slots(client: object, states: object) -> None:
     for state in states:
         if not isinstance(state, dict):
             continue
-        original = host._SLOTS.get(int(state["slot"]))
+        original = host.lookup_slot(int(state["slot"]))
         if original is None:
             continue
         _replace(original, host.interpret(client, state["state"]))

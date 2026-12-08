@@ -77,9 +77,8 @@ def _stamp(path: Path) -> Stamp | None:
 
 
 def _keep(path: Path, found: list[Path]) -> None:
-    if path.is_file():
-        if path.suffix in _CODE:
-            found.append(path)
+    if path.is_file() and path.suffix in _CODE:
+        found.append(path)
 
 
 def _descend(path: Path, found: list[Path], seen: set[tuple[int, int]]) -> None:
@@ -141,6 +140,12 @@ def snapshot() -> dict[str, Stamp]:
             continue
         _record(found, root, seen)
     return found
+
+
+resolved_root = _resolved
+file_stamp = _stamp
+collect_files = _files
+note_file = _note
 
 
 if __package__:  # pragma: no cover - package-child import path

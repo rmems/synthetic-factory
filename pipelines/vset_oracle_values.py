@@ -313,7 +313,7 @@ def _namespace(client: object, oid: int) -> dict[str, object]:
             return client.call(oid, args, kwargs)  # type: ignore[attr-defined]
         return _subclass.spawn(cls, args, kwargs)
 
-    return {"__new__": new, "_vset_remote_new": True}
+    return {"__new__": new, "_vset_remote_new": True, "_vset_client": client, "_vset_oid": oid}
 
 
 def _class_bookkeeping(name: str) -> bool:
@@ -368,7 +368,7 @@ class _RemoteMeta(type):
             return
 
 
-def _class_from(client: object, info: dict[str, object]) -> type:
+def class_from(client: object, info: dict[str, object]) -> type:
     base = _container_base(info)
     if base is not None:
         return base
@@ -387,8 +387,6 @@ def _class_from(client: object, info: dict[str, object]) -> type:
         str(info["name"]), tuple(_parent_types(client, info)), _namespace(client, oid)
     )
     _CLASSES[key] = created
-    created._vset_client = client  # type: ignore[attr-defined]
-    created._vset_oid = oid  # type: ignore[attr-defined]
     _attach_dataclass_fields(created, info)
     return created
 
@@ -420,6 +418,10 @@ def take_callback(key: int) -> object:
     return found
 
 
+def lookup_slot(slot: int) -> object | None:
+    return _SLOTS.get(slot)
+
+
 def track_slot(value: object) -> int:
     slot = id(value)
     _SLOTS[slot] = value
@@ -432,7 +434,7 @@ def _wrap(client: object, payload: dict[str, object]) -> RemoteObject:
     found = _OBJECTS.get(key)
     if found is not None:
         return found
-    cls = _class_from(client, payload["cls"])  # type: ignore[arg-type]
+    cls = class_from(client, payload["cls"])  # type: ignore[arg-type]
     obj = cast(RemoteObject, _blank_instance(cls))
     object.__setattr__(obj, "client", client)
     object.__setattr__(obj, "oid", oid)
@@ -602,7 +604,7 @@ def _callback(_client: object, payload: dict[str, object]) -> object:
 
 
 def _class(client: object, payload: dict[str, object]) -> type:
-    return _class_from(client, payload)
+    return class_from(client, payload)
 
 
 def _chain(payload: dict[str, object]) -> tuple[str, ...]:

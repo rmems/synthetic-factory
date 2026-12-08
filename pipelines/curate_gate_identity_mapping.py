@@ -54,10 +54,10 @@ GateError = _contract.GateError
 record_sha256 = _digest.record_sha256
 _normalized_sha256 = _digest._normalized_sha256
 _same_json = _merge._same_json
-_claimed_identity_source_evidence = _identity_gate._claimed_identity_source_evidence
-_IdMappingScope = _identity_gate._IdMappingScope
-_check_id_mapping = _identity_gate._check_id_mapping
-_check_provenance_mapping = _identity_gate._check_provenance_mapping
+_claimed_identity_source_evidence = _identity_gate.claimed_identity_source_evidence
+_IdMappingScope = _identity_gate.IdMappingScope
+_check_id_mapping = _identity_gate.check_id_mapping
+_check_provenance_mapping = _identity_gate.check_provenance_mapping
 
 if __package__:
     from .curate_gate_rights import replay_gate_identity

@@ -123,5 +123,9 @@ def dispatcher(cls: type):
     return dispatch
 
 
+is_ready = _ready
+is_bound = _bound
+
+
 if __package__:  # pragma: no cover - package-child import path
     _expose_package_sibling(__name__)

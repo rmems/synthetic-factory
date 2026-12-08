@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import builtins
 import contextlib
+import copy
 import dataclasses
 import os
 import sys
@@ -89,7 +90,7 @@ def _collect_parents(client: object, host: object, raw: list[object]) -> list[ty
         if builtin is not None:
             parents.append(builtin)
             continue
-        parents.append(host._class_from(client, base))  # type: ignore[attr-defined]
+        parents.append(host.class_from(client, base))  # type: ignore[attr-defined]
     return parents
 
 
@@ -186,10 +187,14 @@ def _fresh(cls: type) -> object:
         return remote.__new__(remote)
 
 
+@dataclasses.dataclass
+class _FieldTemplate:
+    value: object
+
+
 def _parent_field(name: str) -> dataclasses.Field[object]:
-    item = dataclasses.field()
+    item = copy.copy(dataclasses.fields(_FieldTemplate)[0])
     item.name = name
-    item._field_type = dataclasses._FIELD  # type: ignore[attr-defined]
     return item
 
 

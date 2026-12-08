@@ -456,5 +456,11 @@ def _check_provenance_state(
         raise GateError(f"{label}.canonical does not match output state")
 
 
+claimed_identity_source_evidence = _claimed_identity_source_evidence
+IdMappingScope = _IdMappingScope
+check_id_mapping = _check_id_mapping
+check_provenance_mapping = _check_provenance_mapping
+
+
 if __package__:
     _expose_package_sibling(__name__)

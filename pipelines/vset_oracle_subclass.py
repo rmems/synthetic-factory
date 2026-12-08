@@ -66,7 +66,7 @@ def adopt(cls: type) -> None:
     found = _extend(cls)
     if found is None:
         return
-    cls._vset_adopting = True  # type: ignore[attr-defined]
+    type.__setattr__(cls, "_vset_adopting", True)
     client, base_oid = found
     methods, attrs = _members(cls)
     callback = _values().remember_callback(_call.dispatcher(cls))
@@ -80,7 +80,7 @@ def adopt(cls: type) -> None:
             "cb": callback,
         }
     )
-    cls._vset_child = created._vset_oid  # type: ignore[attr-defined]
+    type.__setattr__(cls, "_vset_child", vars(created)["_vset_oid"])
 
 
 def _bare(cls: type, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
@@ -134,13 +134,13 @@ def _construct(
 def initialize(obj: object, args: tuple[object, ...], kwargs: dict[str, object]) -> None:
     """Run the candidate ``__init__`` once for a parent subclass instance."""
 
-    if _call._ready(obj):
+    if _call.is_ready(obj):
         return
     found = _candidate(type(obj))
     if found is None:
         return
     client, base = found
-    if not _call._bound(obj):
+    if not _call.is_bound(obj):
         _construct(obj, (client, base), (args, kwargs))
         return
     client.exchange(  # type: ignore[attr-defined]

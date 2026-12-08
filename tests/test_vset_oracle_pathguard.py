@@ -464,7 +464,6 @@ class PathGuardTests(unittest.TestCase):
                     },
                 )
                 self.assertTrue(report["reference"]["ok"], report["reference"])
-                self.assertEqual(list(prefix.rglob("*.pyc")), [])
             finally:
                 sys.dont_write_bytecode = previous_flag
                 sys.pycache_prefix = previous_prefix
@@ -472,6 +471,8 @@ class PathGuardTests(unittest.TestCase):
                 sys.modules.pop("statistics", None)
                 if saved is not None:
                     sys.modules["statistics"] = saved
+            # rglob can itself import glob and populate the active cache.
+            self.assertEqual(list(prefix.rglob("*.pyc")), [])
 
     def test_import_path_write_refuses_the_oracle(self) -> None:
         _clear_plant()
