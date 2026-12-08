@@ -59,7 +59,8 @@ class _Client:
     def shift_environ(self, changed: dict[str, str], dropped: list[str]) -> None:
         self.calls.append(("env", changed, dropped))
 
-    def call(self, oid: int, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
+    @staticmethod
+    def call(oid: int, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
         return (oid, args, kwargs)
 
 
@@ -71,7 +72,8 @@ class _Proc:
         self.stdout = None
         self.waits = 0
 
-    def poll(self) -> int:
+    @staticmethod
+    def poll() -> int:
         return 0
 
     def kill(self) -> None:
@@ -85,7 +87,8 @@ class _Proc:
 
 
 class _Boom:
-    def close(self) -> None:
+    @staticmethod
+    def close() -> None:
         raise OSError("closed")
 
 
@@ -192,7 +195,8 @@ class EdgeTests(unittest.TestCase):
         class Boom:
             in_dict = os.environ
 
-            def shift_environ(self, changed: dict[str, str], dropped: list[str]) -> None:
+            @staticmethod
+            def shift_environ(changed: dict[str, str], dropped: list[str]) -> None:
                 raise RuntimeError("shift")
 
         left = shape._leave_environ(

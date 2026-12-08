@@ -211,9 +211,13 @@ def _identity_mapping_gate(
     tally = _MappingTally()
     identity_source_keys: set[tuple[str, int]] = set()
     for entry_index, entry in enumerate(identity_entries, 1):
-        source_key = (entry.get("source_path"), entry.get("source_line"))
+        path, line = entry.get("source_path"), entry.get("source_line")
+        where = f"{path}:{line}"
+        if not isinstance(path, str) or not isinstance(line, int):
+            tally.refuse(where, "retained identity mapping has no output")
+            continue
+        source_key = (path, line)
         identity_source_keys.add(source_key)
-        where = f"{source_key[0]}:{source_key[1]}"
         record = records_by_source.get(source_key)
         if not isinstance(record, dict):
             tally.refuse(where, "retained identity mapping has no output")

@@ -109,7 +109,9 @@ class HistoricalParityPolicyTests(unittest.TestCase):
 
         folder, _ = policy.history_entry(next(iter(policy.HISTORY)))
         registry = json.loads((folder / "FACTORY-REGISTRY.json").read_text())
-        row = next(row for row in registry["factories"] if row["path_id"] == "oracle-grounded")
+        rows = [row for row in registry["factories"] if row["path_id"] == "oracle-grounded"]
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
         source_policy.validate_registry_row(row)
         row["catalog_sha256"] = source_policy.POLICY["catalog_sha256"]
         with self.assertRaises(source_policy.SourcePolicyError):
@@ -130,7 +132,9 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                 if record["record_kind"] == "hardware_parity":
                     changed["oracle"]["software"]["spikes"][0][0] ^= 1
                 else:
-                    runtime = next(r for r in changed["oracle"]["runtimes"] if r["status"] == "executed")
+                    executed = [r for r in changed["oracle"]["runtimes"] if r["status"] == "executed"]
+                    self.assertTrue(executed, "fixture needs an executed runtime")
+                    runtime = executed[0]
                     runtime["outputs"]["spike_count"] += 1
                 with self.assertRaises(policy.ParityPolicyError):
                     parity.admit(changed, row)

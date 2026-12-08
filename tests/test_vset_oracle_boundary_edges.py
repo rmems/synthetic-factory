@@ -76,7 +76,7 @@ class OracleBoundaryEdgeTests(unittest.TestCase):
             unittest.mock.patch("os.kill") as kill,
         ):
             boundary.kill_boundary_strays()
-        kill.assert_called_once_with(123, signal.SIGKILL)
+        self.assertEqual(kill.call_args_list, [unittest.mock.call(123, signal.SIGKILL)])
 
 
 if __name__ == "__main__":

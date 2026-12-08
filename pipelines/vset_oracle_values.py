@@ -14,7 +14,7 @@ import operator
 import sys
 import uuid
 from collections import ChainMap, Counter, OrderedDict, UserDict, UserList, defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -267,10 +267,7 @@ _SNAP_OPS = {
 
 
 def _marked_deque(obj: RemoteObject) -> bool:
-    for cls in type(obj).__mro__:
-        if cls.__dict__.get("_vset_deque") is True:
-            return True
-    return False
+    return any(cls.__dict__.get("_vset_deque") is True for cls in type(obj).__mro__)
 
 
 def _container(obj: RemoteObject) -> bool:
@@ -467,7 +464,7 @@ def _array(_client: object, payload: dict[str, object]) -> array.array:
 def _table(client: object, rows: object) -> list[tuple[object, object]]:
     return [
         (interpret(client, pair[0]), interpret(client, pair[1]))
-        for pair in cast(Iterable[object], rows)
+        for pair in cast(Iterable[Sequence[object]], rows)
     ]
 
 
