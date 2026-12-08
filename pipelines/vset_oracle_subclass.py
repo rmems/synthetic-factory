@@ -18,6 +18,7 @@ if __package__:  # pragma: no cover - package-child import path
     _assert_direct_sibling("vset_oracle_subclass")
     from . import vset_oracle_subclass_call as _call
     from .vset_oracle_codec import encode as _encode
+    from .vset_oracle_rebuild import value_runtime as _values
     from .vset_oracle_subclass_bind import candidate as _candidate
     from .vset_oracle_subclass_bind import extend as _extend
     from .vset_oracle_subclass_bind import members as _members
@@ -27,18 +28,10 @@ else:
     )
     import vset_oracle_subclass_call as _call
     from vset_oracle_codec import encode as _encode
+    from vset_oracle_rebuild import value_runtime as _values
     from vset_oracle_subclass_bind import candidate as _candidate
     from vset_oracle_subclass_bind import extend as _extend
     from vset_oracle_subclass_bind import members as _members
-
-
-def _values():
-    # vset_oracle_values imports this module. A top-level import would cycle.
-    if __package__:  # pragma: no cover - package-child import path
-        from . import vset_oracle_values as values
-    else:
-        import vset_oracle_values as values
-    return values
 
 
 def clear_live() -> None:

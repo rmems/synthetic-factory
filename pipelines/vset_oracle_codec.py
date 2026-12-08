@@ -20,27 +20,20 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_codec")
+    from .vset_oracle_rebuild import value_runtime as _host
     from .vset_oracle_record import data_record as _data_record
     from .vset_oracle_reduce import reduce_payload as _reduce_payload
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_codec"
     )
+    from vset_oracle_rebuild import value_runtime as _host
     from vset_oracle_record import data_record as _data_record
     from vset_oracle_reduce import reduce_payload as _reduce_payload
 
 
-def _host():
-    # vset_oracle_values imports this module. A top-level import would cycle.
-    if __package__:
-        from . import vset_oracle_values as values
-    else:
-        import vset_oracle_values as values
-    return values
-
-
 def _encode_list(value: list[object]) -> dict[str, object]:
-    return {"seq": [encode(item) for item in value], "slot": _host()._track(value)}
+    return {"seq": [encode(item) for item in value], "slot": _host().track_slot(value)}
 
 
 def _encode_tuple(value: tuple[object, ...]) -> dict[str, object]:
@@ -49,11 +42,11 @@ def _encode_tuple(value: tuple[object, ...]) -> dict[str, object]:
 
 def _encode_map(value: dict[object, object]) -> dict[str, object]:
     encoded = [[encode(key), encode(item)] for key, item in value.items()]
-    return {"map": encoded, "slot": _host()._track(value)}
+    return {"map": encoded, "slot": _host().track_slot(value)}
 
 
 def _encode_set(value: set[object]) -> dict[str, object]:
-    return {"set": [encode(item) for item in value], "slot": _host()._track(value)}
+    return {"set": [encode(item) for item in value], "slot": _host().track_slot(value)}
 
 
 def _encode_frozen(value: frozenset[object]) -> dict[str, object]:
@@ -63,7 +56,7 @@ def _encode_frozen(value: frozenset[object]) -> dict[str, object]:
 def _encode_bytes(value: bytes | bytearray) -> dict[str, object]:
     payload: dict[str, object] = {"bytes": base64.b64encode(bytes(value)).decode("ascii")}
     if isinstance(value, bytearray):
-        payload["slot"] = _host()._track(value)
+        payload["slot"] = _host().track_slot(value)
     return payload
 
 
@@ -144,7 +137,7 @@ def _encode_path(value: PurePath) -> dict[str, str]:
 
 
 def _tracked(kind: str, value: dict[object, object]) -> dict[str, object]:
-    return {kind: _pairs(value), "slot": _host()._track(value)}
+    return {kind: _pairs(value), "slot": _host().track_slot(value)}
 
 
 def _encode_default(value: defaultdict[object, object]) -> dict[str, object] | None:

@@ -19,19 +19,12 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_shape")
+    from .vset_oracle_rebuild import value_runtime as _values
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_shape"
     )
-
-
-def _values():
-    # vset_oracle_values imports this module. A top-level import would cycle.
-    if __package__:
-        from . import vset_oracle_values as values
-    else:
-        import vset_oracle_values as values
-    return values
+    from vset_oracle_rebuild import value_runtime as _values
 
 
 _PROXIES: dict[type, type] = {}

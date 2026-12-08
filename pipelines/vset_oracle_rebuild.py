@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 import unittest.mock
 from collections import namedtuple
+from importlib import import_module
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -20,13 +21,11 @@ else:
     )
 
 
-def _values():
-    # vset_oracle_values imports this module. A top-level import would cycle.
+def value_runtime():
+    """Resolve the shared proxy types only after the value module has initialized."""
     if __package__:
-        from . import vset_oracle_values as values
-    else:
-        import vset_oracle_values as values
-    return values
+        return import_module(".vset_oracle_values", __package__)
+    return import_module("vset_oracle_values")
 
 
 _NAMED: dict[tuple[str, tuple[str, ...]], type] = {}
@@ -48,7 +47,7 @@ def _named_items(client: object, payload: dict[str, object]) -> list[object]:
     raw = payload.get("items")
     if not isinstance(raw, list):
         return []
-    host = _values()
+    host = value_runtime()
     return [host.interpret(client, item) for item in raw]
 
 

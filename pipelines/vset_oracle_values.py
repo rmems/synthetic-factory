@@ -420,7 +420,7 @@ def take_callback(key: int) -> object:
     return found
 
 
-def _track(value: object) -> int:
+def track_slot(value: object) -> int:
     slot = id(value)
     _SLOTS[slot] = value
     return slot
