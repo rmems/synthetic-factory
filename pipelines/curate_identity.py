@@ -161,11 +161,11 @@ _reject_json_constant = _identity_json._reject_json_constant
 parse_finite_json_float = _identity_json.parse_finite_json_float
 reject_duplicate_object_keys = _identity_json.reject_duplicate_object_keys
 _strict_json_loads = _identity_json.strict_json_loads
-_is_json_whitespace = _identity_json._is_json_whitespace
+_is_json_whitespace = _identity_json.is_json_whitespace
 _reject_training_ready_true = _identity_json.reject_training_ready_true
 
-_generator_identity = _identity_registry._generator_identity
-_legacy_generator_identity = _identity_registry._legacy_generator_identity
+_generator_identity = _identity_registry.generator_identity
+_legacy_generator_identity = _identity_registry.legacy_generator_identity
 _parse_factory_row = _identity_registry._parse_factory_row
 _legacy_registry_row = _identity_registry._legacy_registry_row
 _is_procedural_row = _identity_registry._is_procedural_row

@@ -154,10 +154,13 @@ def _strict_json_loads(payload: str, *, exact: bool = False) -> Any:
     return value
 
 
-def _is_json_whitespace(value: str) -> bool:
+def is_json_whitespace(value: str) -> bool:
     """Return whether non-empty text contains only RFC 8259 JSON whitespace."""
 
     return bool(value) and all(character in " \t\r\n" for character in value)
+
+
+_is_json_whitespace = is_json_whitespace
 
 
 def _reject_ready_mapping(value: Mapping, path: str) -> None:

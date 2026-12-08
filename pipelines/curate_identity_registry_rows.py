@@ -192,7 +192,7 @@ def _is_normalized_token(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip()) and value == value.strip()
 
 
-def _generator_identity(raw: Mapping[str, Any], index: int) -> tuple[str, str]:
+def generator_identity(raw: Mapping[str, Any], index: int) -> tuple[str, str]:
     values: list[str] = []
     for field in ("generator", "generator_version"):
         value = raw[field]
@@ -204,7 +204,7 @@ def _generator_identity(raw: Mapping[str, Any], index: int) -> tuple[str, str]:
     return values[0], values[1]
 
 
-def _legacy_generator_identity(
+def legacy_generator_identity(
     raw: Mapping[str, Any], index: int
 ) -> tuple[str, str]:
     missing = [
@@ -214,7 +214,12 @@ def _legacy_generator_identity(
         raise IdentityCurationError(
             f"factories[{index}] missing fields: {missing}"
         )
-    return _generator_identity(raw, index)
+    return generator_identity(raw, index)
+
+
+
+_generator_identity = generator_identity
+_legacy_generator_identity = legacy_generator_identity
 
 
 def _reviewed_assignment(identity: tuple[str, str], index: int) -> tuple[str, str, str]:
