@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import hashlib
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
