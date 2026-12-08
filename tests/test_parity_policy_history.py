@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pipelines import curate_gate_identity_mapping as mappings
 from pipelines import curate_identity as identity
 from pipelines import curate_parity as parity
 from pipelines import curate_parity_policy as policy
@@ -21,6 +22,16 @@ def published_cases():
 
 
 class HistoricalParityPolicyTests(unittest.TestCase):
+    def test_malformed_source_keys_cannot_match_retained_records(self):
+        for path, line in ((None, 1), ("batch.jsonl", "1"), (["batch.jsonl"], 1)):
+            with self.subTest(path=path, line=line):
+                result = mappings._identity_mapping_gate(
+                    [{"source_path": path, "source_line": line}], {("batch.jsonl", 1): {}}
+                )
+                self.assertFalse(result["passed"])
+                self.assertEqual(result["invalid_mappings"], 2)
+                self.assertEqual(result["examples"][0]["error"], "retained identity mapping has no output")
+
     def test_published_mapping_and_identity_tree_replay_without_rewriting(self):
         for cases in published_cases():
             selected = cases[0]["mapping"]["parity_authority"]["policy_sha256"]

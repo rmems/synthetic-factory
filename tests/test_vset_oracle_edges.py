@@ -485,6 +485,28 @@ class EdgeTests(unittest.TestCase):
         self.assertTrue(issubclass(kind, Exception))
         values.reset_identity()
 
+    def test_span_rejects_invalid_counts_and_non_object_pieces(self) -> None:
+        for count in (True, "2", None, 257):
+            header = json.dumps({"kind": "span", "n": count})
+            with self.subTest(count=count), self.assertRaisesRegex(EOFError, "too large"):
+                bridge._read_reply(_Lines([header]))
+        with self.assertRaisesRegex(EOFError, "too large"):
+            bridge._read_reply(_Lines(['{"kind":"span","n":1}', "[]"]))
+
+    def test_failed_mirror_restores_local_patch(self) -> None:
+        client = unittest.mock.Mock()
+        client.patch_module.side_effect = RuntimeError("disconnected")
+        original = uuid.uuid4
+        saved = bridge.install_patches(client)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "disconnected"), unittest.mock.patch.object(
+                uuid, "uuid4"
+            ):
+                self.fail("a disconnected mirror must prevent entry")
+            self.assertIs(uuid.uuid4, original)
+        finally:
+            bridge.restore_patches(saved)
+
     def test_span_reassembles_and_rejects_a_broken_frame(self) -> None:
         text = '{"kind": "value", "value": 7}'
         mid = len(text) // 2

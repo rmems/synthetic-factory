@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import socketserver
 import subprocess  # nosec B404
@@ -70,8 +71,6 @@ class BoundaryTests(unittest.TestCase):
                 isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
 
     def test_output_capture_is_bounded_while_draining(self) -> None:
-        import io
-
         result = []
         isolated._drain_stream(
             io.BytesIO(b"x" * (isolated.MAX_STDOUT_BYTES + 2)),
@@ -118,6 +117,87 @@ class BoundaryTests(unittest.TestCase):
                 isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
         self.assertEqual(caught.exception.code, "vset.oracle_execution_mismatch")
         self.assertIn("OS boundary", str(caught.exception))
+
+
+class SupervisorTests(unittest.TestCase):
+    def test_rejects_malformed_or_incomplete_success(self) -> None:
+        cases = (
+            ("  ", "no result"),
+            ("noise", "not JSON"),
+            ("[]", "not an object"),
+            ('{"ok":true}', "missing execution"),
+            ('{"ok":false,"error":"bad suite"}', "bad suite"),
+            ("é" * 64, "exceeded"),
+        )
+        with mock.patch.object(isolated, "MAX_STDOUT_BYTES", 64):
+            for stdout, reason in cases:
+                with (
+                    self.subTest(stdout=stdout),
+                    self.assertRaisesRegex(VSetValidationError, reason),
+                ):
+                    isolated._completed_result(
+                        SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+                    )
+
+    def test_failed_worker_falls_back_to_stderr_then_status(self) -> None:
+        for stderr, reason in (("bad\n  input", "bad input"), ("", "exit status 9")):
+            with self.subTest(stderr=stderr), self.assertRaisesRegex(VSetValidationError, reason):
+                isolated._completed_result(
+                    SimpleNamespace(returncode=9, stdout="noise", stderr=stderr)
+                )
+
+    def test_timeout_reaps_worker_and_joins_drains(self) -> None:
+        process = mock.Mock()
+        process.wait.side_effect = [subprocess.TimeoutExpired("oracle", 1), -9]
+        process.poll.return_value = -9
+        drain = mock.Mock()
+        with self.assertRaisesRegex(VSetValidationError, "timed out"):
+            isolated._finish_oracle(process, 1, [drain])
+        process.kill.assert_called_once_with()
+        self.assertEqual(process.wait.call_args_list, [mock.call(timeout=1), mock.call()])
+        drain.join.assert_called_once_with()
+
+    def test_start_failure_closes_confinement_resources(self) -> None:
+        with (
+            mock.patch.object(isolated, "_boundary") as boundary,
+            mock.patch.object(subprocess, "Popen", side_effect=OSError("no worker")),
+            self.assertRaisesRegex(VSetValidationError, "cannot start"),
+        ):
+            confined = boundary.return_value.confine.return_value
+            confined.argv = ["oracle"]
+            isolated._spawn_confined(["oracle"], Path.cwd())
+        confined.close.assert_called_once_with()
+
+    def test_rejects_overflow_on_either_pipe_and_unknown_status(self) -> None:
+        for stdout, stderr, reason in (
+            (b"large", b"", "exceeded"),
+            (b"", b"large", "exceeded"),
+            (b"", b"", "status is unavailable"),
+        ):
+            process = mock.Mock(
+                stdout=io.BytesIO(stdout), stderr=io.BytesIO(stderr), returncode=None
+            )
+            process.poll.return_value = None
+            with (
+                self.subTest(stdout=stdout, stderr=stderr),
+                mock.patch.object(isolated, "_spawn_confined", return_value=process),
+                mock.patch.object(isolated, "MAX_STDOUT_BYTES", 4),
+                self.assertRaisesRegex(VSetValidationError, reason),
+            ):
+                isolated._run_confined(["oracle"], Path.cwd(), 1)
+            process.kill.assert_called_once_with()
+
+    def test_staging_errors_preserve_cause(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaisesRegex(VSetValidationError, "not a pack"):
+                isolated.run_oracle_isolated(root / "missing", reference_tests=[])
+            with (
+                mock.patch.object(isolated.shutil, "copytree", side_effect=OSError("disk full")),
+                self.assertRaisesRegex(VSetValidationError, "cannot stage") as caught,
+            ):
+                isolated.run_oracle_isolated(root, reference_tests=[])
+            self.assertIsInstance(caught.exception.__cause__, OSError)
 
 
 if __name__ == "__main__":

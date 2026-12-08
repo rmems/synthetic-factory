@@ -53,6 +53,31 @@ class OracleBoundaryEdgeTests(unittest.TestCase):
             boundary.kill_boundary_strays()
         self.assertFalse(kill.called)
 
+    def test_unreadable_proc_skips_cleanup(self) -> None:
+        with (
+            unittest.mock.patch.object(boundary, "inside_reviewed_boundary", return_value=True),
+            unittest.mock.patch.object(boundary, "inside_private_pid_namespace", return_value=True),
+            unittest.mock.patch.object(Path, "iterdir", side_effect=PermissionError),
+            unittest.mock.patch("os.kill") as kill,
+        ):
+            boundary.kill_boundary_strays()
+        self.assertFalse(kill.called)
+
+    def test_disappearing_process_does_not_stop_cleanup(self) -> None:
+        entries = [Path("901"), Path("902")]
+        with (
+            unittest.mock.patch.object(boundary, "inside_reviewed_boundary", return_value=True),
+            unittest.mock.patch.object(boundary, "inside_private_pid_namespace", return_value=True),
+            unittest.mock.patch.object(Path, "iterdir", return_value=iter(entries)),
+            unittest.mock.patch.object(os, "getpid", return_value=900),
+            unittest.mock.patch("os.kill", side_effect=[ProcessLookupError, None]) as kill,
+        ):
+            boundary.kill_boundary_strays()
+        self.assertEqual(
+            kill.call_args_list,
+            [unittest.mock.call(pid, signal.SIGKILL) for pid in (901, 902)],
+        )
+
     def test_stray_scan_kills_only_unprotected_numeric_pids(self) -> None:
         entries = [
             types.SimpleNamespace(name="123"),
