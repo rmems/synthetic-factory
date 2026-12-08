@@ -30,16 +30,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from .import_twins import bind_import_twin
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = ROOT / "schemas/procedural-oracle-policy-v1.json"
 # Independent trust anchor: update only with the reviewed generator/policy change.
-POLICY_SHA256 = "cec001aec01c13ce0acd217fcb418c93acb331d5e23fea828b4b971a7b2797fe"
+POLICY_SHA256 = "3a5e8d6a3588dd586ce164dec5af2e9c9e125dd015580f5903a29c5c592a48f5"
+# Deserialization only: admission_checks still requires the current reviewed_row.
+HISTORICAL_POLICY_SHA256 = "cec001aec01c13ce0acd217fcb418c93acb331d5e23fea828b4b971a7b2797fe"
 PROCEDURAL_FIELDS = frozenset({
     "source_type", "generator_ownership", "generation_method", "source_license_evidence",
     "procedural_policy_sha256", "catalog_id", "catalog_sha256", "programs_sha256",
@@ -195,12 +198,16 @@ def _reject_duplicate_object_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any
 
 def load_policy(path: Path = POLICY_PATH) -> Mapping[str, Any]:
     """Read exact trusted bytes; alternate paths have no independent authority."""
+    return _load_sealed_policy(path, POLICY_SHA256)
+
+
+def _load_sealed_policy(path: Path, expected_digest: str) -> Mapping[str, Any]:
     try:
         raw = path.read_bytes()
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_object_keys)
     except (OSError, ValueError) as exc:
         raise SourcePolicyError(f"oracle policy unreadable or invalid: {exc}") from exc
-    if hashlib.sha256(raw).hexdigest() != POLICY_SHA256:
+    if hashlib.sha256(raw).hexdigest() != expected_digest:
         raise SourcePolicyError("oracle policy differs from independently reviewed bytes")
     return _freeze(value)
 
@@ -217,11 +224,15 @@ _REVIEWED_ROW_KEYS = (
 
 def reviewed_row() -> dict[str, Any]:
     """Fresh registry representation of the sealed, single approved route."""
-    result = {key: POLICY[key] for key in _REVIEWED_ROW_KEYS}
+    return _policy_row(POLICY, POLICY_SHA256)
+
+
+def _policy_row(policy: Mapping[str, Any], policy_digest: str) -> dict[str, Any]:
+    result = {key: policy[key] for key in _REVIEWED_ROW_KEYS}
     result.update(
-        source_type="procedural", payload_factory=POLICY["path_id"],
-        source_license_evidence=dict(POLICY["source_license_evidence"]),
-        procedural_policy_sha256=POLICY_SHA256, record_kinds=["oracle"],
+        source_type="procedural", payload_factory=policy["path_id"],
+        source_license_evidence=dict(policy["source_license_evidence"]),
+        procedural_policy_sha256=policy_digest, record_kinds=["oracle"],
         identity_authoritative=True, training_ready_policy="compose_eligible",
         allowed_curation_lanes=["curate_identity"],
         provenance_contract_by_kind={"oracle": "synthetic_shape_implies_designed"},
@@ -230,12 +241,16 @@ def reviewed_row() -> dict[str, Any]:
 
 
 def validate_registry_row(raw: Any) -> None:
-    """Only the exact reviewed discriminated row grants oracle authority."""
+    """Parse sealed rows; current admission independently rejects historical rows."""
     if not isinstance(raw, Mapping):
         raise SourcePolicyError("oracle registry row must be an object")
     if raw.get("identity_authoritative") is not True:
         raise SourcePolicyError("oracle registry row must be identity-authoritative")
-    if dict(raw) != reviewed_row():
+    expected = reviewed_row()
+    if raw.get("procedural_policy_sha256") == HISTORICAL_POLICY_SHA256:
+        path = ROOT / "schemas/procedural-oracle-history" / f"{HISTORICAL_POLICY_SHA256}.json"
+        expected = _policy_row(_load_sealed_policy(path, HISTORICAL_POLICY_SHA256), HISTORICAL_POLICY_SHA256)
+    if dict(raw) != expected:
         raise SourcePolicyError("oracle registry row drifts from independently sealed policy")
 
 

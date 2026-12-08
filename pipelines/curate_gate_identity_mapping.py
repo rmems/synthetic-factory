@@ -21,9 +21,10 @@ rest, and the report it returns is what the promotion gate reads.
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple, Sequence
+from typing import Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -53,10 +54,10 @@ GateError = _contract.GateError
 record_sha256 = _digest.record_sha256
 _normalized_sha256 = _digest._normalized_sha256
 _same_json = _merge._same_json
-_claimed_identity_source_evidence = _identity_gate._claimed_identity_source_evidence
-_IdMappingScope = _identity_gate._IdMappingScope
-_check_id_mapping = _identity_gate._check_id_mapping
-_check_provenance_mapping = _identity_gate._check_provenance_mapping
+_claimed_identity_source_evidence = _identity_gate.claimed_identity_source_evidence
+_IdMappingScope = _identity_gate.IdMappingScope
+_check_id_mapping = _identity_gate.check_id_mapping
+_check_provenance_mapping = _identity_gate.check_provenance_mapping
 
 if __package__:
     from .curate_gate_rights import replay_gate_identity
@@ -164,11 +165,13 @@ def _tally_native(tally, context):
     if __package__:
         from . import curate_gate_simulator_identity as _simulator
         from . import curate_parity as _parity
+        from . import curate_parity_replay as _parity_replay
     else:
         import curate_gate_simulator_identity as _simulator
         import curate_parity as _parity
+        import curate_parity_replay as _parity_replay
     if _parity.is_native(context.entry, context.record):
-        authenticate = _parity.authenticate
+        authenticate = _parity_replay.authenticate
     elif curate_identity.classify_kind(context.record) == "fault_recovery":
         authenticate = _simulator.authenticate
     else:
@@ -200,6 +203,18 @@ def _tally_procedural_mapping(tally: _MappingTally, context: _MappingEntry) -> N
     tally.checked_source_originals += 1
 
 
+def _tally_mapping_entry(tally: _MappingTally, context: _MappingEntry) -> None:
+    if _tally_native(tally, context):
+        return
+    if curate_identity.classify_kind(context.record) == "code_repair":
+        _tally_procedural_mapping(tally, context)
+        return
+    _tally_source_originals(tally, context)
+    if _tally_id_mappings(tally, context):
+        return
+    _tally_provenance_mappings(tally, context)
+
+
 def _identity_mapping_gate(
     identity_entries: Sequence[dict[str, Any]],
     records_by_source: dict[tuple[str, int], Any],
@@ -208,9 +223,13 @@ def _identity_mapping_gate(
     tally = _MappingTally()
     identity_source_keys: set[tuple[str, int]] = set()
     for entry_index, entry in enumerate(identity_entries, 1):
-        source_key = (entry.get("source_path"), entry.get("source_line"))
+        path, line = entry.get("source_path"), entry.get("source_line")
+        where = f"{path}:{line}"
+        if not isinstance(path, str) or not isinstance(line, int):
+            tally.refuse(where, "retained identity mapping has no output")
+            continue
+        source_key = (path, line)
         identity_source_keys.add(source_key)
-        where = f"{source_key[0]}:{source_key[1]}"
         record = records_by_source.get(source_key)
         if not isinstance(record, dict):
             tally.refuse(where, "retained identity mapping has no output")
@@ -218,15 +237,7 @@ def _identity_mapping_gate(
         if entry.get("output_id") != canonical_record_id(record):
             tally.refuse(where, "identity output_id mismatches final record")
         context = _MappingEntry(entry, entry_index, record, where)
-        if _tally_native(tally, context):
-            continue
-        if curate_identity.classify_kind(record) == "code_repair":
-            _tally_procedural_mapping(tally, context)
-            continue
-        _tally_source_originals(tally, context)
-        if _tally_id_mappings(tally, context):
-            continue
-        _tally_provenance_mappings(tally, context)
+        _tally_mapping_entry(tally, context)
 
     for source_path, source_line in sorted(set(records_by_source) - identity_source_keys):
         tally.refuse(

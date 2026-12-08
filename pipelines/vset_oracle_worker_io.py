@@ -17,7 +17,7 @@ else:
     )
 
 
-WORKER_IO = (
+_WORKER_IO_PARTS = (
     'import base64\n',
     'import builtins\n',
     'import importlib\n',
@@ -496,7 +496,7 @@ WORKER_IO = (
     '    return value\n',
     '\n',
 )
-WORKER_IO = ''.join(WORKER_IO)
+WORKER_IO = ''.join(_WORKER_IO_PARTS)
 
 if __package__:  # pragma: no cover - package-child import path
     _expose_package_sibling(__name__)

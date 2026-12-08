@@ -10,34 +10,28 @@ candidate methods: ``super()`` reads the parent MRO, not the child class.
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_subclass")
+    from . import vset_oracle_subclass_call as _call
     from .vset_oracle_codec import encode as _encode
+    from .vset_oracle_rebuild import value_runtime as _values
     from .vset_oracle_subclass_bind import candidate as _candidate
     from .vset_oracle_subclass_bind import extend as _extend
     from .vset_oracle_subclass_bind import members as _members
-    from . import vset_oracle_subclass_call as _call
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_subclass"
     )
+    import vset_oracle_subclass_call as _call
     from vset_oracle_codec import encode as _encode
+    from vset_oracle_rebuild import value_runtime as _values
     from vset_oracle_subclass_bind import candidate as _candidate
     from vset_oracle_subclass_bind import extend as _extend
     from vset_oracle_subclass_bind import members as _members
-    import vset_oracle_subclass_call as _call
-
-
-def _values():
-    # vset_oracle_values imports this module. A top-level import would cycle.
-    if __package__:  # pragma: no cover - package-child import path
-        from . import vset_oracle_values as values
-    else:
-        import vset_oracle_values as values
-    return values
 
 
 def clear_live() -> None:
@@ -72,7 +66,7 @@ def adopt(cls: type) -> None:
     found = _extend(cls)
     if found is None:
         return
-    cls._vset_adopting = True  # type: ignore[attr-defined]
+    type.__setattr__(cls, "_vset_adopting", True)
     client, base_oid = found
     methods, attrs = _members(cls)
     callback = _values().remember_callback(_call.dispatcher(cls))
@@ -86,7 +80,7 @@ def adopt(cls: type) -> None:
             "cb": callback,
         }
     )
-    cls._vset_child = created._vset_oid  # type: ignore[attr-defined]
+    type.__setattr__(cls, "_vset_child", vars(created)["_vset_oid"])
 
 
 def _bare(cls: type, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
@@ -116,7 +110,7 @@ def spawn(cls: type, args: tuple[object, ...], kwargs: dict[str, object]) -> obj
             "kwargs": _encoded_map(kwargs),
         }
     )
-    inst = object.__new__(cls)
+    inst: Any = object.__new__(cls)
     object.__setattr__(inst, "client", client)
     object.__setattr__(inst, "oid", remote.oid)
     _call.remember(client, remote.oid, inst)
@@ -140,13 +134,13 @@ def _construct(
 def initialize(obj: object, args: tuple[object, ...], kwargs: dict[str, object]) -> None:
     """Run the candidate ``__init__`` once for a parent subclass instance."""
 
-    if _call._ready(obj):
+    if _call.is_ready(obj):
         return
     found = _candidate(type(obj))
     if found is None:
         return
     client, base = found
-    if not _call._bound(obj):
+    if not _call.is_bound(obj):
         _construct(obj, (client, base), (args, kwargs))
         return
     client.exchange(  # type: ignore[attr-defined]

@@ -6,6 +6,7 @@ Kept apart from construction so each file stays under the complexity gate.
 from __future__ import annotations
 
 import sys
+from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -74,7 +75,7 @@ def _view(cls: type, child: object) -> object:
     state = _state(child)
     if state is None:
         return child
-    inst = object.__new__(cls)
+    inst: Any = object.__new__(cls)
     object.__setattr__(inst, "client", state.get("client"))
     object.__setattr__(inst, "oid", state.get("oid"))
     mark_ready(inst)
@@ -104,12 +105,12 @@ def _invoke(
     if child is None:
         if isinstance(func, classmethod):
             return func.__func__(cls, *positional, **named)
-        bare = getattr(func, "__func__", func)
+        bare = cast(Any, getattr(func, "__func__", func))
         return bare(*positional, **named)
     inst = _resolve(cls, child)
     if isinstance(func, property):
         return func.fget(inst)  # type: ignore[misc]
-    return func(inst, *positional, **named)  # type: ignore[operator]
+    return cast(Any, func)(inst, *positional, **named)
 
 
 def dispatcher(cls: type):
@@ -120,6 +121,10 @@ def dispatcher(cls: type):
         return _invoke(cls, func, (child, _args(args), _kwargs(kwargs)))
 
     return dispatch
+
+
+is_ready = _ready
+is_bound = _bound
 
 
 if __package__:  # pragma: no cover - package-child import path

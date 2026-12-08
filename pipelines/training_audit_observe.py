@@ -307,11 +307,15 @@ class CorpusAudit(AuditAxes):
             if __package__:
                 from .oracle_grounded.admission import (
                     OracleAdmissionError as error_type,
+                )
+                from .oracle_grounded.admission import (
                     natural_eligibility,
                 )
             else:
                 from oracle_grounded.admission import (
                     OracleAdmissionError as error_type,
+                )
+                from oracle_grounded.admission import (
                     natural_eligibility,
                 )
             return natural_eligibility, error_type, obj.get("id")
@@ -371,6 +375,11 @@ class CorpusAudit(AuditAxes):
         self.totals["approx_tokens"] += token_estimate
         bucket["approx_tokens"] += token_estimate
         bucket["record_tokens"].append(token_estimate)
+
+    def observe_record(self, obj, where, factory):
+        """Account one record through the audit observer's public seam."""
+
+        return self._observe_record(obj, where, factory)
 
     def _observe_record(self, obj, where, factory):
         errors, warnings, kind, checked_id = self.api.check_record(

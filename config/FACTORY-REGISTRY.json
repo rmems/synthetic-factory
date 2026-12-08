@@ -1,7 +1,7 @@
 {
   "schema_version": "factory-registry-v0.4",
   "lookup_key": "path_id",
-  "notes": "Reviewed factory authority table. pipelines/curate_identity.py loads this file from config/FACTORY-REGISTRY.json. Lookup is exact raw source-directory path_id then exact payload_factory; Hub publication names remain separate in the publisher and are not lookup aliases. There is no suffix rewrite or glob. Unknown path → identity.unknown_factory; registered path with missing or different meta.factory → identity.factory_path_payload_mismatch; kind not in the row's record_kinds → identity.factory_not_authorized_for_kind. Onboard a hosted generator by adding a reviewed registry row and adding or updating its exact generator/provider/channel assignment in pipelines/curate_identity.py _REVIEWED_GENERATOR_RIGHTS; both reviewed entries are required. Onboard a model-channel generator by adding the exact sealed row from schemas/model-channel-source-policy-v1.json and the matching _REVIEWED_GENERATOR_RIGHTS assignment; local_vllm, local_ollama, openrouter_api, and hyperagent identities never share rights with each other or with hosted/API channels. Identity retain is not publication and not training_ready.",
+  "notes": "Reviewed factory authority table. pipelines/curate_identity.py loads this file from config/FACTORY-REGISTRY.json. Lookup is exact raw source-directory path_id then exact payload_factory; Hub publication names remain separate in the publisher and are not lookup aliases. There is no suffix rewrite or glob. Unknown path \u2192 identity.unknown_factory; registered path with missing or different meta.factory \u2192 identity.factory_path_payload_mismatch; kind not in the row's record_kinds \u2192 identity.factory_not_authorized_for_kind. Onboard a hosted generator by adding a reviewed registry row and adding or updating its exact generator/provider/channel assignment in pipelines/curate_identity.py _REVIEWED_GENERATOR_RIGHTS; both reviewed entries are required. Onboard a model-channel generator by adding the exact sealed row from schemas/model-channel-source-policy-v1.json and the matching _REVIEWED_GENERATOR_RIGHTS assignment; local_vllm, local_ollama, openrouter_api, and hyperagent identities never share rights with each other or with hosted/API channels. Identity retain is not publication and not training_ready.",
   "factories": [
     {
       "path_id": "agentic-coding-trajectory-factory",
@@ -1789,7 +1789,7 @@
       "generator_ownership": "project_owned",
       "generation_method": "deterministic_execution",
       "catalog_id": "oracle-grounded-v1",
-      "catalog_sha256": "526256884fdf221b5b9088e383565b7e43f555923459a60be36dc33dbf87a182",
+      "catalog_sha256": "5e66c9b49d3532344f597fb0e3570c765f8dfb6f5b04d45d953595900383f0e3",
       "programs_sha256": "e00d4dbc6027404e82726372d49adcbe549a2407ec8645410452778c523e03c2",
       "intended_use": "training_candidate",
       "project_training_policy": "allowed",
@@ -1802,7 +1802,7 @@
         "license": "Apache-2.0",
         "license_sha256": "b9a1a37910c6451f5e6892324a5f52878114219b593a9f48eb8054f45e24d33c"
       },
-      "procedural_policy_sha256": "cec001aec01c13ce0acd217fcb418c93acb331d5e23fea828b4b971a7b2797fe",
+      "procedural_policy_sha256": "3a5e8d6a3588dd586ce164dec5af2e9c9e125dd015580f5903a29c5c592a48f5",
       "record_kinds": [
         "oracle"
       ],
@@ -1820,7 +1820,7 @@
       "payload_factory": "hardware-parity-spike-trajectories",
       "source_type": "frontier_session",
       "generator": "synthetic-factory.hardware_parity.scenario_catalog",
-      "generator_version": "sha256:7b4bf31b9f2a6027cf1dd74a938bc236cab8d002363a3245ab7e7b49abf3eb5e",
+      "generator_version": "sha256:8d1566f5b72f77b5962458259694232cbee0340a401ffb9fe0b14d1253e97670",
       "provider": null,
       "channel": null,
       "rights_profile_id": "native-parity-research-only-v1",
@@ -1840,14 +1840,14 @@
       },
       "catalog_id": "synthetic-factory.hardware_parity.scenario_catalog",
       "catalog_sha256": "sha256:45574bf07b7e19892a4e507b896906320f7ecda938a7ea48df2038125985154e",
-      "parity_policy_sha256": "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b"
+      "parity_policy_sha256": "99007b6686e87b1e79b4367534127456b3440fd84d4b46ebf3421df9c0adb00c"
     },
     {
       "path_id": "nir-cross-runtime-equivalence",
       "payload_factory": "nir-cross-runtime-equivalence",
       "source_type": "frontier_session",
       "generator": "synthetic-factory.nir_equivalence.graph_catalog",
-      "generator_version": "sha256:7cc7ea221c8aed3ccba93841d0a6525384d1de250f64bd35aa1880b843d9f9a5",
+      "generator_version": "sha256:bdb66ac37b21d213103d6962fb782a15bada60bcba47ba7b350eb1b29c7a06f3",
       "provider": null,
       "channel": null,
       "rights_profile_id": "native-parity-research-only-v1",
@@ -1867,7 +1867,7 @@
       },
       "catalog_id": "synthetic-factory.nir_equivalence.graph_catalog",
       "catalog_sha256": "sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73",
-      "parity_policy_sha256": "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b"
+      "parity_policy_sha256": "99007b6686e87b1e79b4367534127456b3440fd84d4b46ebf3421df9c0adb00c"
     },
     {
       "path_id": "fault-recovery-simulator-factory",

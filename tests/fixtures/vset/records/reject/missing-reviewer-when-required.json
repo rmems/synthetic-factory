@@ -34,7 +34,7 @@
     "factory_contract_version": "factory-registry-v0.4",
     "schema_version": "vset-record-v1",
     "manifest_hash": "sha256:91f56e7e0808650419f151bf2ee8e9e2fcc74e5ad4c90657316f7a463ff484d9",
-    "factory_registry_sha256": "sha256:b05757594353fb9c07575edce2b5b34895e321724d0c869a6f5f2a4bb1393e66"
+    "factory_registry_sha256": "sha256:7bb5c21ad9214577c545bab16e86ff66271fffa63782fd85bd40537271ea452a"
   },
   "payload": {
     "initial_patch": {

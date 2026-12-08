@@ -6,6 +6,7 @@ from collections.abc import Callable
 from types import ModuleType
 
 _MODULES = (
+    "bind_vset_oracle",
     "card_notes",
     "census",
     "check_records",
@@ -39,6 +40,7 @@ _MODULES = (
     "curate_gate_reward_sidecars",
     "curate_parity_policy",
     "curate_parity",
+    "curate_parity_replay",
     "curate_identity",
     "curate_identity_checks",
     "curate_identity_evidence",

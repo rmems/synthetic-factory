@@ -25,11 +25,16 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_remote")
-    from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from .vset_oracle_codec import encode as _encode
+    from . import vset_oracle_boundary as boundary
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
     from . import vset_oracle_values as values
+    from .vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        VSetValidationError,
+    )
+    from .vset_oracle_codec import encode as _encode
+    from .vset_oracle_layout import bind_suite_package
     from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
     from .vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
@@ -37,11 +42,16 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_remote"
     )
-    from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from vset_oracle_codec import encode as _encode
+    import vset_oracle_boundary as boundary
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
     import vset_oracle_values as values
+    from vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        VSetValidationError,
+    )
+    from vset_oracle_codec import encode as _encode
+    from vset_oracle_layout import bind_suite_package
     from vset_oracle_status import case_status as _case_status
     from vset_oracle_status import status as _whole_status
     from vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
@@ -113,7 +123,7 @@ class _Client:
         return self.exchange({"op": "view", "oid": oid})
 
 
-class _RemoteLoader:
+class _RemoteLoader(importlib.abc.Loader):
     def __init__(self, client: _Client, fullname: str) -> None:
         self._client = client
         self._fullname = fullname
@@ -123,7 +133,8 @@ class _RemoteLoader:
 
     def exec_module(self, module: types.ModuleType) -> None:
         proxy = self._client.do_import(self._fullname)
-        module._vset_oid = proxy.oid  # type: ignore[attr-defined]
+        oid_attr = "_vset_oid"
+        setattr(module, oid_attr, proxy.oid)
         oid = proxy.oid
         client = self._client
 
@@ -131,7 +142,8 @@ class _RemoteLoader:
             return _client.get(_oid, name)
 
         module.__getattr__ = missing  # type: ignore[method-assign]
-        module._vset_live = True  # type: ignore[attr-defined]
+        live_attr = "_vset_live"
+        setattr(module, live_attr, True)
 
 
 class _Finder:
@@ -151,6 +163,7 @@ class _Finder:
             return None
         if root not in self._src:
             return None
+        _ = (path, target)
         return importlib.util.spec_from_loader(fullname, _RemoteLoader(self._client, fullname))
 
 
@@ -158,7 +171,7 @@ def _worker_argv(work: Path) -> list[str]:
     return [sys.executable, *_INTERPRETER_FLAGS, "-c", _WORKER_SOURCE, str(work)]
 
 
-def _child_environment() -> dict[str, str]:
+def child_environment() -> dict[str, str]:
     """Keep the worker off the operator environment.
 
     ``-I`` does not drop ordinary variables, and candidate ``src/`` can read
@@ -171,9 +184,14 @@ def _child_environment() -> dict[str, str]:
     return env
 
 
-def _contain(argv: list[str]) -> list[str]:
-    """Run the worker as pid 1 so a setsid grandchild dies with it."""
+_child_environment = child_environment
 
+
+def _contain(argv: list[str]) -> list[str]:
+    """Run the worker as pid 1 unless an outer OS boundary already does so."""
+
+    if boundary.inside_reviewed_boundary():
+        return argv
     unshare = shutil.which("unshare")
     if unshare is None:
         raise OSError("oracle worker is not contained")
@@ -228,15 +246,15 @@ def _stop(proc: subprocess.Popen[str]) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
+    boundary.kill_boundary_strays()
 
 
-_alarm_tripped = False
+_alarm_state = {"tripped": False}
 
 
 def _alarm(_signum: int, _frame: object) -> None:
     # unittest re-raises KeyboardInterrupt. Candidate replies cannot raise it.
-    global _alarm_tripped
-    _alarm_tripped = True
+    _alarm_state["tripped"] = True
     raise KeyboardInterrupt
 
 
@@ -314,12 +332,14 @@ class _FrozenLoader(importlib.abc.ExecutionLoader):
 
 def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.ModuleType:
     name = spec["module"] + suffix
+    name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
     module_spec = importlib.util.spec_from_loader(name, loader, origin=origin)
     if module_spec is None:
         raise EOFError("cannot load suite")
     module = importlib.util.module_from_spec(module_spec)
+    bind_suite_package(module, folder)
     module.__file__ = origin
     sys.modules[name] = module
     if module_spec.loader is None:
@@ -336,17 +356,47 @@ def _run_cases(module: types.ModuleType, cases: list[tuple[str, str]]) -> list[s
     return [_case_status(result, test) for test in tests]
 
 
+class _BoundedCapture(io.StringIO):
+    """Retain only the diagnostic tail while suite code writes output."""
+
+    def write(self, text: str) -> int:
+        tail = (self.getvalue() + text[-4000:])[-4000:]
+        self.seek(0)
+        self.truncate(0)
+        super().write(tail)
+        return len(text)
+
+
+def _load_module_as_test(
+    spec: dict[str, str], suffix: str, folder: Path
+) -> tuple[types.ModuleType | None, str]:
+    loaded: list[types.ModuleType] = []
+
+    def import_module() -> None:
+        loaded.append(_load_saved(spec, suffix, folder))
+
+    result = unittest.TestResult()
+    unittest.TestSuite([unittest.FunctionTestCase(import_module)]).run(result)
+    if loaded:
+        return loaded[0], ""
+    outcomes = result.errors + result.failures
+    detail = outcomes[0][1] if outcomes else "module import failed"
+    return None, detail
+
+
 def _execute(
     spec: dict[str, str], cases: list[tuple[str, str]], folder: Path
 ) -> tuple[list[str], str]:
     suffix = "__" + "__".join(name for case in cases for name in case)
-    buffer = io.StringIO()
+    buffer = _BoundedCapture()
     previous_out = sys.stdout
     previous_err = sys.stderr
     sys.stdout = buffer
     sys.stderr = buffer
     try:
-        module = _load_saved(spec, suffix, folder)
+        module, import_error = _load_module_as_test(spec, suffix, folder)
+        if module is None:
+            return ["ERROR"] * len(cases), (buffer.getvalue() + import_error)[-4000:]
         statuses = _run_cases(module, cases)
     finally:
         sys.stdout = previous_out
@@ -404,8 +454,6 @@ def _grade_open(
     try:
         hooks = bridge.install_patches(client)
         return _execute(spec, cases, Path(folder))
-    except (Exception, SystemExit) as exc:
-        return ["ERROR"] * len(cases), f"{type(exc).__name__}: {exc}"
     finally:
         sys.dont_write_bytecode = previous_bytecode
         _release_grade(hooks, guard, finder, folder)
@@ -422,8 +470,7 @@ def grade_cases(
 ) -> tuple[list[str], str]:
     """Grade one module load. ``setUpClass`` runs once for its methods."""
 
-    global _alarm_tripped
-    _alarm_tripped = False
+    _alarm_state["tripped"] = False
     values.reset_identity()
     try:
         proc = _start_child(_worker_argv(work))
@@ -438,7 +485,7 @@ def grade_cases(
     try:
         statuses, text = _grade_open(proc, spec, cases, bundle)
     except KeyboardInterrupt:
-        if not _alarm_tripped:
+        if not _alarm_state["tripped"]:
             raise
         raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, _TIMEOUT_MESSAGE) from None
     finally:

@@ -1,0 +1,2030 @@
+[
+  {
+    "mapping": {
+      "transform": {
+        "name": "curate_identity",
+        "version": "identity-provenance-v2"
+      },
+      "source": {
+        "path": "hardware-parity-spike-trajectories/batch-r01.jsonl",
+        "line": 1,
+        "sha256": "7d19f67f723fb1b4d4d451d456fd54095fe7f03b8da4280db9bcbd78be8d11f4",
+        "hash_basis": "canonical-json-sha256",
+        "original": "{\"candidate_prediction\":{\"authoritative\":false,\"expected_verdict\":\"match\",\"hypothesis\":\"spike trains and action agree exactly\",\"source\":\"generator\"},\"dataset\":\"hardware-parity-spike-trajectories\",\"generator\":{\"may_certify_oracle_result\":false,\"model\":\"deterministic-stdlib-catalog\",\"name\":\"synthetic-factory.hardware_parity.scenario_catalog\",\"note\":\"Scenarios in this fixture are authored by a deterministic in-repo catalog, not by a language model. Whoever authors them, the generator block never supplies result fields.\",\"produced\":[\"scenario\",\"intervention\",\"candidate_prediction\"],\"role\":\"proposes test configurations and perturbations\"},\"id\":\"hp-representable-margin-r01\",\"intervention\":null,\"meta\":{\"factory\":\"hardware-parity-spike-trajectories\",\"round\":1},\"oracle\":{\"deployment\":{\"action\":{\"counts\":[12,6,4,2],\"index\":0,\"label\":\"hold\",\"rule\":\"argmax_count\"},\"adapter\":\"spikenaut_q88_reference_model\",\"arithmetic\":{\"format\":\"Q8.8\",\"saturation_events\":0},\"determinism\":{\"distinct_digests\":1,\"identical_repeats\":true,\"meaning\":\"bit-determinism of this reference implementation; it is not evidence about run-to-run variability of physical hardware\"},\"execution_target\":\"fixed_point_reference_model\",\"latency\":{\"detail\":\"a datapath model has no physical latency to report\",\"measured\":false,\"modeled_steps\":12,\"reason_code\":\"LATENCY_NOT_MEASURED_REFERENCE_MODEL\",\"value_ms\":null},\"membrane\":{\"observable\":true,\"trace\":[[0.25,0.0625,0.25,0.0625],[0.0,0.3125,0.0625,0.1875],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0,0.3125],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0625,0.1875],[0.25,0.0625,0.25,0.0625],[0.0,0.3125,0.0625,0.1875],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0,0.3125],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0625,0.1875]],\"trace_q88_raw\":[[64,16,64,16],[0,80,16,48],[64,16,80,80],[0,80,0,80],[64,16,80,80],[0,80,16,48],[64,16,64,16],[0,80,16,48],[64,16,80,80],[0,80,0,80],[64,16,80,80],[0,80,16,48]],\"units\":\"mV_model\"},\"output_digest\":\"sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a\",\"quantization\":{\"format\":\"Q8.8\",\"fractional_bits\":8,\"max_abs_error\":0.0,\"mean_abs_error\":0.0,\"parameter_count\":24,\"parameters\":[{\"abs_error\":0.0,\"float\":0.5,\"parameter\":\"w_in[0][0]\",\"q88_raw\":128,\"q88_value\":0.5,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.25,\"parameter\":\"w_in[0][1]\",\"q88_raw\":64,\"q88_value\":0.25,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"w_in[0][2]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.25,\"parameter\":\"w_in[1][0]\",\"q88_raw\":64,\"q88_value\":0.25,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.5,\"parameter\":\"w_in[1][1]\",\"q88_raw\":128,\"q88_value\":0.5,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"w_in[1][2]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"w_in[2][0]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.25,\"parameter\":\"w_in[2][1]\",\"q88_raw\":64,\"q88_value\":0.25,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.5,\"parameter\":\"w_in[2][2]\",\"q88_raw\":128,\"q88_value\":0.5,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.125,\"parameter\":\"w_in[3][0]\",\"q88_raw\":32,\"q88_value\":0.125,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.125,\"parameter\":\"w_in[3][1]\",\"q88_raw\":32,\"q88_value\":0.125,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.125,\"parameter\":\"w_in[3][2]\",\"q88_raw\":32,\"q88_value\":0.125,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0625,\"parameter\":\"bias[0]\",\"q88_raw\":16,\"q88_value\":0.0625,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0625,\"parameter\":\"bias[1]\",\"q88_raw\":16,\"q88_value\":0.0625,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0625,\"parameter\":\"bias[2]\",\"q88_raw\":16,\"q88_value\":0.0625,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0625,\"parameter\":\"bias[3]\",\"q88_raw\":16,\"q88_value\":0.0625,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.5625,\"parameter\":\"threshold[0]\",\"q88_raw\":144,\"q88_value\":0.5625,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.75,\"parameter\":\"threshold[1]\",\"q88_raw\":192,\"q88_value\":0.75,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.5625,\"parameter\":\"threshold[2]\",\"q88_raw\":144,\"q88_value\":0.5625,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.375,\"parameter\":\"threshold[3]\",\"q88_raw\":96,\"q88_value\":0.375,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"decay[0]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"decay[1]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"decay[2]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false},{\"abs_error\":0.0,\"float\":0.0,\"parameter\":\"decay[3]\",\"q88_raw\":0,\"q88_value\":0.0,\"saturated\":false}],\"representable_range\":[-128.0,127.99609375],\"rounding\":\"half_away_from_zero\",\"saturated_parameter_count\":0,\"saturation_policy\":\"saturate\",\"signed\":true,\"source_model_sha256\":\"sha256:78d433ceae2ac5aebddfb4b0d7d2d0f855f5499869f9b822223760e5bbfa8c08\",\"step\":0.00390625,\"total_bits\":16,\"units\":{\"decay\":\"ratio\",\"threshold\":\"mV_model\",\"weights\":\"dimensionless\"}},\"repeat_digests\":[\"sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a\",\"sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a\",\"sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a\"],\"repeats\":3,\"runtime_class\":\"in_repo_reference\",\"spike_events\":[{\"neuron_id\":0,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":1,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":2,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":3,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":0,\"t_ms\":1.0,\"t_step\":1},{\"neuron_id\":0,\"t_ms\":2.0,\"t_step\":2},{\"neuron_id\":1,\"t_ms\":2.0,\"t_step\":2},{\"neuron_id\":0,\"t_ms\":3.0,\"t_step\":3},{\"neuron_id\":2,\"t_ms\":3.0,\"t_step\":3},{\"neuron_id\":0,\"t_ms\":4.0,\"t_step\":4},{\"neuron_id\":1,\"t_ms\":4.0,\"t_step\":4},{\"neuron_id\":0,\"t_ms\":5.0,\"t_step\":5},{\"neuron_id\":0,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":1,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":2,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":3,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":0,\"t_ms\":7.0,\"t_step\":7},{\"neuron_id\":0,\"t_ms\":8.0,\"t_step\":8},{\"neuron_id\":1,\"t_ms\":8.0,\"t_step\":8},{\"neuron_id\":0,\"t_ms\":9.0,\"t_step\":9},{\"neuron_id\":2,\"t_ms\":9.0,\"t_step\":9},{\"neuron_id\":0,\"t_ms\":10.0,\"t_step\":10},{\"neuron_id\":1,\"t_ms\":10.0,\"t_step\":10},{\"neuron_id\":0,\"t_ms\":11.0,\"t_step\":11}],\"spikes\":[[1,1,1,1],[1,0,0,0],[1,1,0,0],[1,0,1,0],[1,1,0,0],[1,0,0,0],[1,1,1,1],[1,0,0,0],[1,1,0,0],[1,0,1,0],[1,1,0,0],[1,0,0,0]]},\"environment\":{\"fpga_hardware\":{\"available\":false,\"detail\":\"SPIKENAUT_FPGA_DEVICE is unset; no board is claimed and none is assumed\",\"execution_target\":\"fpga_hardware\",\"reason_code\":\"FPGA_DEVICE_NOT_DECLARED\",\"runtime_class\":\"physical_hardware\"},\"note\":\"the availability probe is recorded on every record so a reader can tell an unexecuted hardware leg from an omitted one\"},\"identical_input_fixture\":true,\"input_fixture\":{\"channels\":3,\"dt_ms\":1.0,\"encoding\":\"binary_event_grid\",\"name\":\"hp-representable-margin-stimulus\",\"sha256\":\"sha256:cd84df149ff539e4f4fb4db54dec2bbd58f84a93f4e3028e330985a875517c1a\",\"steps\":12},\"pairing\":\"software_simulator <-> deployment_target\",\"software\":{\"action\":{\"counts\":[12,6,4,2],\"index\":0,\"label\":\"hold\",\"rule\":\"argmax_count\"},\"adapter\":\"spikenaut_software_float\",\"arithmetic\":{\"format\":\"float64\",\"saturation_events\":0},\"determinism\":{\"distinct_digests\":1,\"identical_repeats\":true,\"meaning\":\"bit-determinism of this reference implementation; it is not evidence about run-to-run variability of physical hardware\"},\"execution_target\":\"software_float\",\"latency\":{\"detail\":\"wall-clock time of a Python simulator is not a hardware latency\",\"measured\":false,\"modeled_steps\":12,\"reason_code\":\"LATENCY_NOT_MEASURED_SOFTWARE\",\"value_ms\":null},\"membrane\":{\"observable\":true,\"trace\":[[0.25,0.0625,0.25,0.0625],[0.0,0.3125,0.0625,0.1875],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0,0.3125],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0625,0.1875],[0.25,0.0625,0.25,0.0625],[0.0,0.3125,0.0625,0.1875],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0,0.3125],[0.25,0.0625,0.3125,0.3125],[0.0,0.3125,0.0625,0.1875]],\"units\":\"mV_model\"},\"output_digest\":\"sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411\",\"repeat_digests\":[\"sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411\",\"sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411\",\"sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411\"],\"repeats\":3,\"runtime_class\":\"in_repo_reference\",\"spike_events\":[{\"neuron_id\":0,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":1,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":2,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":3,\"t_ms\":0.0,\"t_step\":0},{\"neuron_id\":0,\"t_ms\":1.0,\"t_step\":1},{\"neuron_id\":0,\"t_ms\":2.0,\"t_step\":2},{\"neuron_id\":1,\"t_ms\":2.0,\"t_step\":2},{\"neuron_id\":0,\"t_ms\":3.0,\"t_step\":3},{\"neuron_id\":2,\"t_ms\":3.0,\"t_step\":3},{\"neuron_id\":0,\"t_ms\":4.0,\"t_step\":4},{\"neuron_id\":1,\"t_ms\":4.0,\"t_step\":4},{\"neuron_id\":0,\"t_ms\":5.0,\"t_step\":5},{\"neuron_id\":0,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":1,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":2,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":3,\"t_ms\":6.0,\"t_step\":6},{\"neuron_id\":0,\"t_ms\":7.0,\"t_step\":7},{\"neuron_id\":0,\"t_ms\":8.0,\"t_step\":8},{\"neuron_id\":1,\"t_ms\":8.0,\"t_step\":8},{\"neuron_id\":0,\"t_ms\":9.0,\"t_step\":9},{\"neuron_id\":2,\"t_ms\":9.0,\"t_step\":9},{\"neuron_id\":0,\"t_ms\":10.0,\"t_step\":10},{\"neuron_id\":1,\"t_ms\":10.0,\"t_step\":10},{\"neuron_id\":0,\"t_ms\":11.0,\"t_step\":11}],\"spikes\":[[1,1,1,1],[1,0,0,0],[1,1,0,0],[1,0,1,0],[1,1,0,0],[1,0,0,0],[1,1,1,1],[1,0,0,0],[1,1,0,0],[1,0,1,0],[1,1,0,0],[1,0,0,0]]},\"unavailable\":[]},\"provenance\":{\"catalog_authorship\":{\"attestation\":\"Hardware-parity scenario catalogs were authored in a frontier-model session; every resulting record is research-only.\",\"intended_use\":\"research_only\",\"mode\":\"frontier_session\",\"project_training_policy\":\"blocked\"},\"catalog_digest\":\"sha256:45574bf07b7e19892a4e507b896906320f7ecda938a7ea48df2038125985154e\",\"contract_version\":\"1.0.0\",\"generator\":\"synthetic-factory.hardware_parity.scenario_catalog\",\"generator_version\":\"sha256:7b4bf31b9f2a6027cf1dd74a938bc236cab8d002363a3245ab7e7b49abf3eb5e\",\"kind\":\"simulated\",\"scenario_sha256\":\"sha256:fd01c63f22043a48f2f23cbf5f467fb1fbad2f96b9e10862eddc03fb17781f43\",\"tool\":\"pipelines/hardware_parity.py\",\"tool_version\":\"1.0.0\",\"units\":{\"latency\":\"ms\",\"membrane\":\"mV_model\",\"time\":\"ms\",\"weights\":\"dimensionless\"}},\"record_kind\":\"hardware_parity\",\"result\":{\"derived_from\":[\"sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411\",\"sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a\"],\"oracle_backed\":true,\"parity\":{\"action\":{\"agree\":true,\"decode_rule\":\"argmax_count\",\"deployment\":\"hold\",\"deployment_counts\":[12,6,4,2],\"software\":\"hold\",\"software_counts\":[12,6,4,2]},\"membrane\":{\"max_abs_error\":0.0,\"mean_abs_error\":0.0,\"observable\":true,\"samples\":48,\"tolerance\":0.015625,\"units\":\"mV_model\",\"within_tolerance\":true},\"quantization\":{\"available\":true,\"format\":\"Q8.8\",\"max_abs_error\":0.0,\"mean_abs_error\":0.0,\"parameter_count\":24,\"runtime_saturation_events\":0,\"saturated_parameter_count\":0,\"step\":0.00390625},\"repeatability\":{\"deployment\":{\"distinct_digests\":1,\"identical_repeats\":true,\"repeats\":3},\"hardware_repeatability_measured\":false,\"meaning\":\"bit-determinism of this reference implementation; it is not evidence about run-to-run variability of physical hardware\",\"software\":{\"distinct_digests\":1,\"identical_repeats\":true,\"repeats\":3}},\"spike_bitmap\":{\"agreement\":1.0,\"cells\":48,\"comparable\":true,\"hamming_distance\":0,\"hardware_only_spikes\":0,\"hardware_spike_count\":24,\"jaccard\":1.0,\"matching_cells\":48,\"software_only_spikes\":0,\"software_spike_count\":24},\"timing\":{\"comparable\":true,\"compared_neurons\":4,\"dt_ms\":1.0,\"max_abs_ms_error\":0.0,\"max_abs_step_error\":0,\"mean_abs_step_error\":0.0,\"neurons_firing_hardware_only\":0,\"neurons_firing_software_only\":0,\"unit\":\"timesteps\"},\"verdict_rule\":\"verdict is `mismatch` iff the spike bitmaps differ or the decoded actions differ; membrane, quantization, repeatability and latency findings are always carried as reason codes even when the verdict is `match`\"},\"reason_codes\":[\"LATENCY_NOT_MEASURED\",\"ORACLE_UNAVAILABLE\",\"REPEATABILITY_UNPROVEN\"],\"summary\":\"exactly representable margin: software float64 vs fixed_point_reference_model. spike bitmap agreement 1.0000, hamming 0, action 'hold' vs 'hold', max membrane error 0.0, verdict match.\",\"verdict\":\"match\"},\"scenario\":{\"description\":\"Every weight, bias and threshold is an exact multiple of 1/256 and the leak is zero, so the Q8.8 datapath has no rounding to do. This is the control case: if it ever diverges, the divergence is not quantization.\",\"family\":\"hardware-parity-spike-trajectories\",\"id\":\"hp-representable-margin\",\"input_fixture\":{\"channels\":3,\"dt_ms\":1.0,\"encoding\":\"binary_event_grid\",\"name\":\"hp-representable-margin-stimulus\",\"sha256\":\"sha256:cd84df149ff539e4f4fb4db54dec2bbd58f84a93f4e3028e330985a875517c1a\",\"steps\":12},\"model_float\":{\"action_labels\":[\"hold\",\"advance\",\"retreat\",\"halt\"],\"bias\":[0.0625,0.0625,0.0625,0.0625],\"decay\":[0.0,0.0,0.0,0.0],\"dt_ms\":1.0,\"inputs\":3,\"name\":\"relay-gate-4\",\"neurons\":4,\"refractory_steps\":0,\"reset\":\"subtract\",\"threshold\":[0.5625,0.75,0.5625,0.375],\"w_in\":[[0.5,0.25,0.0],[0.25,0.5,0.0],[0.0,0.25,0.5],[0.125,0.125,0.125]],\"w_rec\":null},\"model_sha256\":\"sha256:78d433ceae2ac5aebddfb4b0d7d2d0f855f5499869f9b822223760e5bbfa8c08\",\"name\":\"exactly representable margin\",\"stimulus\":{\"channels\":3,\"dt_ms\":1.0,\"encoding\":\"binary_event_grid\",\"events\":[[1,1,1],[1,0,0],[1,1,0],[1,0,1],[1,1,0],[1,0,0],[1,1,1],[1,0,0],[1,1,0],[1,0,1],[1,1,0],[1,0,0]],\"name\":\"hp-representable-margin-stimulus\",\"steps\":12},\"stress\":\"none\"},\"schema_version\":\"1.0.0\",\"validation\":{\"checks\":[\"envelope_contract\",\"identical_input_fixture\",\"q88_conversion_reproducible\",\"parity_metrics_recomputed_from_traces\",\"verdict_consistent_with_traces\"],\"status\":\"revalidate_on_read\",\"validator\":\"pipelines/hardware_parity.py\",\"validator_version\":\"1.0.0\"}}"
+      },
+      "factory": "hardware-parity-spike-trajectories",
+      "record_kind": "hardware_parity",
+      "original_ids": [
+        {
+          "path": "/id",
+          "value": "hp-representable-margin-r01"
+        }
+      ],
+      "path_id": "hardware-parity-spike-trajectories",
+      "factory_id": "hardware-parity-spike-trajectories",
+      "identity_authoritative": true,
+      "provenance_contract": "preserve_native_parity_envelope",
+      "registry": {
+        "schema_version": "factory-registry-v0.4",
+        "sha256": "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94"
+      },
+      "action": "retained",
+      "reason_codes": [
+        "identity.preserved",
+        "provenance.preserved"
+      ],
+      "output_id": "hp-representable-margin-r01",
+      "output_sha256": "7d19f67f723fb1b4d4d451d456fd54095fe7f03b8da4280db9bcbd78be8d11f4",
+      "id_mappings": [
+        {
+          "owner_path": "/",
+          "output_id": "hp-representable-margin-r01"
+        }
+      ],
+      "provenance_mappings": [],
+      "parity_authority": {
+        "policy_sha256": "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b",
+        "catalog_id": "synthetic-factory.hardware_parity.scenario_catalog",
+        "catalog_sha256": "sha256:45574bf07b7e19892a4e507b896906320f7ecda938a7ea48df2038125985154e",
+        "generator_version": "sha256:7b4bf31b9f2a6027cf1dd74a938bc236cab8d002363a3245ab7e7b49abf3eb5e",
+        "source_type": "frontier_session",
+        "intended_use": "research_only",
+        "project_training_policy": "blocked",
+        "training_ready_policy": "never"
+      },
+      "rights": {
+        "authority": "native",
+        "rights_profile_id": "native-parity-research-only-v1",
+        "intended_use": "research_only",
+        "project_training_policy": "blocked",
+        "training_ready_policy": "never",
+        "research_retention_status": "allowed",
+        "research_evaluation_status": "allowed",
+        "redistribution_status": "unresolved",
+        "provider_training_status": "unresolved",
+        "weight_publication_status": "unresolved",
+        "reason_codes": [
+          "NATIVE_PARITY_RESEARCH_ONLY"
+        ],
+        "eligible_training_candidate": false,
+        "ineligibility_reasons": [],
+        "source_sha256": "sha256:7d19f67f723fb1b4d4d451d456fd54095fe7f03b8da4280db9bcbd78be8d11f4",
+        "factory_registry_sha256": "sha256:7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94",
+        "parity_policy_sha256": "sha256:045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b",
+        "catalog_id": "synthetic-factory.hardware_parity.scenario_catalog",
+        "catalog_sha256": "sha256:45574bf07b7e19892a4e507b896906320f7ecda938a7ea48df2038125985154e",
+        "generator_version": "sha256:7b4bf31b9f2a6027cf1dd74a938bc236cab8d002363a3245ab7e7b49abf3eb5e",
+        "rights_policy_sha256": "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be"
+      },
+      "rights_lane": "research"
+    },
+    "record": {
+      "candidate_prediction": {
+        "authoritative": false,
+        "expected_verdict": "match",
+        "hypothesis": "spike trains and action agree exactly",
+        "source": "generator"
+      },
+      "dataset": "hardware-parity-spike-trajectories",
+      "generator": {
+        "may_certify_oracle_result": false,
+        "model": "deterministic-stdlib-catalog",
+        "name": "synthetic-factory.hardware_parity.scenario_catalog",
+        "note": "Scenarios in this fixture are authored by a deterministic in-repo catalog, not by a language model. Whoever authors them, the generator block never supplies result fields.",
+        "produced": [
+          "scenario",
+          "intervention",
+          "candidate_prediction"
+        ],
+        "role": "proposes test configurations and perturbations"
+      },
+      "id": "hp-representable-margin-r01",
+      "intervention": null,
+      "meta": {
+        "factory": "hardware-parity-spike-trajectories",
+        "round": 1
+      },
+      "oracle": {
+        "deployment": {
+          "action": {
+            "counts": [
+              12,
+              6,
+              4,
+              2
+            ],
+            "index": 0,
+            "label": "hold",
+            "rule": "argmax_count"
+          },
+          "adapter": "spikenaut_q88_reference_model",
+          "arithmetic": {
+            "format": "Q8.8",
+            "saturation_events": 0
+          },
+          "determinism": {
+            "distinct_digests": 1,
+            "identical_repeats": true,
+            "meaning": "bit-determinism of this reference implementation; it is not evidence about run-to-run variability of physical hardware"
+          },
+          "execution_target": "fixed_point_reference_model",
+          "latency": {
+            "detail": "a datapath model has no physical latency to report",
+            "measured": false,
+            "modeled_steps": 12,
+            "reason_code": "LATENCY_NOT_MEASURED_REFERENCE_MODEL",
+            "value_ms": null
+          },
+          "membrane": {
+            "observable": true,
+            "trace": [
+              [
+                0.25,
+                0.0625,
+                0.25,
+                0.0625
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0,
+                0.3125
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ],
+              [
+                0.25,
+                0.0625,
+                0.25,
+                0.0625
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0,
+                0.3125
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ]
+            ],
+            "trace_q88_raw": [
+              [
+                64,
+                16,
+                64,
+                16
+              ],
+              [
+                0,
+                80,
+                16,
+                48
+              ],
+              [
+                64,
+                16,
+                80,
+                80
+              ],
+              [
+                0,
+                80,
+                0,
+                80
+              ],
+              [
+                64,
+                16,
+                80,
+                80
+              ],
+              [
+                0,
+                80,
+                16,
+                48
+              ],
+              [
+                64,
+                16,
+                64,
+                16
+              ],
+              [
+                0,
+                80,
+                16,
+                48
+              ],
+              [
+                64,
+                16,
+                80,
+                80
+              ],
+              [
+                0,
+                80,
+                0,
+                80
+              ],
+              [
+                64,
+                16,
+                80,
+                80
+              ],
+              [
+                0,
+                80,
+                16,
+                48
+              ]
+            ],
+            "units": "mV_model"
+          },
+          "output_digest": "sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a",
+          "quantization": {
+            "format": "Q8.8",
+            "fractional_bits": 8,
+            "max_abs_error": 0.0,
+            "mean_abs_error": 0.0,
+            "parameter_count": 24,
+            "parameters": [
+              {
+                "abs_error": 0.0,
+                "float": 0.5,
+                "parameter": "w_in[0][0]",
+                "q88_raw": 128,
+                "q88_value": 0.5,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.25,
+                "parameter": "w_in[0][1]",
+                "q88_raw": 64,
+                "q88_value": 0.25,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "w_in[0][2]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.25,
+                "parameter": "w_in[1][0]",
+                "q88_raw": 64,
+                "q88_value": 0.25,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.5,
+                "parameter": "w_in[1][1]",
+                "q88_raw": 128,
+                "q88_value": 0.5,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "w_in[1][2]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "w_in[2][0]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.25,
+                "parameter": "w_in[2][1]",
+                "q88_raw": 64,
+                "q88_value": 0.25,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.5,
+                "parameter": "w_in[2][2]",
+                "q88_raw": 128,
+                "q88_value": 0.5,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.125,
+                "parameter": "w_in[3][0]",
+                "q88_raw": 32,
+                "q88_value": 0.125,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.125,
+                "parameter": "w_in[3][1]",
+                "q88_raw": 32,
+                "q88_value": 0.125,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.125,
+                "parameter": "w_in[3][2]",
+                "q88_raw": 32,
+                "q88_value": 0.125,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0625,
+                "parameter": "bias[0]",
+                "q88_raw": 16,
+                "q88_value": 0.0625,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0625,
+                "parameter": "bias[1]",
+                "q88_raw": 16,
+                "q88_value": 0.0625,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0625,
+                "parameter": "bias[2]",
+                "q88_raw": 16,
+                "q88_value": 0.0625,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0625,
+                "parameter": "bias[3]",
+                "q88_raw": 16,
+                "q88_value": 0.0625,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.5625,
+                "parameter": "threshold[0]",
+                "q88_raw": 144,
+                "q88_value": 0.5625,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.75,
+                "parameter": "threshold[1]",
+                "q88_raw": 192,
+                "q88_value": 0.75,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.5625,
+                "parameter": "threshold[2]",
+                "q88_raw": 144,
+                "q88_value": 0.5625,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.375,
+                "parameter": "threshold[3]",
+                "q88_raw": 96,
+                "q88_value": 0.375,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "decay[0]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "decay[1]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "decay[2]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              },
+              {
+                "abs_error": 0.0,
+                "float": 0.0,
+                "parameter": "decay[3]",
+                "q88_raw": 0,
+                "q88_value": 0.0,
+                "saturated": false
+              }
+            ],
+            "representable_range": [
+              -128.0,
+              127.99609375
+            ],
+            "rounding": "half_away_from_zero",
+            "saturated_parameter_count": 0,
+            "saturation_policy": "saturate",
+            "signed": true,
+            "source_model_sha256": "sha256:78d433ceae2ac5aebddfb4b0d7d2d0f855f5499869f9b822223760e5bbfa8c08",
+            "step": 0.00390625,
+            "total_bits": 16,
+            "units": {
+              "decay": "ratio",
+              "threshold": "mV_model",
+              "weights": "dimensionless"
+            }
+          },
+          "repeat_digests": [
+            "sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a",
+            "sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a",
+            "sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a"
+          ],
+          "repeats": 3,
+          "runtime_class": "in_repo_reference",
+          "spike_events": [
+            {
+              "neuron_id": 0,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 3,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 1.0,
+              "t_step": 1
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 2.0,
+              "t_step": 2
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 2.0,
+              "t_step": 2
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 3.0,
+              "t_step": 3
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 3.0,
+              "t_step": 3
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 4.0,
+              "t_step": 4
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 4.0,
+              "t_step": 4
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 5.0,
+              "t_step": 5
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 3,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 7.0,
+              "t_step": 7
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 8.0,
+              "t_step": 8
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 8.0,
+              "t_step": 8
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 9.0,
+              "t_step": 9
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 9.0,
+              "t_step": 9
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 10.0,
+              "t_step": 10
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 10.0,
+              "t_step": 10
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 11.0,
+              "t_step": 11
+            }
+          ],
+          "spikes": [
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "environment": {
+          "fpga_hardware": {
+            "available": false,
+            "detail": "SPIKENAUT_FPGA_DEVICE is unset; no board is claimed and none is assumed",
+            "execution_target": "fpga_hardware",
+            "reason_code": "FPGA_DEVICE_NOT_DECLARED",
+            "runtime_class": "physical_hardware"
+          },
+          "note": "the availability probe is recorded on every record so a reader can tell an unexecuted hardware leg from an omitted one"
+        },
+        "identical_input_fixture": true,
+        "input_fixture": {
+          "channels": 3,
+          "dt_ms": 1.0,
+          "encoding": "binary_event_grid",
+          "name": "hp-representable-margin-stimulus",
+          "sha256": "sha256:cd84df149ff539e4f4fb4db54dec2bbd58f84a93f4e3028e330985a875517c1a",
+          "steps": 12
+        },
+        "pairing": "software_simulator <-> deployment_target",
+        "software": {
+          "action": {
+            "counts": [
+              12,
+              6,
+              4,
+              2
+            ],
+            "index": 0,
+            "label": "hold",
+            "rule": "argmax_count"
+          },
+          "adapter": "spikenaut_software_float",
+          "arithmetic": {
+            "format": "float64",
+            "saturation_events": 0
+          },
+          "determinism": {
+            "distinct_digests": 1,
+            "identical_repeats": true,
+            "meaning": "bit-determinism of this reference implementation; it is not evidence about run-to-run variability of physical hardware"
+          },
+          "execution_target": "software_float",
+          "latency": {
+            "detail": "wall-clock time of a Python simulator is not a hardware latency",
+            "measured": false,
+            "modeled_steps": 12,
+            "reason_code": "LATENCY_NOT_MEASURED_SOFTWARE",
+            "value_ms": null
+          },
+          "membrane": {
+            "observable": true,
+            "trace": [
+              [
+                0.25,
+                0.0625,
+                0.25,
+                0.0625
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0,
+                0.3125
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ],
+              [
+                0.25,
+                0.0625,
+                0.25,
+                0.0625
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0,
+                0.3125
+              ],
+              [
+                0.25,
+                0.0625,
+                0.3125,
+                0.3125
+              ],
+              [
+                0.0,
+                0.3125,
+                0.0625,
+                0.1875
+              ]
+            ],
+            "units": "mV_model"
+          },
+          "output_digest": "sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411",
+          "repeat_digests": [
+            "sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411",
+            "sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411",
+            "sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411"
+          ],
+          "repeats": 3,
+          "runtime_class": "in_repo_reference",
+          "spike_events": [
+            {
+              "neuron_id": 0,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 3,
+              "t_ms": 0.0,
+              "t_step": 0
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 1.0,
+              "t_step": 1
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 2.0,
+              "t_step": 2
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 2.0,
+              "t_step": 2
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 3.0,
+              "t_step": 3
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 3.0,
+              "t_step": 3
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 4.0,
+              "t_step": 4
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 4.0,
+              "t_step": 4
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 5.0,
+              "t_step": 5
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 3,
+              "t_ms": 6.0,
+              "t_step": 6
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 7.0,
+              "t_step": 7
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 8.0,
+              "t_step": 8
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 8.0,
+              "t_step": 8
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 9.0,
+              "t_step": 9
+            },
+            {
+              "neuron_id": 2,
+              "t_ms": 9.0,
+              "t_step": 9
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 10.0,
+              "t_step": 10
+            },
+            {
+              "neuron_id": 1,
+              "t_ms": 10.0,
+              "t_step": 10
+            },
+            {
+              "neuron_id": 0,
+              "t_ms": 11.0,
+              "t_step": 11
+            }
+          ],
+          "spikes": [
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "unavailable": []
+      },
+      "provenance": {
+        "catalog_authorship": {
+          "attestation": "Hardware-parity scenario catalogs were authored in a frontier-model session; every resulting record is research-only.",
+          "intended_use": "research_only",
+          "mode": "frontier_session",
+          "project_training_policy": "blocked"
+        },
+        "catalog_digest": "sha256:45574bf07b7e19892a4e507b896906320f7ecda938a7ea48df2038125985154e",
+        "contract_version": "1.0.0",
+        "generator": "synthetic-factory.hardware_parity.scenario_catalog",
+        "generator_version": "sha256:7b4bf31b9f2a6027cf1dd74a938bc236cab8d002363a3245ab7e7b49abf3eb5e",
+        "kind": "simulated",
+        "scenario_sha256": "sha256:fd01c63f22043a48f2f23cbf5f467fb1fbad2f96b9e10862eddc03fb17781f43",
+        "tool": "pipelines/hardware_parity.py",
+        "tool_version": "1.0.0",
+        "units": {
+          "latency": "ms",
+          "membrane": "mV_model",
+          "time": "ms",
+          "weights": "dimensionless"
+        }
+      },
+      "record_kind": "hardware_parity",
+      "result": {
+        "derived_from": [
+          "sha256:bf55a2dbb06107b4662b58a0671691851c1c2fbd59415bb4efc9407fa0b0d411",
+          "sha256:96e7938e0cc92209b83a29b3d8511100565e97e73049d780e1d9e2defc82b02a"
+        ],
+        "oracle_backed": true,
+        "parity": {
+          "action": {
+            "agree": true,
+            "decode_rule": "argmax_count",
+            "deployment": "hold",
+            "deployment_counts": [
+              12,
+              6,
+              4,
+              2
+            ],
+            "software": "hold",
+            "software_counts": [
+              12,
+              6,
+              4,
+              2
+            ]
+          },
+          "membrane": {
+            "max_abs_error": 0.0,
+            "mean_abs_error": 0.0,
+            "observable": true,
+            "samples": 48,
+            "tolerance": 0.015625,
+            "units": "mV_model",
+            "within_tolerance": true
+          },
+          "quantization": {
+            "available": true,
+            "format": "Q8.8",
+            "max_abs_error": 0.0,
+            "mean_abs_error": 0.0,
+            "parameter_count": 24,
+            "runtime_saturation_events": 0,
+            "saturated_parameter_count": 0,
+            "step": 0.00390625
+          },
+          "repeatability": {
+            "deployment": {
+              "distinct_digests": 1,
+              "identical_repeats": true,
+              "repeats": 3
+            },
+            "hardware_repeatability_measured": false,
+            "meaning": "bit-determinism of this reference implementation; it is not evidence about run-to-run variability of physical hardware",
+            "software": {
+              "distinct_digests": 1,
+              "identical_repeats": true,
+              "repeats": 3
+            }
+          },
+          "spike_bitmap": {
+            "agreement": 1.0,
+            "cells": 48,
+            "comparable": true,
+            "hamming_distance": 0,
+            "hardware_only_spikes": 0,
+            "hardware_spike_count": 24,
+            "jaccard": 1.0,
+            "matching_cells": 48,
+            "software_only_spikes": 0,
+            "software_spike_count": 24
+          },
+          "timing": {
+            "comparable": true,
+            "compared_neurons": 4,
+            "dt_ms": 1.0,
+            "max_abs_ms_error": 0.0,
+            "max_abs_step_error": 0,
+            "mean_abs_step_error": 0.0,
+            "neurons_firing_hardware_only": 0,
+            "neurons_firing_software_only": 0,
+            "unit": "timesteps"
+          },
+          "verdict_rule": "verdict is `mismatch` iff the spike bitmaps differ or the decoded actions differ; membrane, quantization, repeatability and latency findings are always carried as reason codes even when the verdict is `match`"
+        },
+        "reason_codes": [
+          "LATENCY_NOT_MEASURED",
+          "ORACLE_UNAVAILABLE",
+          "REPEATABILITY_UNPROVEN"
+        ],
+        "summary": "exactly representable margin: software float64 vs fixed_point_reference_model. spike bitmap agreement 1.0000, hamming 0, action 'hold' vs 'hold', max membrane error 0.0, verdict match.",
+        "verdict": "match"
+      },
+      "scenario": {
+        "description": "Every weight, bias and threshold is an exact multiple of 1/256 and the leak is zero, so the Q8.8 datapath has no rounding to do. This is the control case: if it ever diverges, the divergence is not quantization.",
+        "family": "hardware-parity-spike-trajectories",
+        "id": "hp-representable-margin",
+        "input_fixture": {
+          "channels": 3,
+          "dt_ms": 1.0,
+          "encoding": "binary_event_grid",
+          "name": "hp-representable-margin-stimulus",
+          "sha256": "sha256:cd84df149ff539e4f4fb4db54dec2bbd58f84a93f4e3028e330985a875517c1a",
+          "steps": 12
+        },
+        "model_float": {
+          "action_labels": [
+            "hold",
+            "advance",
+            "retreat",
+            "halt"
+          ],
+          "bias": [
+            0.0625,
+            0.0625,
+            0.0625,
+            0.0625
+          ],
+          "decay": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "dt_ms": 1.0,
+          "inputs": 3,
+          "name": "relay-gate-4",
+          "neurons": 4,
+          "refractory_steps": 0,
+          "reset": "subtract",
+          "threshold": [
+            0.5625,
+            0.75,
+            0.5625,
+            0.375
+          ],
+          "w_in": [
+            [
+              0.5,
+              0.25,
+              0.0
+            ],
+            [
+              0.25,
+              0.5,
+              0.0
+            ],
+            [
+              0.0,
+              0.25,
+              0.5
+            ],
+            [
+              0.125,
+              0.125,
+              0.125
+            ]
+          ],
+          "w_rec": null
+        },
+        "model_sha256": "sha256:78d433ceae2ac5aebddfb4b0d7d2d0f855f5499869f9b822223760e5bbfa8c08",
+        "name": "exactly representable margin",
+        "stimulus": {
+          "channels": 3,
+          "dt_ms": 1.0,
+          "encoding": "binary_event_grid",
+          "events": [
+            [
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              1
+            ],
+            [
+              1,
+              0,
+              0
+            ],
+            [
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              1
+            ],
+            [
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          "name": "hp-representable-margin-stimulus",
+          "steps": 12
+        },
+        "stress": "none"
+      },
+      "schema_version": "1.0.0",
+      "validation": {
+        "checks": [
+          "envelope_contract",
+          "identical_input_fixture",
+          "q88_conversion_reproducible",
+          "parity_metrics_recomputed_from_traces",
+          "verdict_consistent_with_traces"
+        ],
+        "status": "revalidate_on_read",
+        "validator": "pipelines/hardware_parity.py",
+        "validator_version": "1.0.0"
+      }
+    }
+  },
+  {
+    "mapping": {
+      "transform": {
+        "name": "curate_identity",
+        "version": "identity-provenance-v2"
+      },
+      "source": {
+        "path": "nir-cross-runtime-equivalence/batch-r01.jsonl",
+        "line": 1,
+        "sha256": "fc3b8e086cd8b8e95cd94c01e13217bd79a7292d53aae8e24cfa1119551f9a2e",
+        "hash_basis": "canonical-json-sha256",
+        "original": "{\"candidate_prediction\":{\"authoritative\":false,\"expected_verdict\":\"match\",\"hypothesis\":\"both runtimes agree exactly\",\"source\":\"generator\"},\"dataset\":\"nir-cross-runtime-equivalence\",\"generator\":{\"may_certify_oracle_result\":false,\"model\":\"deterministic-stdlib-catalog\",\"name\":\"synthetic-factory.nir_equivalence.graph_catalog\",\"note\":\"The catalog authors graphs. It never authors outputs: every event trace on a record comes from an interpreter and is re-executed during validation.\",\"produced\":[\"scenario\",\"intervention\",\"candidate_prediction\"],\"role\":\"proposes graphs, boundary values, and unsupported constructs\"},\"id\":\"nir-feedforward-threshold-r01\",\"intervention\":null,\"meta\":{\"factory\":\"nir-cross-runtime-equivalence\",\"round\":1},\"oracle\":{\"evidence_scope\":\"executed in-repo runtimes ['nir_reference_v1', 'nir_reference_v1_altorder']; nir-rs and the other upstream NIR runtimes were unavailable, so this record is evidence only about the runtimes and diagnostics that actually executed\",\"identical_input_fixture\":true,\"input_fixture\":{\"channels\":3,\"name\":\"nir-feedforward-threshold-stimulus\",\"sha256\":\"sha256:bf2476711e77cceb52ebe864d938c34fc9de0c3a18fa95cdb21c5dce53b39e4c\",\"steps\":10},\"pairing\":\"cross-runtime NIR execution\",\"runtimes\":[{\"conventions\":{\"cycle_break_order\":\"insertion\",\"delay_unit\":\"steps\",\"reset\":\"subtract\"},\"output_digest\":\"sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3\",\"outputs\":{\"evaluation_order\":[\"in\",\"fc\",\"thr\",\"out\"],\"final_membrane\":{},\"output_node\":\"out\",\"output_trace\":[[1.0,0.0],[0.0,1.0],[1.0,0.0],[0.0,0.0],[1.0,0.0],[0.0,1.0],[1.0,0.0],[0.0,0.0],[1.0,0.0],[0.0,1.0]],\"recurrent_edges\":[],\"spike_count\":8,\"spike_events\":[{\"channel\":0,\"t_step\":0},{\"channel\":1,\"t_step\":1},{\"channel\":0,\"t_step\":2},{\"channel\":0,\"t_step\":4},{\"channel\":1,\"t_step\":5},{\"channel\":0,\"t_step\":6},{\"channel\":0,\"t_step\":8},{\"channel\":1,\"t_step\":9}],\"steps\":10},\"roundtrip\":{\"adapter\":\"nir_reference_v1.nir_json\",\"canonical_stable\":true,\"parse_ok\":true,\"reason_code\":null,\"runtime\":\"nir_reference_v1\",\"structure_digest\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\",\"structure_stable\":true},\"runtime\":\"nir_reference_v1\",\"runtime_class\":\"in_repo_reference\",\"status\":\"executed\",\"supported_types\":[\"Affine\",\"Delay\",\"IF\",\"Input\",\"LI\",\"LIF\",\"Linear\",\"Output\",\"Threshold\"]},{\"conventions\":{\"cycle_break_order\":\"reverse_name\",\"delay_unit\":\"steps_minus_one\",\"reset\":\"zero\"},\"output_digest\":\"sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3\",\"outputs\":{\"evaluation_order\":[\"in\",\"fc\",\"thr\",\"out\"],\"final_membrane\":{},\"output_node\":\"out\",\"output_trace\":[[1.0,0.0],[0.0,1.0],[1.0,0.0],[0.0,0.0],[1.0,0.0],[0.0,1.0],[1.0,0.0],[0.0,0.0],[1.0,0.0],[0.0,1.0]],\"recurrent_edges\":[],\"spike_count\":8,\"spike_events\":[{\"channel\":0,\"t_step\":0},{\"channel\":1,\"t_step\":1},{\"channel\":0,\"t_step\":2},{\"channel\":0,\"t_step\":4},{\"channel\":1,\"t_step\":5},{\"channel\":0,\"t_step\":6},{\"channel\":0,\"t_step\":8},{\"channel\":1,\"t_step\":9}],\"steps\":10},\"roundtrip\":{\"adapter\":\"nir_reference_v1_altorder.nir_json\",\"canonical_stable\":true,\"parse_ok\":true,\"reason_code\":null,\"runtime\":\"nir_reference_v1_altorder\",\"structure_digest\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\",\"structure_stable\":true},\"runtime\":\"nir_reference_v1_altorder\",\"runtime_class\":\"in_repo_reference\",\"status\":\"executed\",\"supported_types\":[\"Affine\",\"Delay\",\"IF\",\"Input\",\"LIF\",\"Linear\",\"Output\",\"Threshold\"]},{\"conventions\":{\"cycle_break_order\":\"insertion\",\"delay_unit\":\"steps\",\"reset\":\"subtract\"},\"detail\":\"nir_rs is not installed in this environment; the authority-contract oracle for this family\",\"reason_code\":\"RUNTIME_NOT_INSTALLED\",\"runtime\":\"nir_rs\",\"runtime_class\":\"upstream_runtime\",\"status\":\"unavailable\",\"supported_types\":[\"Affine\",\"Delay\",\"IF\",\"Input\",\"LI\",\"LIF\",\"Linear\",\"Output\",\"Threshold\"]},{\"conventions\":{},\"detail\":\"nir_python is not installed in this environment; reference NIR serialization library\",\"reason_code\":\"RUNTIME_NOT_INSTALLED\",\"runtime\":\"nir_python\",\"runtime_class\":\"upstream_runtime\",\"status\":\"unavailable\",\"supported_types\":[]},{\"conventions\":{},\"detail\":\"nirtorch_snntorch is not installed in this environment; upstream-compatible execution backend\",\"reason_code\":\"RUNTIME_NOT_INSTALLED\",\"runtime\":\"nirtorch_snntorch\",\"runtime_class\":\"upstream_runtime\",\"status\":\"unavailable\",\"supported_types\":[]}]},\"provenance\":{\"catalog_authorship\":{\"attestation\":\"NIR cross-runtime graph catalogs were authored in a frontier-model session; every resulting record is research-only.\",\"intended_use\":\"research_only\",\"mode\":\"frontier_session\",\"project_training_policy\":\"blocked\"},\"catalog_digest\":\"sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73\",\"contract_version\":\"1.0.0\",\"generator\":\"synthetic-factory.nir_equivalence.graph_catalog\",\"generator_version\":\"sha256:7cc7ea221c8aed3ccba93841d0a6525384d1de250f64bd35aa1880b843d9f9a5\",\"kind\":\"simulated\",\"scenario_sha256\":\"sha256:22b7c990bae0882163908ec999bfc8a80ac412605c265e25d4bf5c53d53eef37\",\"tool\":\"pipelines/nir_equivalence.py\",\"tool_version\":\"1.0.0\",\"units\":{\"dt\":\"s\",\"membrane\":\"V_model\",\"time\":\"timesteps\"}},\"record_kind\":\"nir_equivalence\",\"result\":{\"comparison\":{\"attribution\":{\"basis\":\"declared convention differences that this graph actually exercises; a candidate explanation for the observed divergence, not a proven cause\",\"candidate_reason_codes\":[],\"relevant_conventions\":[]},\"convention_delta\":[{\"convention\":\"cycle_break_order\",\"values\":{\"nir_reference_v1\":\"insertion\",\"nir_reference_v1_altorder\":\"reverse_name\"}},{\"convention\":\"delay_unit\",\"values\":{\"nir_reference_v1\":\"steps\",\"nir_reference_v1_altorder\":\"steps_minus_one\"}},{\"convention\":\"reset\",\"values\":{\"nir_reference_v1\":\"subtract\",\"nir_reference_v1_altorder\":\"zero\"}}],\"executed_count\":2,\"executed_runtimes\":[\"nir_reference_v1\",\"nir_reference_v1_altorder\"],\"output_parity\":{\"agree\":true,\"comparable\":true,\"pairs\":[{\"a\":\"nir_reference_v1\",\"agree\":true,\"b\":\"nir_reference_v1_altorder\",\"digest_a\":\"sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3\",\"digest_b\":\"sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3\",\"first_divergent_step\":null,\"max_abs_error\":0.0,\"max_abs_state_error\":0.0,\"reason_codes\":[],\"shape_match\":true,\"spike_count_a\":8,\"spike_count_b\":8,\"state_agree\":true,\"state_comparable\":true}],\"tolerance\":1e-09},\"parse_write_parity\":{\"agree\":true,\"per_runtime\":{\"nir_reference_v1\":{\"adapter\":\"nir_reference_v1.nir_json\",\"canonical_stable\":true,\"parse_ok\":true,\"reason_code\":null,\"runtime\":\"nir_reference_v1\",\"structure_digest\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\",\"structure_stable\":true},\"nir_reference_v1_altorder\":{\"adapter\":\"nir_reference_v1_altorder.nir_json\",\"canonical_stable\":true,\"parse_ok\":true,\"reason_code\":null,\"runtime\":\"nir_reference_v1_altorder\",\"structure_digest\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\",\"structure_stable\":true}}},\"state_parity\":{\"agree\":true,\"comparable\":true,\"note\":\"internal membrane state at the end of the window. It can diverge while the event outputs agree, which means the agreement may not survive a longer stimulus\"},\"structure_parity\":{\"agree\":true,\"declared\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\",\"digests\":{\"nir_reference_v1\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\",\"nir_reference_v1_altorder\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\"}},\"unavailable\":[{\"detail\":\"nir_rs is not installed in this environment; the authority-contract oracle for this family\",\"reason_code\":\"RUNTIME_NOT_INSTALLED\",\"runtime\":\"nir_rs\",\"runtime_class\":\"upstream_runtime\"},{\"detail\":\"nir_python is not installed in this environment; reference NIR serialization library\",\"reason_code\":\"RUNTIME_NOT_INSTALLED\",\"runtime\":\"nir_python\",\"runtime_class\":\"upstream_runtime\"},{\"detail\":\"nirtorch_snntorch is not installed in this environment; upstream-compatible execution backend\",\"reason_code\":\"RUNTIME_NOT_INSTALLED\",\"runtime\":\"nirtorch_snntorch\",\"runtime_class\":\"upstream_runtime\"}],\"unsupported\":[]},\"derived_from\":[{\"digest\":\"sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3\",\"runtime\":\"nir_reference_v1\",\"status\":\"executed\"},{\"digest\":\"sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3\",\"runtime\":\"nir_reference_v1_altorder\",\"status\":\"executed\"},{\"digest\":\"sha256:b0ced75855c33dce72bc9ef8028e6b2c29c603ef84c54020d6305c8c636680f3\",\"runtime\":\"nir_rs\",\"status\":\"unavailable\"},{\"digest\":\"sha256:d8ded76e85cbba919876030e8d3bdaeb9fcccad838e8d2bb47564e4bcf4f05ca\",\"runtime\":\"nir_python\",\"status\":\"unavailable\"},{\"digest\":\"sha256:e029a85af54ba7fdf9d3741d3ff29396679ad07e83b68fdfeca676004d882b7f\",\"runtime\":\"nirtorch_snntorch\",\"status\":\"unavailable\"}],\"oracle_backed\":true,\"reason_codes\":[\"ORACLE_UNAVAILABLE\"],\"summary\":\"stateless feed-forward threshold: executed on [nir_reference_v1, nir_reference_v1_altorder]. spike counts 8 vs 8, first divergent step None, max abs error 0.0. verdict match.\",\"verdict\":\"match\"},\"scenario\":{\"class\":\"feed_forward\",\"description\":\"Affine followed by a stateless Threshold. No membrane, no reset, no delay and no cycle, so none of the conventions the two runtimes differ on can apply. This is the equivalence control.\",\"family\":\"nir-cross-runtime-equivalence\",\"graph\":{\"dt_s\":0.001,\"edges\":[[\"in\",\"fc\"],[\"fc\",\"thr\"],[\"thr\",\"out\"]],\"name\":\"ff-threshold\",\"nodes\":{\"fc\":{\"bias\":[0.0,0.25],\"size\":2,\"type\":\"Affine\",\"weight\":[[1.0,0.5,0.0],[0.0,0.5,1.0]]},\"in\":{\"shape\":[3],\"size\":3,\"type\":\"Input\"},\"out\":{\"size\":2,\"type\":\"Output\"},\"thr\":{\"size\":2,\"threshold\":1.0,\"type\":\"Threshold\"}}},\"graph_sha256\":\"sha256:7b0dc3f9cdcf4c18c3db92ccea489cd9bc72d55ff5c1e6435f81290d1c79c7d0\",\"id\":\"nir-feedforward-threshold\",\"input_fixture\":{\"channels\":3,\"name\":\"nir-feedforward-threshold-stimulus\",\"sha256\":\"sha256:bf2476711e77cceb52ebe864d938c34fc9de0c3a18fa95cdb21c5dce53b39e4c\",\"steps\":10},\"name\":\"stateless feed-forward threshold\",\"stimulus\":{\"channels\":3,\"encoding\":\"binary_event_grid\",\"events\":[[1.0,1.0,0.0],[0.0,0.0,1.0],[1.0,0.0,0.0],[0.0,1.0,0.0],[1.0,0.0,0.0],[0.0,0.0,1.0],[1.0,1.0,0.0],[0.0,0.0,0.0],[1.0,0.0,0.0],[0.0,1.0,1.0]],\"name\":\"nir-feedforward-threshold-stimulus\",\"steps\":10},\"structure_digest\":\"sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753\"},\"schema_version\":\"1.0.0\",\"validation\":{\"checks\":[\"envelope_contract\",\"structure_digest_recomputed_from_graph\",\"in_repo_runtime_outputs_re_executed\",\"comparison_recomputed_from_outputs\",\"divergence_preserved\"],\"status\":\"revalidate_on_read\",\"validator\":\"pipelines/nir_equivalence.py\",\"validator_version\":\"1.0.0\"}}"
+      },
+      "factory": "nir-cross-runtime-equivalence",
+      "record_kind": "nir_equivalence",
+      "original_ids": [
+        {
+          "path": "/id",
+          "value": "nir-feedforward-threshold-r01"
+        }
+      ],
+      "path_id": "nir-cross-runtime-equivalence",
+      "factory_id": "nir-cross-runtime-equivalence",
+      "identity_authoritative": true,
+      "provenance_contract": "preserve_native_parity_envelope",
+      "registry": {
+        "schema_version": "factory-registry-v0.4",
+        "sha256": "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94"
+      },
+      "action": "retained",
+      "reason_codes": [
+        "identity.preserved",
+        "provenance.preserved"
+      ],
+      "output_id": "nir-feedforward-threshold-r01",
+      "output_sha256": "fc3b8e086cd8b8e95cd94c01e13217bd79a7292d53aae8e24cfa1119551f9a2e",
+      "id_mappings": [
+        {
+          "owner_path": "/",
+          "output_id": "nir-feedforward-threshold-r01"
+        }
+      ],
+      "provenance_mappings": [],
+      "parity_authority": {
+        "policy_sha256": "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b",
+        "catalog_id": "synthetic-factory.nir_equivalence.graph_catalog",
+        "catalog_sha256": "sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73",
+        "generator_version": "sha256:7cc7ea221c8aed3ccba93841d0a6525384d1de250f64bd35aa1880b843d9f9a5",
+        "source_type": "frontier_session",
+        "intended_use": "research_only",
+        "project_training_policy": "blocked",
+        "training_ready_policy": "never"
+      },
+      "rights": {
+        "authority": "native",
+        "rights_profile_id": "native-parity-research-only-v1",
+        "intended_use": "research_only",
+        "project_training_policy": "blocked",
+        "training_ready_policy": "never",
+        "research_retention_status": "allowed",
+        "research_evaluation_status": "allowed",
+        "redistribution_status": "unresolved",
+        "provider_training_status": "unresolved",
+        "weight_publication_status": "unresolved",
+        "reason_codes": [
+          "NATIVE_PARITY_RESEARCH_ONLY"
+        ],
+        "eligible_training_candidate": false,
+        "ineligibility_reasons": [],
+        "source_sha256": "sha256:fc3b8e086cd8b8e95cd94c01e13217bd79a7292d53aae8e24cfa1119551f9a2e",
+        "factory_registry_sha256": "sha256:7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94",
+        "parity_policy_sha256": "sha256:045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b",
+        "catalog_id": "synthetic-factory.nir_equivalence.graph_catalog",
+        "catalog_sha256": "sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73",
+        "generator_version": "sha256:7cc7ea221c8aed3ccba93841d0a6525384d1de250f64bd35aa1880b843d9f9a5",
+        "rights_policy_sha256": "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be"
+      },
+      "rights_lane": "research"
+    },
+    "record": {
+      "candidate_prediction": {
+        "authoritative": false,
+        "expected_verdict": "match",
+        "hypothesis": "both runtimes agree exactly",
+        "source": "generator"
+      },
+      "dataset": "nir-cross-runtime-equivalence",
+      "generator": {
+        "may_certify_oracle_result": false,
+        "model": "deterministic-stdlib-catalog",
+        "name": "synthetic-factory.nir_equivalence.graph_catalog",
+        "note": "The catalog authors graphs. It never authors outputs: every event trace on a record comes from an interpreter and is re-executed during validation.",
+        "produced": [
+          "scenario",
+          "intervention",
+          "candidate_prediction"
+        ],
+        "role": "proposes graphs, boundary values, and unsupported constructs"
+      },
+      "id": "nir-feedforward-threshold-r01",
+      "intervention": null,
+      "meta": {
+        "factory": "nir-cross-runtime-equivalence",
+        "round": 1
+      },
+      "oracle": {
+        "evidence_scope": "executed in-repo runtimes ['nir_reference_v1', 'nir_reference_v1_altorder']; nir-rs and the other upstream NIR runtimes were unavailable, so this record is evidence only about the runtimes and diagnostics that actually executed",
+        "identical_input_fixture": true,
+        "input_fixture": {
+          "channels": 3,
+          "name": "nir-feedforward-threshold-stimulus",
+          "sha256": "sha256:bf2476711e77cceb52ebe864d938c34fc9de0c3a18fa95cdb21c5dce53b39e4c",
+          "steps": 10
+        },
+        "pairing": "cross-runtime NIR execution",
+        "runtimes": [
+          {
+            "conventions": {
+              "cycle_break_order": "insertion",
+              "delay_unit": "steps",
+              "reset": "subtract"
+            },
+            "output_digest": "sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3",
+            "outputs": {
+              "evaluation_order": [
+                "in",
+                "fc",
+                "thr",
+                "out"
+              ],
+              "final_membrane": {},
+              "output_node": "out",
+              "output_trace": [
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ]
+              ],
+              "recurrent_edges": [],
+              "spike_count": 8,
+              "spike_events": [
+                {
+                  "channel": 0,
+                  "t_step": 0
+                },
+                {
+                  "channel": 1,
+                  "t_step": 1
+                },
+                {
+                  "channel": 0,
+                  "t_step": 2
+                },
+                {
+                  "channel": 0,
+                  "t_step": 4
+                },
+                {
+                  "channel": 1,
+                  "t_step": 5
+                },
+                {
+                  "channel": 0,
+                  "t_step": 6
+                },
+                {
+                  "channel": 0,
+                  "t_step": 8
+                },
+                {
+                  "channel": 1,
+                  "t_step": 9
+                }
+              ],
+              "steps": 10
+            },
+            "roundtrip": {
+              "adapter": "nir_reference_v1.nir_json",
+              "canonical_stable": true,
+              "parse_ok": true,
+              "reason_code": null,
+              "runtime": "nir_reference_v1",
+              "structure_digest": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753",
+              "structure_stable": true
+            },
+            "runtime": "nir_reference_v1",
+            "runtime_class": "in_repo_reference",
+            "status": "executed",
+            "supported_types": [
+              "Affine",
+              "Delay",
+              "IF",
+              "Input",
+              "LI",
+              "LIF",
+              "Linear",
+              "Output",
+              "Threshold"
+            ]
+          },
+          {
+            "conventions": {
+              "cycle_break_order": "reverse_name",
+              "delay_unit": "steps_minus_one",
+              "reset": "zero"
+            },
+            "output_digest": "sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3",
+            "outputs": {
+              "evaluation_order": [
+                "in",
+                "fc",
+                "thr",
+                "out"
+              ],
+              "final_membrane": {},
+              "output_node": "out",
+              "output_trace": [
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0
+                ]
+              ],
+              "recurrent_edges": [],
+              "spike_count": 8,
+              "spike_events": [
+                {
+                  "channel": 0,
+                  "t_step": 0
+                },
+                {
+                  "channel": 1,
+                  "t_step": 1
+                },
+                {
+                  "channel": 0,
+                  "t_step": 2
+                },
+                {
+                  "channel": 0,
+                  "t_step": 4
+                },
+                {
+                  "channel": 1,
+                  "t_step": 5
+                },
+                {
+                  "channel": 0,
+                  "t_step": 6
+                },
+                {
+                  "channel": 0,
+                  "t_step": 8
+                },
+                {
+                  "channel": 1,
+                  "t_step": 9
+                }
+              ],
+              "steps": 10
+            },
+            "roundtrip": {
+              "adapter": "nir_reference_v1_altorder.nir_json",
+              "canonical_stable": true,
+              "parse_ok": true,
+              "reason_code": null,
+              "runtime": "nir_reference_v1_altorder",
+              "structure_digest": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753",
+              "structure_stable": true
+            },
+            "runtime": "nir_reference_v1_altorder",
+            "runtime_class": "in_repo_reference",
+            "status": "executed",
+            "supported_types": [
+              "Affine",
+              "Delay",
+              "IF",
+              "Input",
+              "LIF",
+              "Linear",
+              "Output",
+              "Threshold"
+            ]
+          },
+          {
+            "conventions": {
+              "cycle_break_order": "insertion",
+              "delay_unit": "steps",
+              "reset": "subtract"
+            },
+            "detail": "nir_rs is not installed in this environment; the authority-contract oracle for this family",
+            "reason_code": "RUNTIME_NOT_INSTALLED",
+            "runtime": "nir_rs",
+            "runtime_class": "upstream_runtime",
+            "status": "unavailable",
+            "supported_types": [
+              "Affine",
+              "Delay",
+              "IF",
+              "Input",
+              "LI",
+              "LIF",
+              "Linear",
+              "Output",
+              "Threshold"
+            ]
+          },
+          {
+            "conventions": {},
+            "detail": "nir_python is not installed in this environment; reference NIR serialization library",
+            "reason_code": "RUNTIME_NOT_INSTALLED",
+            "runtime": "nir_python",
+            "runtime_class": "upstream_runtime",
+            "status": "unavailable",
+            "supported_types": []
+          },
+          {
+            "conventions": {},
+            "detail": "nirtorch_snntorch is not installed in this environment; upstream-compatible execution backend",
+            "reason_code": "RUNTIME_NOT_INSTALLED",
+            "runtime": "nirtorch_snntorch",
+            "runtime_class": "upstream_runtime",
+            "status": "unavailable",
+            "supported_types": []
+          }
+        ]
+      },
+      "provenance": {
+        "catalog_authorship": {
+          "attestation": "NIR cross-runtime graph catalogs were authored in a frontier-model session; every resulting record is research-only.",
+          "intended_use": "research_only",
+          "mode": "frontier_session",
+          "project_training_policy": "blocked"
+        },
+        "catalog_digest": "sha256:d51cadb6492baa2d96b38f06a817eb76c26a49dabe59868587d7aab7c9882b73",
+        "contract_version": "1.0.0",
+        "generator": "synthetic-factory.nir_equivalence.graph_catalog",
+        "generator_version": "sha256:7cc7ea221c8aed3ccba93841d0a6525384d1de250f64bd35aa1880b843d9f9a5",
+        "kind": "simulated",
+        "scenario_sha256": "sha256:22b7c990bae0882163908ec999bfc8a80ac412605c265e25d4bf5c53d53eef37",
+        "tool": "pipelines/nir_equivalence.py",
+        "tool_version": "1.0.0",
+        "units": {
+          "dt": "s",
+          "membrane": "V_model",
+          "time": "timesteps"
+        }
+      },
+      "record_kind": "nir_equivalence",
+      "result": {
+        "comparison": {
+          "attribution": {
+            "basis": "declared convention differences that this graph actually exercises; a candidate explanation for the observed divergence, not a proven cause",
+            "candidate_reason_codes": [],
+            "relevant_conventions": []
+          },
+          "convention_delta": [
+            {
+              "convention": "cycle_break_order",
+              "values": {
+                "nir_reference_v1": "insertion",
+                "nir_reference_v1_altorder": "reverse_name"
+              }
+            },
+            {
+              "convention": "delay_unit",
+              "values": {
+                "nir_reference_v1": "steps",
+                "nir_reference_v1_altorder": "steps_minus_one"
+              }
+            },
+            {
+              "convention": "reset",
+              "values": {
+                "nir_reference_v1": "subtract",
+                "nir_reference_v1_altorder": "zero"
+              }
+            }
+          ],
+          "executed_count": 2,
+          "executed_runtimes": [
+            "nir_reference_v1",
+            "nir_reference_v1_altorder"
+          ],
+          "output_parity": {
+            "agree": true,
+            "comparable": true,
+            "pairs": [
+              {
+                "a": "nir_reference_v1",
+                "agree": true,
+                "b": "nir_reference_v1_altorder",
+                "digest_a": "sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3",
+                "digest_b": "sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3",
+                "first_divergent_step": null,
+                "max_abs_error": 0.0,
+                "max_abs_state_error": 0.0,
+                "reason_codes": [],
+                "shape_match": true,
+                "spike_count_a": 8,
+                "spike_count_b": 8,
+                "state_agree": true,
+                "state_comparable": true
+              }
+            ],
+            "tolerance": 1e-09
+          },
+          "parse_write_parity": {
+            "agree": true,
+            "per_runtime": {
+              "nir_reference_v1": {
+                "adapter": "nir_reference_v1.nir_json",
+                "canonical_stable": true,
+                "parse_ok": true,
+                "reason_code": null,
+                "runtime": "nir_reference_v1",
+                "structure_digest": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753",
+                "structure_stable": true
+              },
+              "nir_reference_v1_altorder": {
+                "adapter": "nir_reference_v1_altorder.nir_json",
+                "canonical_stable": true,
+                "parse_ok": true,
+                "reason_code": null,
+                "runtime": "nir_reference_v1_altorder",
+                "structure_digest": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753",
+                "structure_stable": true
+              }
+            }
+          },
+          "state_parity": {
+            "agree": true,
+            "comparable": true,
+            "note": "internal membrane state at the end of the window. It can diverge while the event outputs agree, which means the agreement may not survive a longer stimulus"
+          },
+          "structure_parity": {
+            "agree": true,
+            "declared": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753",
+            "digests": {
+              "nir_reference_v1": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753",
+              "nir_reference_v1_altorder": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753"
+            }
+          },
+          "unavailable": [
+            {
+              "detail": "nir_rs is not installed in this environment; the authority-contract oracle for this family",
+              "reason_code": "RUNTIME_NOT_INSTALLED",
+              "runtime": "nir_rs",
+              "runtime_class": "upstream_runtime"
+            },
+            {
+              "detail": "nir_python is not installed in this environment; reference NIR serialization library",
+              "reason_code": "RUNTIME_NOT_INSTALLED",
+              "runtime": "nir_python",
+              "runtime_class": "upstream_runtime"
+            },
+            {
+              "detail": "nirtorch_snntorch is not installed in this environment; upstream-compatible execution backend",
+              "reason_code": "RUNTIME_NOT_INSTALLED",
+              "runtime": "nirtorch_snntorch",
+              "runtime_class": "upstream_runtime"
+            }
+          ],
+          "unsupported": []
+        },
+        "derived_from": [
+          {
+            "digest": "sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3",
+            "runtime": "nir_reference_v1",
+            "status": "executed"
+          },
+          {
+            "digest": "sha256:f205e4f72340d21ca5ec47be581282ae981a3f03cbde43f154353d9f2cad1ca3",
+            "runtime": "nir_reference_v1_altorder",
+            "status": "executed"
+          },
+          {
+            "digest": "sha256:b0ced75855c33dce72bc9ef8028e6b2c29c603ef84c54020d6305c8c636680f3",
+            "runtime": "nir_rs",
+            "status": "unavailable"
+          },
+          {
+            "digest": "sha256:d8ded76e85cbba919876030e8d3bdaeb9fcccad838e8d2bb47564e4bcf4f05ca",
+            "runtime": "nir_python",
+            "status": "unavailable"
+          },
+          {
+            "digest": "sha256:e029a85af54ba7fdf9d3741d3ff29396679ad07e83b68fdfeca676004d882b7f",
+            "runtime": "nirtorch_snntorch",
+            "status": "unavailable"
+          }
+        ],
+        "oracle_backed": true,
+        "reason_codes": [
+          "ORACLE_UNAVAILABLE"
+        ],
+        "summary": "stateless feed-forward threshold: executed on [nir_reference_v1, nir_reference_v1_altorder]. spike counts 8 vs 8, first divergent step None, max abs error 0.0. verdict match.",
+        "verdict": "match"
+      },
+      "scenario": {
+        "class": "feed_forward",
+        "description": "Affine followed by a stateless Threshold. No membrane, no reset, no delay and no cycle, so none of the conventions the two runtimes differ on can apply. This is the equivalence control.",
+        "family": "nir-cross-runtime-equivalence",
+        "graph": {
+          "dt_s": 0.001,
+          "edges": [
+            [
+              "in",
+              "fc"
+            ],
+            [
+              "fc",
+              "thr"
+            ],
+            [
+              "thr",
+              "out"
+            ]
+          ],
+          "name": "ff-threshold",
+          "nodes": {
+            "fc": {
+              "bias": [
+                0.0,
+                0.25
+              ],
+              "size": 2,
+              "type": "Affine",
+              "weight": [
+                [
+                  1.0,
+                  0.5,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.5,
+                  1.0
+                ]
+              ]
+            },
+            "in": {
+              "shape": [
+                3
+              ],
+              "size": 3,
+              "type": "Input"
+            },
+            "out": {
+              "size": 2,
+              "type": "Output"
+            },
+            "thr": {
+              "size": 2,
+              "threshold": 1.0,
+              "type": "Threshold"
+            }
+          }
+        },
+        "graph_sha256": "sha256:7b0dc3f9cdcf4c18c3db92ccea489cd9bc72d55ff5c1e6435f81290d1c79c7d0",
+        "id": "nir-feedforward-threshold",
+        "input_fixture": {
+          "channels": 3,
+          "name": "nir-feedforward-threshold-stimulus",
+          "sha256": "sha256:bf2476711e77cceb52ebe864d938c34fc9de0c3a18fa95cdb21c5dce53b39e4c",
+          "steps": 10
+        },
+        "name": "stateless feed-forward threshold",
+        "stimulus": {
+          "channels": 3,
+          "encoding": "binary_event_grid",
+          "events": [
+            [
+              1.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "name": "nir-feedforward-threshold-stimulus",
+          "steps": 10
+        },
+        "structure_digest": "sha256:e6d08b6fc0d8b5b946ec41d3e289a6b8427b61171136c9d50b20fb6e9c685753"
+      },
+      "schema_version": "1.0.0",
+      "validation": {
+        "checks": [
+          "envelope_contract",
+          "structure_digest_recomputed_from_graph",
+          "in_repo_runtime_outputs_re_executed",
+          "comparison_recomputed_from_outputs",
+          "divergence_preserved"
+        ],
+        "status": "revalidate_on_read",
+        "validator": "pipelines/nir_equivalence.py",
+        "validator_version": "1.0.0"
+      }
+    }
+  }
+]

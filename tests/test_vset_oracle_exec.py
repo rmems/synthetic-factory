@@ -10,22 +10,24 @@ import tempfile
 import unittest
 from pathlib import Path
 
-_TESTS = Path(__file__).resolve().parent
-if str(_TESTS) not in sys.path:
-    sys.path.insert(0, str(_TESTS))
+from pipelines import vset_oracle_exec as oracle_exec
+from pipelines import vset_oracle_route as route
+from tests.vset_testutil import ACCEPT, MANIFEST, PACK, REJECT, vset
+from tests.vset_testutil import codes as _codes
+from tests.vset_testutil import load_record as _load
 
-from vset_testutil import (  # noqa: E402
-    ACCEPT,
-    MANIFEST,
-    PACK,
-    REJECT,
-    codes as _codes,
-    load_record as _load,
-    vset,
-)
-import vset_oracle_route as route  # noqa: E402
 
 class OracleExecutionTests(unittest.TestCase):
+    def test_patched_tree_hash_includes_bytecode_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
+            bytecode = root / "module.pyc"
+            bytecode.write_bytes(b"first")
+            first = oracle_exec._tree_hash(root)
+            bytecode.write_bytes(b"second")
+            self.assertNotEqual(oracle_exec._tree_hash(root), first)
+
     def test_pack_snapshot_matches_accepted_fixtures(self) -> None:
         digest = vset.pack_snapshot_hash(PACK)
         for path in sorted(ACCEPT.glob("*.json")):
@@ -56,7 +58,7 @@ class OracleExecutionTests(unittest.TestCase):
     def test_validated_issue_patch_oracle_executes(self) -> None:
         record = _load(ACCEPT / "issue-patch-validated.json")
         errors, execution = vset.validate_record_with_oracle(record, PACK)
-        self.assertEqual(_codes(errors), [])
+        self.assertEqual(_codes(errors), [], [str(error) for error in errors])
         self.assertIsNotNone(execution)
         if execution is None:
             self.fail("expected an oracle execution report")
@@ -72,14 +74,14 @@ class OracleExecutionTests(unittest.TestCase):
                 errors, execution = vset.validate_record_with_oracle(
                     _load(ACCEPT / name), PACK
                 )
-                self.assertEqual(_codes(errors), [])
+                self.assertEqual(_codes(errors), [], [str(error) for error in errors])
                 self.assertTrue(execution["reference"]["ok"])
                 self.assertTrue(execution["hidden"]["ok"])
 
     def test_provisional_runs_reference_without_claiming_validated(self) -> None:
         record = _load(ACCEPT / "provisional.json")
         errors, execution = vset.validate_record_with_oracle(record, PACK)
-        self.assertEqual(_codes(errors), [])
+        self.assertEqual(_codes(errors), [], [str(error) for error in errors])
         self.assertTrue(execution["reference"]["ok"])
         self.assertIsNone(execution["hidden"])
         self.assertEqual(record["oracle"]["status"], "provisional")
@@ -87,7 +89,7 @@ class OracleExecutionTests(unittest.TestCase):
     def test_invalid_impossible_is_measured_without_self_certifying(self) -> None:
         record = _load(ACCEPT / "invalid-impossible.json")
         errors, execution = vset.validate_record_with_oracle(record, PACK)
-        self.assertEqual(_codes(errors), [])
+        self.assertEqual(_codes(errors), [], [str(error) for error in errors])
         self.assertIsNone(execution)
         self.assertEqual(record["curation"]["reason_codes"], ["vset.impossible_task"])
 
@@ -96,6 +98,9 @@ class OracleExecutionTests(unittest.TestCase):
         del record["payload"]["patch"]
         errors, execution = vset.validate_record_with_oracle(record, PACK)
         self.assertIn("vset.oracle_execution_mismatch", _codes(errors))
+        self.assertIsNotNone(execution, [str(error) for error in errors])
+        if execution is None:
+            self.fail("expected an oracle execution report")
         self.assertFalse(execution["hidden"]["ok"])
 
     def test_hidden_pass_is_meaningless_when_oracle_is_self_certified(self) -> None:
@@ -174,6 +179,46 @@ class OracleExecutionTests(unittest.TestCase):
         self.assertFalse(report["fail_first"][0]["ok"])
         self.assertTrue(report["reference"]["ok"], report["reference"])
         self.assertTrue(report["hidden"]["ok"], report["hidden"])
+
+    def test_graded_tree_hash_excludes_suite_files_planted_before_the_patch(self) -> None:
+        source = (
+            "from pathlib import Path\n"
+            "Path('tests/helper.py').write_text('VALUE = 2\\n')\n"
+            "VALUE = 1\n"
+        )
+        suite = (
+            "import unittest\nimport counter\nclass T(unittest.TestCase):\n"
+            "    def test_value(self):\n        self.assertEqual(counter.VALUE, 1)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "src" / "counter.py").write_text(source, encoding="utf-8")
+            (pack / "tests" / "hidden.py").write_text(suite, encoding="utf-8")
+            report = vset.run_oracle(
+                pack,
+                patch={"files": {"src/counter.py": "VALUE = 1\n"}},
+                reference_tests=[],
+                hidden_suite={"tests": ["tests/hidden.py"], "fail_first": [None]},
+            )
+        self.assertNotEqual(report["hidden"]["graded_tree_hash"], report["patched_tree_hash"])
+
+    def test_suite_import_system_exit_is_error_not_abort(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "src" / "counter.py").write_text("VALUE = 1\n", encoding="utf-8")
+            (pack / "tests" / "reference.py").write_text(
+                "import sys\ntry:\n    import slug\nexcept ImportError:\n    sys.exit(3)\n"
+                "import unittest\nclass T(unittest.TestCase):\n"
+                "    def test_value(self):\n        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            report = vset.run_oracle(pack, reference_tests=["tests/reference.py"])
+        self.assertFalse(report["reference"]["ok"])
+        self.assertEqual(report["reference"]["tests"][0]["status"], "ERROR")
 
     def test_routed_names_drop_parent_shadows(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

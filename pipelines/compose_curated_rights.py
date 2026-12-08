@@ -9,28 +9,29 @@ not a sixth transform. Tampered or missing envelopes fail the compose run.
 from __future__ import annotations
 
 import sys
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("compose_curated_rights")
     from .compose_contract import ACTION_RETAINED, ComposeError
-    from .curate_identity_registry import default_registry
-    from .curate_identity_json import sha256_json
-    from .curate_identity import _hash_verified_manifest_source
     from .compose_curated_context import SourceCoordinates
     from .compose_curated_identity import _compose_identity_stage_with_source
+    from .curate_identity import hash_verified_manifest_source
+    from .curate_identity_json import sha256_json
+    from .curate_identity_registry import default_registry
     from .rights_mapping import RightsPolicyError
     from .rights_record import (
-        BoundRights,
-        procedural_eligibility,
         ENVELOPE_FIELD,
         LANE_FIELD,
         LANE_RESEARCH,
         LANE_TRAINING,
+        BoundRights,
         envelope_lane,
         identity_envelope,
+        procedural_eligibility,
         verify_bound_envelope,
     )
 else:
@@ -38,21 +39,21 @@ else:
         "compose_curated_rights"
     )
     from compose_contract import ACTION_RETAINED, ComposeError
-    from curate_identity_registry import default_registry
-    from curate_identity_json import sha256_json
-    from curate_identity import _hash_verified_manifest_source
     from compose_curated_context import SourceCoordinates
     from compose_curated_identity import _compose_identity_stage_with_source
+    from curate_identity import hash_verified_manifest_source
+    from curate_identity_json import sha256_json
+    from curate_identity_registry import default_registry
     from rights_mapping import RightsPolicyError
     from rights_record import (
-        BoundRights,
-        procedural_eligibility,
         ENVELOPE_FIELD,
         LANE_FIELD,
         LANE_RESEARCH,
         LANE_TRAINING,
+        BoundRights,
         envelope_lane,
         identity_envelope,
+        procedural_eligibility,
         verify_bound_envelope,
     )
 
@@ -83,7 +84,14 @@ def _verified_envelope(mapping: Mapping, envelope: Mapping, physical_line: bytes
         eligible, reasons = procedural_eligibility(mapping)
         return verify_bound_envelope(
             envelope,
-            BoundRights(physical_line, registry.raw_bytes, row, eligible, reasons),
+            BoundRights(
+                physical_line,
+                registry.raw_bytes,
+                row,
+                eligible,
+                reasons,
+                registry.rights_policy_sha256,
+            ),
         )
     except RightsPolicyError as exc:
         raise ComposeError(str(exc)) from exc
@@ -116,8 +124,8 @@ def bind_retained_rights(
 def _verified_composed_source(mapping: Mapping):
     source_meta = mapping.get("source")
     if not isinstance(source_meta, Mapping):
-        raise ValueError("composed identity lacks source bytes")
-    return _hash_verified_manifest_source(source_meta, 0)
+        raise TypeError("composed identity lacks source bytes")
+    return hash_verified_manifest_source(source_meta, 0)
 
 
 def _only_stage(stages: list[dict[str, Any]]) -> dict[str, Any]:

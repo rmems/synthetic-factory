@@ -33,14 +33,14 @@ import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping, NamedTuple
+from typing import Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_identity")
-    from .curate_identity_simulator_process import replay_session
     from . import curate_identity_checks as _identity_checks
     from . import curate_identity_evidence as _evidence
     from . import curate_identity_json as _identity_json
@@ -59,11 +59,11 @@ if __package__:
     from . import curate_identity_writer as _writer
     from . import operator_paths as _operator_paths
     from . import record_kind as _record_kind
+    from .curate_identity_simulator_process import replay_session
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity"
     )
-    from curate_identity_simulator_process import replay_session
     import curate_identity_checks as _identity_checks
     import curate_identity_evidence as _evidence
     import curate_identity_json as _identity_json
@@ -82,6 +82,7 @@ else:
     import curate_identity_writer as _writer
     import operator_paths as _operator_paths
     import record_kind as _record_kind
+    from curate_identity_simulator_process import replay_session
 
 FactoryRow = _identity_registry.FactoryRow
 FactoryRegistry = _identity_registry.FactoryRegistry
@@ -123,8 +124,8 @@ REGISTRY_SCHEMA_VERSION = _identity_registry.REGISTRY_SCHEMA_VERSION
 HOSTED_REGISTRY_SCHEMA_VERSION = _identity_registry.HOSTED_REGISTRY_SCHEMA_VERSION
 LEGACY_REGISTRY_SCHEMA_VERSION = _identity_registry.LEGACY_REGISTRY_SCHEMA_VERSION
 SUPPORTED_REGISTRY_SCHEMA_VERSIONS = _identity_registry.SUPPORTED_REGISTRY_SCHEMA_VERSIONS
-_RIGHTS_ROW_FIELDS = _identity_registry._RIGHTS_ROW_FIELDS
-_REVIEWED_GENERATOR_RIGHTS = _identity_registry._REVIEWED_GENERATOR_RIGHTS
+_RIGHTS_ROW_FIELDS = _identity_registry.RIGHTS_ROW_FIELDS
+_REVIEWED_GENERATOR_RIGHTS = _identity_registry.REVIEWED_GENERATOR_RIGHTS
 CANONICAL_PROVIDERS = _identity_registry.CANONICAL_PROVIDERS
 CHANNELS = _identity_registry.CHANNELS
 HOSTED_FRONTIER_PROFILE_ID = _identity_registry.HOSTED_FRONTIER_PROFILE_ID
@@ -137,7 +138,20 @@ RIGHTS_PROFILE_IDS = _identity_registry.RIGHTS_PROFILE_IDS
 # Facade-owned process cache: publication-boundary tests patch this name.
 # Copy a sibling cache that default_registry already populated so load-once
 # survives importing the facade second.
-_DEFAULT_REGISTRY = _identity_registry._DEFAULT_REGISTRY
+_DEFAULT_REGISTRY = _identity_registry.registry_cache_value()
+
+
+def registry_cache_value():
+    """Return the facade-owned process-local registry cache."""
+
+    return _DEFAULT_REGISTRY
+
+
+def set_registry_cache(cached) -> None:
+    """Publish one freshly loaded registry into the facade-owned process cache."""
+
+    _identity_registry.set_registry_cache(cached)
+    globals()["_DEFAULT_REGISTRY"] = cached
 
 
 IdentityCurationError = _identity_json.IdentityCurationError
@@ -150,28 +164,29 @@ SourceIdentity = _sources.SourceIdentity
 _SourceIdentity = SourceIdentity
 _ManifestReplay = _tree.ManifestReplay
 
-_reject_unpaired_surrogates = _identity_json._reject_unpaired_surrogates
+_reject_unpaired_surrogates = _identity_json.reject_unpaired_surrogates
 canonical_json = _identity_json.canonical_json
 sha256_json = _identity_json.sha256_json
 ExactJSONFloat = _identity_json.ExactJSONFloat
 dumps_exact_json = _identity_json.dumps_exact_json
 _canonical_json_equal = _identity_json.canonical_json_equal
-_require_canonical_json_equal = _identity_json._require_canonical_json_equal
-_reject_json_constant = _identity_json._reject_json_constant
+_require_canonical_json_equal = _identity_json.require_canonical_json_equal
+_reject_json_constant = _identity_json.reject_json_constant
 parse_finite_json_float = _identity_json.parse_finite_json_float
 reject_duplicate_object_keys = _identity_json.reject_duplicate_object_keys
 _strict_json_loads = _identity_json.strict_json_loads
-_is_json_whitespace = _identity_json._is_json_whitespace
-_reject_training_ready_true = _identity_json._reject_training_ready_true
+_is_json_whitespace = _identity_json.is_json_whitespace
+_reject_training_ready_true = _identity_json.reject_training_ready_true
 
-_generator_identity = _identity_registry._generator_identity
-_legacy_generator_identity = _identity_registry._legacy_generator_identity
-_parse_factory_row = _identity_registry._parse_factory_row
-_legacy_registry_row = _identity_registry._legacy_registry_row
-_is_procedural_row = _identity_registry._is_procedural_row
-_registry_row_for_validation = _identity_registry._registry_row_for_validation
-_parse_procedural_row = _identity_registry._parse_procedural_row
+_generator_identity = _identity_registry.generator_identity
+_legacy_generator_identity = _identity_registry.legacy_generator_identity
+_parse_factory_row = _identity_registry.parse_factory_row
+_legacy_registry_row = _identity_registry.legacy_registry_row
+_is_procedural_row = _identity_registry.is_procedural_row
+_registry_row_for_validation = _identity_registry.registry_row_for_validation
+_parse_procedural_row = _identity_registry.parse_procedural_row
 load_registry = _identity_registry.load_registry
+load_historical_registry = _identity_registry.load_historical_registry
 default_registry = _identity_registry.default_registry
 
 sha256_bytes = _identity_checks.sha256_bytes
@@ -202,6 +217,7 @@ _seal_provenance_mapping = _provenance.seal_provenance_mapping
 
 _source_mapping = _materialize.source_mapping
 _exclude = _materialize.exclude
+exclude = _materialize.exclude
 _curated_resolve_owners = _materialize.curated_resolve_owners
 
 _curate_code_repair = _procedural.curate_code_repair
@@ -353,10 +369,13 @@ def _apply_shape_designed(*args):
     return _materialize.apply_shape_designed(curated, spec)
 
 
-def _hash_verified_manifest_source(source_meta: Mapping[str, Any], index: int):
+def hash_verified_manifest_source(source_meta: Mapping[str, Any], index: int):
     return _evidence.hash_verified_manifest_source(
         source_meta, index, _manifest_dependencies()
     )
+
+
+_hash_verified_manifest_source = hash_verified_manifest_source
 
 
 def _validate_provenance_original(provenance_mapping, canonical, where):
@@ -478,7 +497,7 @@ def curate_record(
         result = _identity_stages.curate_nonprocedural_record(
             context, _nonprocedural_dependencies()
         )
-    return _attach_retained_rights(result, row, source.sha256, registry.sha256)
+    return _attach_retained_rights(result, row, source.sha256, registry)
 
 
 def _register_retained_ids(

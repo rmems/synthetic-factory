@@ -14,20 +14,22 @@ import operator
 import sys
 import uuid
 from collections import ChainMap, Counter, OrderedDict, UserDict, UserList, defaultdict, deque
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
+from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_values")
+    from . import vset_oracle_compare as _compare
+    from . import vset_oracle_subclass as _subclass
     from .vset_oracle_codec import apply_slots as _apply_slots
     from .vset_oracle_exc import clear_exception_oids as _clear_exception_oids
-    from .vset_oracle_exc import exc_from as exc_from
-    from .vset_oracle_exc import exception_type as exception_type
-    from .vset_oracle_exc import raise_remote as raise_remote
+    from .vset_oracle_exc import exc_from, exception_type, raise_remote
     from .vset_oracle_rebuild import clear_named as _clear_named
     from .vset_oracle_rebuild import rebuild_namedtuple as _rebuild_namedtuple
     from .vset_oracle_shape import attach_dataclass_fields as _attach_dataclass_fields
@@ -38,17 +40,15 @@ if __package__:  # pragma: no cover - package-child import path
     from .vset_oracle_shape import parent_types as _parent_types
     from .vset_oracle_shape import remote_hash as _remote_hash
     from .vset_oracle_shape import truth as _truth
-    from . import vset_oracle_compare as _compare
-    from . import vset_oracle_subclass as _subclass
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_values"
     )
+    import vset_oracle_compare as _compare
+    import vset_oracle_subclass as _subclass
     from vset_oracle_codec import apply_slots as _apply_slots
     from vset_oracle_exc import clear_exception_oids as _clear_exception_oids
-    from vset_oracle_exc import exc_from as exc_from
-    from vset_oracle_exc import exception_type as exception_type
-    from vset_oracle_exc import raise_remote as raise_remote
+    from vset_oracle_exc import exc_from, exception_type, raise_remote
     from vset_oracle_rebuild import clear_named as _clear_named
     from vset_oracle_rebuild import rebuild_namedtuple as _rebuild_namedtuple
     from vset_oracle_shape import attach_dataclass_fields as _attach_dataclass_fields
@@ -59,8 +59,6 @@ else:
     from vset_oracle_shape import parent_types as _parent_types
     from vset_oracle_shape import remote_hash as _remote_hash
     from vset_oracle_shape import truth as _truth
-    import vset_oracle_compare as _compare
-    import vset_oracle_subclass as _subclass
 
 _CLASSES: dict[tuple[int, int], type] = {}
 _OBJECTS: dict[tuple[int, int], RemoteObject] = {}
@@ -75,19 +73,80 @@ _FACTORIES = {
     "str": str,
     "tuple": tuple,
 }
-_FORWARDED = (
-    "__eq__ __ne__ __lt__ __le__ __gt__ __ge__ __len__ __iter__ __next__ "
-    "__contains__ __getitem__ __setitem__ __delitem__ "
-    "__add__ __radd__ __sub__ __rsub__ __mul__ __rmul__ "
-    "__truediv__ __rtruediv__ __floordiv__ __rfloordiv__ __mod__ __rmod__ "
-    "__pow__ __neg__ __pos__ __abs__ __int__ __float__ __index__ "
-    "__repr__ __str__ __format__ __enter__ __exit__ __reversed__ "
-    "__iadd__ __isub__ __imul__ __itruediv__ __ifloordiv__ __imod__ "
-    "__matmul__ __rmatmul__ __imatmul__ __divmod__ __rdivmod__ "
-    "__and__ __rand__ __iand__ __or__ __ror__ __ior__ "
-    "__xor__ __rxor__ __ixor__ __invert__ "
-    "__lshift__ __rlshift__ __ilshift__ __rshift__ __rrshift__ __irshift__"
-).split()
+_FORWARDED = [
+    "__eq__",
+    "__ne__",
+    "__lt__",
+    "__le__",
+    "__gt__",
+    "__ge__",
+    "__len__",
+    "__iter__",
+    "__next__",
+    "__contains__",
+    "__getitem__",
+    "__setitem__",
+    "__delitem__",
+    "__add__",
+    "__radd__",
+    "__sub__",
+    "__rsub__",
+    "__mul__",
+    "__rmul__",
+    "__truediv__",
+    "__rtruediv__",
+    "__floordiv__",
+    "__rfloordiv__",
+    "__mod__",
+    "__rmod__",
+    "__pow__",
+    "__neg__",
+    "__pos__",
+    "__abs__",
+    "__int__",
+    "__float__",
+    "__index__",
+    "__repr__",
+    "__str__",
+    "__format__",
+    "__enter__",
+    "__exit__",
+    "__reversed__",
+    "__iadd__",
+    "__isub__",
+    "__imul__",
+    "__itruediv__",
+    "__ifloordiv__",
+    "__imod__",
+    "__matmul__",
+    "__rmatmul__",
+    "__imatmul__",
+    "__divmod__",
+    "__rdivmod__",
+    "__and__",
+    "__rand__",
+    "__iand__",
+    "__or__",
+    "__ror__",
+    "__ior__",
+    "__xor__",
+    "__rxor__",
+    "__ixor__",
+    "__invert__",
+    "__lshift__",
+    "__rlshift__",
+    "__ilshift__",
+    "__rshift__",
+    "__rrshift__",
+    "__irshift__",
+]
+_BAD_WORKER_REPLY = "bad worker reply"
+
+
+class BadWorkerReply(TypeError, EOFError):
+    """Malformed worker payload: wrong type at the oracle process boundary."""
+
+
 _HELD = frozenset({"client", "oid", "_vset_ready"})
 _DIFFERENCE = frozenset({"__sub__", "__rsub__"})
 _STRICT = {
@@ -110,6 +169,9 @@ _STRICT = {
 
 
 class RemoteObject:
+    client: Any
+    oid: int
+
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
         if "_vset_remote_new" in cls.__dict__:
@@ -205,10 +267,7 @@ _SNAP_OPS = {
 
 
 def _marked_deque(obj: RemoteObject) -> bool:
-    for cls in type(obj).__mro__:
-        if cls.__dict__.get("_vset_deque") is True:
-            return True
-    return False
+    return any(cls.__dict__.get("_vset_deque") is True for cls in type(obj).__mro__)
 
 
 def _container(obj: RemoteObject) -> bool:
@@ -221,7 +280,7 @@ def _container_answer(obj: RemoteObject, name: str, args: tuple[object, ...]) ->
     snap = obj.client.materialize(obj.oid)  # type: ignore[attr-defined]
     if name == "__contains__":
         return bool(args[0] in snap)
-    return bool(_SNAP_OPS[name](snap, args[0]))
+    return bool(_SNAP_OPS[name](snap, cast(Any, args[0])))
 
 
 def _forward(name: str):
@@ -254,7 +313,7 @@ def _namespace(client: object, oid: int) -> dict[str, object]:
             return client.call(oid, args, kwargs)  # type: ignore[attr-defined]
         return _subclass.spawn(cls, args, kwargs)
 
-    return {"__new__": new, "_vset_remote_new": True}
+    return {"__new__": new, "_vset_remote_new": True, "_vset_client": client, "_vset_oid": oid}
 
 
 def _class_bookkeeping(name: str) -> bool:
@@ -309,7 +368,7 @@ class _RemoteMeta(type):
             return
 
 
-def _class_from(client: object, info: dict[str, object]) -> type:
+def class_from(client: object, info: dict[str, object]) -> type:
     base = _container_base(info)
     if base is not None:
         return base
@@ -328,8 +387,6 @@ def _class_from(client: object, info: dict[str, object]) -> type:
         str(info["name"]), tuple(_parent_types(client, info)), _namespace(client, oid)
     )
     _CLASSES[key] = created
-    created._vset_client = client  # type: ignore[attr-defined]
-    created._vset_oid = oid  # type: ignore[attr-defined]
     _attach_dataclass_fields(created, info)
     return created
 
@@ -361,7 +418,11 @@ def take_callback(key: int) -> object:
     return found
 
 
-def _track(value: object) -> int:
+def lookup_slot(slot: int) -> object | None:
+    return _SLOTS.get(slot)
+
+
+def track_slot(value: object) -> int:
     slot = id(value)
     _SLOTS[slot] = value
     return slot
@@ -373,8 +434,8 @@ def _wrap(client: object, payload: dict[str, object]) -> RemoteObject:
     found = _OBJECTS.get(key)
     if found is not None:
         return found
-    cls = _class_from(client, payload["cls"])  # type: ignore[arg-type]
-    obj = _blank_instance(cls)
+    cls = class_from(client, payload["cls"])  # type: ignore[arg-type]
+    obj = cast(RemoteObject, _blank_instance(cls))
     object.__setattr__(obj, "client", client)
     object.__setattr__(obj, "oid", oid)
     _subclass.mark_ready(obj)
@@ -403,7 +464,10 @@ def _array(_client: object, payload: dict[str, object]) -> array.array:
 
 
 def _table(client: object, rows: object) -> list[tuple[object, object]]:
-    return [(interpret(client, pair[0]), interpret(client, pair[1])) for pair in rows]  # type: ignore[index]
+    return [
+        (interpret(client, pair[0]), interpret(client, pair[1]))
+        for pair in cast(Iterable[Sequence[object]], rows)
+    ]
 
 
 def _userlist(client: object, payload: dict[str, object]) -> UserList[object]:
@@ -411,12 +475,12 @@ def _userlist(client: object, payload: dict[str, object]) -> UserList[object]:
 
 
 def _userdict(client: object, payload: dict[str, object]) -> UserDict[str, object]:
-    return UserDict(_table(client, payload["items"]))
+    return UserDict(cast(Any, _table(client, payload["items"])))
 
 
 def _chainmap(client: object, payload: dict[str, object]) -> ChainMap[str, object]:
     maps = [dict(_table(client, rows)) for rows in payload["maps"]]  # type: ignore[union-attr]
-    return ChainMap(*maps)
+    return ChainMap(*cast(Any, maps))
 
 
 _IP = {
@@ -428,7 +492,7 @@ _IP = {
 def _ip(_client: object, payload: dict[str, object]) -> object:
     cls = _IP.get(str(payload["name"]))
     if cls is None:
-        raise EOFError("bad worker reply")
+        raise BadWorkerReply(_BAD_WORKER_REPLY)
     return cls(str(payload["text"]))
 
 
@@ -540,7 +604,7 @@ def _callback(_client: object, payload: dict[str, object]) -> object:
 
 
 def _class(client: object, payload: dict[str, object]) -> type:
-    return _class_from(client, payload)
+    return class_from(client, payload)
 
 
 def _chain(payload: dict[str, object]) -> tuple[str, ...]:
@@ -595,7 +659,7 @@ def _compare_state(client: object, payload: dict[str, object]) -> dict[str, obje
 def _alias(_client: object, payload: dict[str, object]) -> object:
     found = _SLOTS.get(int(payload["slot"]))
     if found is None:
-        raise EOFError("bad worker reply")
+        raise BadWorkerReply(_BAD_WORKER_REPLY)
     return found
 
 
@@ -625,10 +689,10 @@ _KINDS = {
 
 def interpret(client: object, payload: object) -> object:
     if not isinstance(payload, dict):
-        raise EOFError("bad worker reply")
+        raise BadWorkerReply(_BAD_WORKER_REPLY)
     handler = _KINDS.get(str(payload.get("kind")))
     if handler is None:
-        raise EOFError("bad worker reply")
+        raise BadWorkerReply(_BAD_WORKER_REPLY)
     return handler(client, payload)
 
 

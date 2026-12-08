@@ -19,20 +19,21 @@ import hashlib
 import json
 import math
 import sys
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_identity_json")
     from .exact_json import ExactJSONFloat, dumps_exact_json
-    from .record_kind import classify_kind, PRESERVED_NATIVE_KINDS
+    from .record_kind import PRESERVED_NATIVE_KINDS, classify_kind
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity_json"
     )
     from exact_json import ExactJSONFloat, dumps_exact_json
-    from record_kind import classify_kind, PRESERVED_NATIVE_KINDS
+    from record_kind import PRESERVED_NATIVE_KINDS, classify_kind
 
 
 class IdentityCurationError(ValueError):
@@ -154,10 +155,13 @@ def _strict_json_loads(payload: str, *, exact: bool = False) -> Any:
     return value
 
 
-def _is_json_whitespace(value: str) -> bool:
+def is_json_whitespace(value: str) -> bool:
     """Return whether non-empty text contains only RFC 8259 JSON whitespace."""
 
     return bool(value) and all(character in " \t\r\n" for character in value)
+
+
+_is_json_whitespace = is_json_whitespace
 
 
 def _reject_ready_mapping(value: Mapping, path: str) -> None:
@@ -177,6 +181,10 @@ def _reject_training_ready_true(value: Any, path: str = "$") -> None:
 
 
 strict_json_loads = _strict_json_loads
+reject_json_constant = _reject_json_constant
+reject_unpaired_surrogates = _reject_unpaired_surrogates
+require_canonical_json_equal = _require_canonical_json_equal
+reject_training_ready_true = _reject_training_ready_true
 
 
 if __package__:
