@@ -342,6 +342,8 @@ _PACKAGE_SIBLING_NAMES = frozenset((
     "vset_record_checks",
     "vset_oracle",
     "vset_oracle_exec",
+    "vset_oracle_isolated",
+    "vset_oracle_job",
     "vset_manifest_entries",
     "vset_manifest_entry_oracle",
     "vset_manifest",

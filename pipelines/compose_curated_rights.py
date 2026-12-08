@@ -18,7 +18,7 @@ if __package__:
     from .compose_contract import ACTION_RETAINED, ComposeError
     from .curate_identity_registry import default_registry
     from .curate_identity_json import sha256_json
-    from .curate_identity import _hash_verified_manifest_source
+    from .curate_identity import hash_verified_manifest_source
     from .compose_curated_context import SourceCoordinates
     from .compose_curated_identity import _compose_identity_stage_with_source
     from .rights_mapping import RightsPolicyError
@@ -40,7 +40,7 @@ else:
     from compose_contract import ACTION_RETAINED, ComposeError
     from curate_identity_registry import default_registry
     from curate_identity_json import sha256_json
-    from curate_identity import _hash_verified_manifest_source
+    from curate_identity import hash_verified_manifest_source
     from compose_curated_context import SourceCoordinates
     from compose_curated_identity import _compose_identity_stage_with_source
     from rights_mapping import RightsPolicyError
@@ -117,7 +117,7 @@ def _verified_composed_source(mapping: Mapping):
     source_meta = mapping.get("source")
     if not isinstance(source_meta, Mapping):
         raise ValueError("composed identity lacks source bytes")
-    return _hash_verified_manifest_source(source_meta, 0)
+    return hash_verified_manifest_source(source_meta, 0)
 
 
 def _only_stage(stages: list[dict[str, Any]]) -> dict[str, Any]:

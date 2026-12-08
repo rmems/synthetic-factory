@@ -86,7 +86,7 @@ def admit(record, row):
     kind = _record_kind(record)
     policy.require_row(row, kind)
     _require_payload_factory(record, row)
-    _json._reject_training_ready_true(record)
+    _json.reject_training_ready_true(record)
     _require_producer(record, kind, row)
     _require_record_validation(record)
     return {"policy_sha256": row.parity_policy_sha256, "catalog_id": row.catalog_id,
@@ -149,7 +149,7 @@ def _replayed_detail(entry, record):
 
 
 def _check_detail_replay(detail, record):
-    source = curate_identity._hash_verified_manifest_source(detail["source"], 0)
+    source = curate_identity.hash_verified_manifest_source(detail["source"], 0)
     replayed = curate_identity.curate_record(source, registry=_replay_registry(detail))
     if replayed.action != "retained" or not same_exact_json(replayed.mapping, detail):
         raise GateError("native parity identity mapping differs from complete replay")

@@ -177,6 +177,7 @@ def _reject_training_ready_true(value: Any, path: str = "$") -> None:
 
 
 strict_json_loads = _strict_json_loads
+reject_training_ready_true = _reject_training_ready_true
 
 
 if __package__:

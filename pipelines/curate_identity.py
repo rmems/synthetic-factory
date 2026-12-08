@@ -162,7 +162,7 @@ parse_finite_json_float = _identity_json.parse_finite_json_float
 reject_duplicate_object_keys = _identity_json.reject_duplicate_object_keys
 _strict_json_loads = _identity_json.strict_json_loads
 _is_json_whitespace = _identity_json._is_json_whitespace
-_reject_training_ready_true = _identity_json._reject_training_ready_true
+_reject_training_ready_true = _identity_json.reject_training_ready_true
 
 _generator_identity = _identity_registry._generator_identity
 _legacy_generator_identity = _identity_registry._legacy_generator_identity
@@ -353,10 +353,13 @@ def _apply_shape_designed(*args):
     return _materialize.apply_shape_designed(curated, spec)
 
 
-def _hash_verified_manifest_source(source_meta: Mapping[str, Any], index: int):
+def hash_verified_manifest_source(source_meta: Mapping[str, Any], index: int):
     return _evidence.hash_verified_manifest_source(
         source_meta, index, _manifest_dependencies()
     )
+
+
+_hash_verified_manifest_source = hash_verified_manifest_source
 
 
 def _validate_provenance_original(provenance_mapping, canonical, where):
@@ -478,7 +481,9 @@ def curate_record(
         result = _identity_stages.curate_nonprocedural_record(
             context, _nonprocedural_dependencies()
         )
-    return _attach_retained_rights(result, row, source.sha256, registry.sha256)
+    return _attach_retained_rights(
+        result, row, source.sha256, registry.sha256, registry.rights_policy_sha256
+    )
 
 
 def _register_retained_ids(

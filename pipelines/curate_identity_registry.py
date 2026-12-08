@@ -13,6 +13,7 @@ identity facade so publication-boundary tests can inject a reviewed table.
 
 from __future__ import annotations
 
+import hashlib
 import sys
 from pathlib import Path
 from typing import Any, Mapping
@@ -24,6 +25,7 @@ if __package__:
     from . import curate_identity_checks as _identity_checks
     from . import curate_identity_json as _identity_json
     from . import curate_identity_registry_rows as _rows
+    from .rights_policy import RIGHTS_POLICY_SHA256
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity_registry"
@@ -31,6 +33,7 @@ else:
     import curate_identity_checks as _identity_checks
     import curate_identity_json as _identity_json
     import curate_identity_registry_rows as _rows
+    from rights_policy import RIGHTS_POLICY_SHA256
 
 IdentityCurationError = _identity_json.IdentityCurationError
 FactoryRow = _rows.FactoryRow
@@ -80,6 +83,16 @@ _parse_model_channel_row = _rows._parse_model_channel_row
 
 _DEFAULT_REGISTRY: FactoryRegistry | None = None
 
+# The parity-history registry bytes are immutable. These pins name the rights
+# mapping bytes those reviewed registries were published under, so copying the
+# registry into an identity tree does not silently reclassify it under newer policy.
+_HISTORICAL_RIGHTS_POLICY = {
+    "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94":
+        "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be",
+    "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea":
+        "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be",
+}
+
 
 def _registry_payload(registry_path: Path) -> tuple[bytes, Mapping[str, Any]]:
     """Read the registry bytes and decode them strictly, refusing any training_ready: true."""
@@ -98,7 +111,7 @@ def _registry_payload(registry_path: Path) -> tuple[bytes, Mapping[str, Any]]:
         ) from exc
     if not isinstance(payload, Mapping):
         raise IdentityCurationError("factory registry must be a JSON object")
-    _identity_json._reject_training_ready_true(payload)
+    _identity_json.reject_training_ready_true(payload)
     return raw_bytes, payload
 
 
@@ -147,6 +160,15 @@ def _record_registry_row(by_path_id: dict[str, FactoryRow], row: FactoryRow) -> 
     by_path_id[row.path_id] = row
 
 
+def _rights_policy_digest(registry_path: Path, registry_sha256: str) -> str:
+    if registry_sha256 in _HISTORICAL_RIGHTS_POLICY:
+        return _HISTORICAL_RIGHTS_POLICY[registry_sha256]
+    archived = registry_path.with_name("rights-policy-v1.mapping.json")
+    if not archived.is_file():
+        return RIGHTS_POLICY_SHA256
+    return "sha256:" + hashlib.sha256(archived.read_bytes()).hexdigest()
+
+
 def load_registry(path: Path | None = None) -> FactoryRegistry:
     """Load reviewed registry bytes. Pin = SHA-256 of those exact bytes."""
 
@@ -158,11 +180,13 @@ def load_registry(path: Path | None = None) -> FactoryRegistry:
         _record_registry_row(
             by_path_id, _parse_loaded_registry_row(raw_row, index, schema_version)
         )
+    registry_sha256 = _identity_checks.sha256_bytes(raw_bytes)
     return FactoryRegistry(
         schema_version=schema_version,
-        sha256=_identity_checks.sha256_bytes(raw_bytes),
+        sha256=registry_sha256,
         raw_bytes=raw_bytes,
         by_path_id=by_path_id,
+        rights_policy_sha256=_rights_policy_digest(registry_path, registry_sha256),
     )
 
 

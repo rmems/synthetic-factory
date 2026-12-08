@@ -176,6 +176,7 @@ class FactoryRegistry:
     sha256: str
     raw_bytes: bytes
     by_path_id: Mapping[str, FactoryRow]
+    rights_policy_sha256: str | None = None
 
 
 _apply_field_rules = _fields.apply_field_rules

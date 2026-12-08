@@ -179,6 +179,7 @@ class RecordRights:
     factory_registry_sha256: str
     eligible: bool = False
     ineligibility_reasons: tuple[str, ...] = ()
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def __post_init__(self) -> None:
         if not isinstance(self.eligible, bool):
@@ -238,7 +239,7 @@ def procedural_envelope(context: RecordRights) -> dict[str, Any]:
         "procedural_policy_sha256": prefixed_sha256(row.procedural_policy_sha256),
         "catalog_sha256": prefixed_sha256(row.catalog_sha256),
         "programs_sha256": prefixed_sha256(row.programs_sha256),
-        "rights_policy_sha256": RIGHTS_POLICY_SHA256,
+        "rights_policy_sha256": context.rights_policy_sha256,
     }
 
 
@@ -267,7 +268,7 @@ def native_envelope(context: RecordRights) -> dict[str, Any]:
         "catalog_id": row.catalog_id,
         "catalog_sha256": prefixed_sha256(row.catalog_sha256),
         "generator_version": row.generator_version,
-        "rights_policy_sha256": RIGHTS_POLICY_SHA256,
+        "rights_policy_sha256": context.rights_policy_sha256,
     }
 
 
@@ -298,12 +299,13 @@ def attach_identity_rights(
     *,
     source_sha256: str,
     factory_registry_sha256: str,
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256,
 ) -> dict[str, Any]:
     """Attach a lane-tagged envelope onto one retained identity mapping."""
 
     eligible, reasons = procedural_eligibility(mapping)
     envelope = envelope_for_row(RecordRights(
-        row, source_sha256, factory_registry_sha256, eligible, reasons,
+        row, source_sha256, factory_registry_sha256, eligible, reasons, rights_policy_sha256,
     ))
     mapping[ENVELOPE_FIELD] = envelope
     mapping[LANE_FIELD] = envelope_lane(envelope)

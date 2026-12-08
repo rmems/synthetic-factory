@@ -37,7 +37,7 @@
     "factory_contract_version": "factory-registry-v0.4",
     "schema_version": "vset-record-v1",
     "manifest_hash": "sha256:f06148164aa50b97e69294f941d53a0ce314589f45382e882ab18167a9437aa6",
-    "factory_registry_sha256": "sha256:dac2e37289fc4951212b39eef0d69a4050066db952352af630d98d4695098432"
+    "factory_registry_sha256": "sha256:b16c5d445fadd562e3e91fd14621857b9a8848604cee9686fe6d28b4add5587b"
   },
   "payload": {
     "task_specification": "Synthetic task claiming Prometheus real identity.",

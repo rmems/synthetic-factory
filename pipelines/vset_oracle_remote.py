@@ -174,8 +174,10 @@ def _child_environment() -> dict[str, str]:
 
 
 def _contain(argv: list[str]) -> list[str]:
-    """Run the worker as pid 1 so a setsid grandchild dies with it."""
+    """Run the worker as pid 1 unless an outer OS boundary already does so."""
 
+    if os.environ.get("VSET_ORACLE_OS_BOUNDARY") == "bwrap-ro-netns-v1":
+        return argv
     unshare = shutil.which("unshare")
     if unshare is None:
         raise OSError("oracle worker is not contained")
@@ -458,8 +460,8 @@ def grade_cases(
     os.chdir(work)
     changed = ""
     try:
-        statuses, text = _grade_open(proc, spec, cases, bundle)
         _require_live_worker(proc)
+        statuses, text = _grade_open(proc, spec, cases, bundle)
     except KeyboardInterrupt:
         if not _alarm_tripped:
             raise

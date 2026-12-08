@@ -318,13 +318,6 @@ def _hide_roots(workdir: Path) -> tuple[Path, ...]:
         roots.append(home)
     hidden: list[Path] = []
     resolved_workdir = workdir.resolve()
-    python_paths = tuple({
-        p.resolve() for p in (
-            Path(sys.executable),
-            Path(sys.prefix),
-            Path(getattr(sys, "base_prefix", sys.prefix)),
-        ) if p.exists()
-    })
     for root in roots:
         try:
             resolved = root.resolve()
@@ -339,10 +332,43 @@ def _hide_roots(workdir: Path) -> tuple[Path, ...]:
             continue
         except ValueError:
             pass
-        if any(p == resolved or resolved in p.parents for p in python_paths):
-            continue
         hidden.append(resolved)
     return tuple(hidden)
+
+
+def _python_runtime_roots() -> tuple[Path, ...]:
+    """Interpreter trees that must remain visible after operator roots are hidden."""
+
+    candidates = {
+        Path(sys.prefix),
+        Path(getattr(sys, "base_prefix", sys.prefix)),
+        Path(sys.executable).parent,
+    }
+    roots: list[Path] = []
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if not resolved.exists() or resolved in roots:
+            continue
+        if any(resolved == root or root in resolved.parents for root in roots):
+            continue
+        roots.append(resolved)
+    return tuple(roots)
+
+
+def _runtime_rebinds(hidden: tuple[Path, ...]) -> tuple[Path, ...]:
+    """Runtime roots shadowed by an operator-root tmpfs."""
+
+    rebound: list[Path] = []
+    for runtime in _python_runtime_roots():
+        if not any(runtime == root or root in runtime.parents for root in hidden):
+            continue
+        if any(runtime == root or root in runtime.parents for root in rebound):
+            continue
+        rebound.append(runtime)
+    return tuple(rebound)
 
 
 def _seccomp_reader(blob: bytes) -> int:
@@ -364,8 +390,11 @@ def _bwrap_prefix(bwrap: str, workdir: Path, env: Mapping[str, str], seccomp_fd:
         "--dev", _root_dir("dev"), "--proc", _root_dir("proc"),
         "--tmpfs", _root_dir("tmp"), "--bind", host, host,
     ]
-    for root in _hide_roots(workdir):
+    hidden = _hide_roots(workdir)
+    for root in hidden:
         prefix.extend(("--tmpfs", str(root)))
+    for runtime in _runtime_rebinds(hidden):
+        prefix.extend(("--ro-bind", str(runtime), str(runtime)))
     prefix.extend(("--chdir", host, "--clearenv", "--seccomp", str(seccomp_fd)))
     for key, value in env.items():
         prefix.extend(("--setenv", key, value))

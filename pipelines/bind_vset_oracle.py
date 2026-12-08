@@ -24,7 +24,7 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("bind_vset_oracle")
     from .vset_constants import normalize_identity, pack_snapshot_hash
-    from .vset_oracle_exec import run_oracle
+    from .vset_oracle_isolated import BOUNDARY_IDENTITY, run_oracle_isolated
     from .vset_oracle_remote import _child_environment
     from .vset_patch import pre_patches, record_patch
 else:
@@ -32,7 +32,7 @@ else:
         "bind_vset_oracle"
     )
     from vset_constants import normalize_identity, pack_snapshot_hash
-    from vset_oracle_exec import run_oracle
+    from vset_oracle_isolated import BOUNDARY_IDENTITY, run_oracle_isolated
     from vset_oracle_remote import _child_environment
     from vset_patch import pre_patches, record_patch
 
@@ -244,14 +244,14 @@ def _execution_suite(execution: Mapping[str, Any], key: str) -> dict[str, Any]:
 def _reference_result(
     pack: Path, suites: list[str], patch: Mapping[str, Any] | None
 ) -> dict[str, Any]:
-    execution = run_oracle(pack, patch=patch, reference_tests=suites, hidden_suite=None)
+    execution = run_oracle_isolated(pack, patch=patch, reference_tests=suites, hidden_suite=None)
     return _execution_suite(execution, "reference")
 
 
 def _hidden_result(
     pack: Path, suites: list[str], patch: Mapping[str, Any] | None
 ) -> dict[str, Any]:
-    execution = run_oracle(
+    execution = run_oracle_isolated(
         pack,
         patch=patch,
         reference_tests=[],
@@ -279,8 +279,9 @@ def _oracle_environment_digest() -> str:
             "python": sys.executable,
             "version": sys.version,
             "platform": sys.platform,
-            "runner": "vset_oracle_exec.run_oracle",
-            "candidate_execution": "isolated child interpreter",
+            "runner": "vset_oracle_isolated.run_oracle_isolated",
+            "os_boundary": BOUNDARY_IDENTITY,
+            "candidate_execution": "isolated child interpreter inside the oracle OS boundary",
             "worker_environment": _child_environment(),
         }
     )
