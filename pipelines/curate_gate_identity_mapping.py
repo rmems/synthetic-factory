@@ -203,6 +203,18 @@ def _tally_procedural_mapping(tally: _MappingTally, context: _MappingEntry) -> N
     tally.checked_source_originals += 1
 
 
+def _tally_mapping_entry(tally: _MappingTally, context: _MappingEntry) -> None:
+    if _tally_native(tally, context):
+        return
+    if curate_identity.classify_kind(context.record) == "code_repair":
+        _tally_procedural_mapping(tally, context)
+        return
+    _tally_source_originals(tally, context)
+    if _tally_id_mappings(tally, context):
+        return
+    _tally_provenance_mappings(tally, context)
+
+
 def _identity_mapping_gate(
     identity_entries: Sequence[dict[str, Any]],
     records_by_source: dict[tuple[str, int], Any],
@@ -225,15 +237,7 @@ def _identity_mapping_gate(
         if entry.get("output_id") != canonical_record_id(record):
             tally.refuse(where, "identity output_id mismatches final record")
         context = _MappingEntry(entry, entry_index, record, where)
-        if _tally_native(tally, context):
-            continue
-        if curate_identity.classify_kind(record) == "code_repair":
-            _tally_procedural_mapping(tally, context)
-            continue
-        _tally_source_originals(tally, context)
-        if _tally_id_mappings(tally, context):
-            continue
-        _tally_provenance_mappings(tally, context)
+        _tally_mapping_entry(tally, context)
 
     for source_path, source_line in sorted(set(records_by_source) - identity_source_keys):
         tally.refuse(
