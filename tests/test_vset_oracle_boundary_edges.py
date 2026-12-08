@@ -4,18 +4,12 @@ from __future__ import annotations
 
 import os
 import signal
-import sys
 import types
 import unittest
 import unittest.mock
 from pathlib import Path
 
-_TESTS = Path(__file__).resolve().parent
-_PIPELINES = _TESTS.parent / "pipelines"
-if str(_PIPELINES) not in sys.path:
-    sys.path.insert(0, str(_PIPELINES))
-
-import vset_oracle_boundary as boundary  # noqa: E402
+from pipelines import vset_oracle_boundary as boundary
 
 
 class OracleBoundaryEdgeTests(unittest.TestCase):

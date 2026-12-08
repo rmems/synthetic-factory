@@ -16,20 +16,20 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_subclass")
+    from . import vset_oracle_subclass_call as _call
     from .vset_oracle_codec import encode as _encode
     from .vset_oracle_subclass_bind import candidate as _candidate
     from .vset_oracle_subclass_bind import extend as _extend
     from .vset_oracle_subclass_bind import members as _members
-    from . import vset_oracle_subclass_call as _call
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_subclass"
     )
+    import vset_oracle_subclass_call as _call
     from vset_oracle_codec import encode as _encode
     from vset_oracle_subclass_bind import candidate as _candidate
     from vset_oracle_subclass_bind import extend as _extend
     from vset_oracle_subclass_bind import members as _members
-    import vset_oracle_subclass_call as _call
 
 
 def _values():

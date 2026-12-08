@@ -18,28 +18,28 @@ if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling  # pylint: disable=cyclic-import
 
     _assert_direct_sibling("hardware_parity_provenance")
-    from .oracle_grounded import family_digest  # noqa: E402
-    from .neuro_oracle import digest  # noqa: E402
-    from .hardware_parity_terms import (  # noqa: E402
+    from .hardware_parity_catalog import build_scenarios
+    from .hardware_parity_terms import (
         CATALOG_AUTHORSHIP,
         FACTORY_SLUG,
         GENERATOR_BLOCK,
         VALIDATOR,
     )
-    from .hardware_parity_catalog import build_scenarios  # noqa: E402
+    from .neuro_oracle import digest
+    from .oracle_grounded import family_digest
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "hardware_parity_provenance"
     )
-    from oracle_grounded import family_digest  # noqa: E402
-    from neuro_oracle import digest  # noqa: E402
-    from hardware_parity_terms import (  # noqa: E402
+    from hardware_parity_catalog import build_scenarios
+    from hardware_parity_terms import (
         CATALOG_AUTHORSHIP,
         FACTORY_SLUG,
         GENERATOR_BLOCK,
         VALIDATOR,
     )
-    from hardware_parity_catalog import build_scenarios  # noqa: E402
+    from neuro_oracle import digest
+    from oracle_grounded import family_digest
 
 _FAMILY = (
     "hardware_parity.py",

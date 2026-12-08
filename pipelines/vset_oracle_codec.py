@@ -9,11 +9,12 @@ from __future__ import annotations
 import base64
 import sys
 from collections import Counter, OrderedDict, defaultdict, deque
+from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import PurePath
-from typing import Any
+from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -203,7 +204,7 @@ def _iterator_types() -> tuple[type, ...]:
 def _encode_iterator(value: object) -> object | None:
     if type(value) not in _iterator_types():
         return None
-    return {"seq": [encode(item) for item in value]}  # type: ignore[union-attr]
+    return {"seq": [encode(item) for item in cast(Iterable[object], value)]}
 
 
 def _encode_dict_or_list(value: object) -> object | None:
@@ -215,9 +216,8 @@ def _encode_dict_or_list(value: object) -> object | None:
 
 
 def _encode_tuple_or_set(value: object) -> object | None:
-    if isinstance(value, tuple):
-        if value.__class__ is tuple:
-            return _encode_tuple(value)
+    if isinstance(value, tuple) and value.__class__ is tuple:
+        return _encode_tuple(value)
     if isinstance(value, set):
         return _encode_set(value)  # type: ignore[arg-type]
     if isinstance(value, deque):

@@ -12,14 +12,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_TESTS = Path(__file__).resolve().parent
-_PIPELINES = _TESTS.parent / "pipelines"
-for _path in (str(_TESTS), str(_PIPELINES)):
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
+from pipelines import vset_oracle_isolated as isolated
+from pipelines.vset_constants import VSetValidationError
 
-import vset_oracle_isolated as isolated  # noqa: E402
-from vset_constants import VSetValidationError  # noqa: E402
+_PIPELINES = Path(__file__).resolve().parents[1] / "pipelines"
+
 
 
 class _SilentHandler(socketserver.BaseRequestHandler):

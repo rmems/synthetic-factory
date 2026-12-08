@@ -10,28 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-_TESTS = Path(__file__).resolve().parent
-_PIPELINES = _TESTS.parent / "pipelines"
-if str(_TESTS) not in sys.path:
-    sys.path.insert(0, str(_TESTS))
-if str(_PIPELINES) not in sys.path:
-    sys.path.insert(0, str(_PIPELINES))
-
-import vset_oracle_exec as oracle_exec  # noqa: E402
-import vset_oracle_route as route  # noqa: E402
-from vset_testutil import (  # noqa: E402
-    ACCEPT,
-    MANIFEST,
-    PACK,
-    REJECT,
-    vset,
-)
-from vset_testutil import (  # noqa: E402
-    codes as _codes,
-)
-from vset_testutil import (  # noqa: E402
-    load_record as _load,
-)
+from pipelines import vset_oracle_exec as oracle_exec
+from pipelines import vset_oracle_route as route
+from tests.vset_testutil import ACCEPT, MANIFEST, PACK, REJECT, vset
+from tests.vset_testutil import codes as _codes
+from tests.vset_testutil import load_record as _load
 
 
 class OracleExecutionTests(unittest.TestCase):

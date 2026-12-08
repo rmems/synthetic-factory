@@ -17,7 +17,7 @@ else:
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "schemas/parity-source-policy-v1.json"
 # Reviewed together with the producer closure; update only after combined source freeze.
-POLICY_SHA256 = "ff15ffefcaea9613d4f503d651c2fa7cb47ffb05b383c6e1cd81f419b9fd8ea0"
+POLICY_SHA256 = "99007b6686e87b1e79b4367534127456b3440fd84d4b46ebf3421df9c0adb00c"
 KINDS = frozenset({"hardware_parity", "nir_equivalence"})
 FACTORIES = frozenset({"hardware-parity-spike-trajectories", "nir-cross-runtime-equivalence"})
 HISTORY = {

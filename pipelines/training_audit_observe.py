@@ -307,11 +307,15 @@ class CorpusAudit(AuditAxes):
             if __package__:
                 from .oracle_grounded.admission import (
                     OracleAdmissionError as error_type,
+                )
+                from .oracle_grounded.admission import (
                     natural_eligibility,
                 )
             else:
                 from oracle_grounded.admission import (
                     OracleAdmissionError as error_type,
+                )
+                from oracle_grounded.admission import (
                     natural_eligibility,
                 )
             return natural_eligibility, error_type, obj.get("id")

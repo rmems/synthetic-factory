@@ -18,24 +18,24 @@ if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling  # pylint: disable=cyclic-import
 
     _assert_direct_sibling("nir_equivalence_provenance")
-    from .oracle_grounded import family_digest  # noqa: E402
-    from .nir_equivalence_catalog import _catalog_digest  # noqa: E402
-    from .nir_equivalence_terms import (  # noqa: E402
-        VALIDATOR,
+    from .nir_equivalence_catalog import _catalog_digest
+    from .nir_equivalence_terms import (
         CATALOG_AUTHORSHIP,
         GENERATOR_BLOCK,
+        VALIDATOR,
     )
+    from .oracle_grounded import family_digest
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "nir_equivalence_provenance"
     )
-    from oracle_grounded import family_digest  # noqa: E402
-    from nir_equivalence_catalog import _catalog_digest  # noqa: E402
-    from nir_equivalence_terms import (  # noqa: E402
-        VALIDATOR,
+    from nir_equivalence_catalog import _catalog_digest
+    from nir_equivalence_terms import (
         CATALOG_AUTHORSHIP,
         GENERATOR_BLOCK,
+        VALIDATOR,
     )
+    from oracle_grounded import family_digest
 
 _FAMILY = (
     "nir_equivalence.py",

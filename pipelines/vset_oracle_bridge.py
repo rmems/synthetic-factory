@@ -14,7 +14,6 @@ import logging
 import sys
 import types
 import unittest.mock
-from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -237,8 +236,8 @@ def _write_collaborator(target: object, name: str, value: object) -> None:
     setattr(target, name, value)
 
 
-def _invoke(client: Any, message: dict[str, object]) -> Any:
-    target = cast(Any, values.take_callback(int(message["cb"])))  # type: ignore[arg-type]
+def _invoke(client: object, message: dict[str, object]) -> object:
+    target = values.take_callback(int(message["cb"]))  # type: ignore[arg-type]
     op = message.get("op")
     if op == "get":
         return _read_collaborator(target, str(message.get("attr")))
@@ -250,95 +249,38 @@ def _invoke(client: Any, message: dict[str, object]) -> Any:
     return target(*_positional(client, message), **_named(client, message))
 
 
-class _ContextProxy:
-    """Public patch proxy whose context transitions use the instrumented patcher."""
+def install_patches(client: object) -> tuple[object, object]:
+    """Mirror stdlib ``mock.patch`` targets into the child for one test."""
 
-    def __init__(self, patcher: Any) -> None:
-        self._patcher = patcher
+    patch_cls = unittest.mock._patch
+    saved = (patch_cls.__enter__, patch_cls.__exit__)
 
-    def __call__(self, *args: object, **kwargs: object) -> object:
-        return self._patcher(*args, **kwargs)
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._patcher, name)
-
-    def __enter__(self) -> object:
-        return self._patcher.__enter__()
-
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> object:
-        return self._patcher.__exit__(exc_type, exc, tb)
-
-
-def _instrument_module_patch(client: Any, patcher: Any) -> Any:
-    raw_enter = patcher.__enter__
-    raw_exit = patcher.__exit__
-
-    def enter() -> object:
-        entered = raw_enter()
+    def enter(self: object) -> object:
+        entered = saved[0](self)
         try:
-            _mirror(client, patcher, True)
+            _mirror(client, self, True)
         except Exception:
-            raw_exit(None, None, None)
+            saved[1](self, None, None, None)
             raise
         return entered
 
-    def leave(*args: object) -> object:
-        _mirror(client, patcher, False)
-        return raw_exit(*args)
+    def leave(self: object, exc_type: object, exc: object, tb: object) -> object:
+        try:
+            _mirror(client, self, False)
+        except Exception:
+            return saved[1](self, exc_type, exc, tb)
+        return saved[1](self, exc_type, exc, tb)
 
-    patcher.__enter__ = enter
-    patcher.__exit__ = leave
-    return patcher
-
-
-def _instrument_dict_patch(client: Any, patcher: Any) -> Any:
-    raw_enter = patcher.__enter__
-    raw_exit = patcher.__exit__
-    enter_saved = (lambda _patcher: raw_enter(), None)
-    leave_saved = (None, lambda _patcher, *args: raw_exit(*args))
-
-    def enter() -> object:
-        return shape.enter_environ(enter_saved, client, patcher)
-
-    def leave(*args: object) -> object:
-        return shape.leave_environ(leave_saved, client, patcher, args)
-
-    patcher.__enter__ = enter
-    patcher.__exit__ = leave
-    return patcher
+    patch_cls.__enter__ = enter  # type: ignore[method-assign]
+    patch_cls.__exit__ = leave  # type: ignore[method-assign]
+    return saved, shape.install_dict_patches(client)
 
 
-def _proxied_factory(factory: Any, instrument: Any) -> Any:
-    def build(*args: object, **kwargs: object) -> _ContextProxy:
-        return _ContextProxy(instrument(factory(*args, **kwargs)))
-
-    return build
-
-
-def install_patches(client: Any) -> Any:
-    """Mirror stdlib ``mock.patch`` targets into the child for one test."""
-
-    real_patch = unittest.mock.patch
-    def module_patch(patcher):
-        return _instrument_module_patch(client, patcher)
-
-    def dict_patch(patcher):
-        return _instrument_dict_patch(client, patcher)
-
-    def patched(*args: object, **kwargs: object) -> _ContextProxy:
-        return _ContextProxy(module_patch(real_patch(*args, **kwargs)))
-
-    patched.object = _proxied_factory(real_patch.object, module_patch)
-    patched.dict = _proxied_factory(real_patch.dict, dict_patch)
-    patched.multiple = _proxied_factory(real_patch.multiple, module_patch)
-    patched.stopall = real_patch.stopall
-    patched.TEST_PREFIX = real_patch.TEST_PREFIX
-    unittest.mock.patch = patched
-    return real_patch
-
-
-def restore_patches(saved: Any) -> None:
-    unittest.mock.patch = saved
+def restore_patches(saved: tuple[object, object]) -> None:
+    attr, mapping = saved
+    unittest.mock._patch.__enter__ = attr[0]  # type: ignore[index]
+    unittest.mock._patch.__exit__ = attr[1]  # type: ignore[index]
+    shape.restore_dict_patches(mapping)
 
 
 def _child_module(name: str) -> bool:
