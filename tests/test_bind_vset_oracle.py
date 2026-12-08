@@ -14,8 +14,8 @@ for _path in (str(_TESTS), str(_PIPELINES)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-import verify_execution
 import bind_vset_oracle as binder
+import verify_execution
 import vset_oracle_exec as oracle_exec
 import vset_oracle_isolated as isolated
 import vset_oracle_remote as remote
