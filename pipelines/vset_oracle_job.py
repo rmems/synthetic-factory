@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(payload, dict):
             raise TypeError("oracle job must be an object")
         result = execute_job(payload)
-    except BaseException as exc:  # pylint: disable=broad-exception-caught
+    except BaseException as exc:  # pylint: disable=broad-except,broad-exception-caught
         # The boundary turns every failure into unbound evidence.
         result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     _emit(result)

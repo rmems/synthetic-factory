@@ -9,7 +9,8 @@ not a sixth transform. Tampered or missing envelopes fail the compose run.
 from __future__ import annotations
 
 import sys
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -22,10 +23,17 @@ if __package__:
     from .curate_identity_json import sha256_json
     from .curate_identity_registry import default_registry
     from .rights_mapping import RightsPolicyError
-    from .rights_record import (ENVELOPE_FIELD, LANE_FIELD, LANE_RESEARCH,
-                                LANE_TRAINING, BoundRights, envelope_lane,
-                                identity_envelope, procedural_eligibility,
-                                verify_bound_envelope)
+    from .rights_record import (
+        ENVELOPE_FIELD,
+        LANE_FIELD,
+        LANE_RESEARCH,
+        LANE_TRAINING,
+        BoundRights,
+        envelope_lane,
+        identity_envelope,
+        procedural_eligibility,
+        verify_bound_envelope,
+    )
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "compose_curated_rights"
@@ -37,10 +45,17 @@ else:
     from curate_identity_json import sha256_json
     from curate_identity_registry import default_registry
     from rights_mapping import RightsPolicyError
-    from rights_record import (ENVELOPE_FIELD, LANE_FIELD, LANE_RESEARCH,
-                               LANE_TRAINING, BoundRights, envelope_lane,
-                               identity_envelope, procedural_eligibility,
-                               verify_bound_envelope)
+    from rights_record import (
+        ENVELOPE_FIELD,
+        LANE_FIELD,
+        LANE_RESEARCH,
+        LANE_TRAINING,
+        BoundRights,
+        envelope_lane,
+        identity_envelope,
+        procedural_eligibility,
+        verify_bound_envelope,
+    )
 
 
 def identity_mapping(decision: Any) -> dict[str, Any] | None:

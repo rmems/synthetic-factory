@@ -14,8 +14,7 @@ import functools
 import os
 import shutil
 import struct
-# Required only for the bwrap availability probe below.
-import subprocess  # nosec B404
+import subprocess  # nosec B404  # Required only for the bwrap availability probe.
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
