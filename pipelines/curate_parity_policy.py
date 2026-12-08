@@ -80,15 +80,22 @@ def _representation(value):
 def validate_registry_row(raw, *, allow_historical=False):
     if not isinstance(raw, Mapping):
         raise ParityPolicyError("parity registry row must be an object")
-    policy_digest = raw.get("parity_policy_sha256")
-    if policy_digest != POLICY_SHA256 and not allow_historical:
+    _require_current_digest(raw, allow_historical)
+    expected = reviewed_row(_single_kind(raw), raw.get("parity_policy_sha256"))
+    if _representation(dict(raw)) != _representation(expected):
+        raise ParityPolicyError("parity registry row drifts from independently sealed policy")
+
+
+def _require_current_digest(raw, allow_historical):
+    if raw.get("parity_policy_sha256") != POLICY_SHA256 and not allow_historical:
         raise ParityPolicyError("live parity registry requires the current sealed policy")
+
+
+def _single_kind(raw):
     kinds = raw.get("record_kinds")
     if not isinstance(kinds, list) or len(kinds) != 1:
         raise ParityPolicyError("parity registry requires exactly one reviewed kind")
-    expected = reviewed_row(kinds[0], policy_digest)
-    if _representation(dict(raw)) != _representation(expected):
-        raise ParityPolicyError("parity registry row drifts from independently sealed policy")
+    return kinds[0]
 
 
 def claims_parity_route(raw):

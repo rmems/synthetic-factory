@@ -9,10 +9,10 @@ import unittest
 from pipelines.curate_identity_registry import default_registry
 from pipelines.rights_mapping import RightsPolicyError
 from pipelines.rights_record import (
-    BoundRights,
-    RecordRights,
     LANE_RESEARCH,
     LANE_TRAINING,
+    BoundRights,
+    RecordRights,
     envelope_for_row,
     envelope_lane,
     training_export_blockers,

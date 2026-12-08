@@ -394,11 +394,12 @@ def _load_module_as_test(
     loaded: list[types.ModuleType] = []
 
     class ModuleImport(unittest.TestCase):
-        def runTest(self) -> None:
+        @staticmethod
+        def test_import() -> None:
             loaded.append(_load_saved(spec, suffix, folder))
 
     result = unittest.TestResult()
-    unittest.TestSuite([ModuleImport()]).run(result)
+    unittest.TestSuite([ModuleImport("test_import")]).run(result)
     if loaded:
         return loaded[0], ""
     outcomes = result.errors + result.failures

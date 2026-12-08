@@ -39,7 +39,7 @@ MAX_STDOUT_BYTES = 4 * 1024 * 1024
 DEFAULT_TIMEOUT_S = 120.0
 
 _CHILD_ENV = {
-    "HOME": "/tmp",
+    "HOME": "/",
     "LC_ALL": "C.UTF-8",
     "PATH": "/usr/bin:/bin",
     "PYTHONDONTWRITEBYTECODE": "1",
@@ -164,6 +164,17 @@ def _failed_result(
     )
 
 
+
+def _execution_payload(result: Mapping[str, Any]) -> dict[str, Any]:
+    execution = result.get("execution")
+    if result.get("ok") is True and isinstance(execution, dict):
+        return execution
+    detail = _bounded_error(str(result.get("error", "missing execution report")))
+    raise VSetValidationError(
+        ERR_ORACLE_EXECUTION_MISMATCH, f"isolated oracle execution failed: {detail}"
+    )
+
+
 def _completed_result(completed: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     result = None
     try:
@@ -175,12 +186,7 @@ def _completed_result(completed: subprocess.CompletedProcess[str]) -> dict[str, 
         _failed_result(completed, result)
     if result is None:
         result = _parse_stdout(completed.stdout)
-    if result.get("ok") is not True or not isinstance(result.get("execution"), dict):
-        detail = _bounded_error(str(result.get("error", "missing execution report")))
-        raise VSetValidationError(
-            ERR_ORACLE_EXECUTION_MISMATCH, f"isolated oracle execution failed: {detail}"
-        )
-    return result["execution"]
+    return _execution_payload(result)
 
 
 def _drain_stream(stream: Any, limit: int, result: list[Any]) -> None:
@@ -210,12 +216,14 @@ def _await_oracle(process: subprocess.Popen[bytes], timeout_s: float) -> None:
         ) from exc
 
 
-def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.CompletedProcess[str]:
+def _spawn_confined(
+    argv: list[str], root: Path
+) -> subprocess.Popen[bytes]:
     isolation = _boundary()
     confined = isolation.confine(argv, root, dict(_CHILD_ENV))
     try:
         # The argv is a fixed interpreter/script list assembled here; no shell is enabled.
-        process = subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        return subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
             list(confined.argv),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -228,6 +236,9 @@ def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.C
         ) from exc
     finally:
         confined.close()
+
+
+def _start_drains(process: subprocess.Popen[bytes]) -> tuple[list[Any], list[Any], list[threading.Thread]]:
     stdout: list[Any] = []
     stderr: list[Any] = []
     threads = [
@@ -236,6 +247,12 @@ def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.C
     ]
     for thread in threads:
         thread.start()
+    return stdout, stderr, threads
+
+
+def _finish_oracle(
+    process: subprocess.Popen[bytes], timeout_s: float, threads: list[threading.Thread]
+) -> None:
     try:
         _await_oracle(process, timeout_s)
     finally:
@@ -243,15 +260,26 @@ def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.C
             _terminate(process)
         for thread in threads:
             thread.join()
-    if (len(stdout) > 1 and stdout[1]) or (len(stderr) > 1 and stderr[1]):
+
+
+def _stream_exceeded(result: list[Any]) -> bool:
+    return len(result) > 1 and bool(result[1])
+
+
+def _stream_text(result: list[Any]) -> str:
+    return result[0].decode("utf-8", "replace") if result else ""
+
+
+def _run_confined(argv: list[str], root: Path, timeout_s: float) -> subprocess.CompletedProcess[str]:
+    process = _spawn_confined(argv, root)
+    stdout, stderr, threads = _start_drains(process)
+    _finish_oracle(process, timeout_s, threads)
+    if any(map(_stream_exceeded, (stdout, stderr))):
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle output exceeded its bound"
         )
     return subprocess.CompletedProcess(
-        argv,
-        process.returncode,
-        stdout[0].decode("utf-8", "replace") if stdout else "",
-        stderr[0].decode("utf-8", "replace") if stderr else "",
+        argv, process.returncode, _stream_text(stdout), _stream_text(stderr)
     )
 
 

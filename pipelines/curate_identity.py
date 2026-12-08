@@ -150,8 +150,7 @@ def registry_cache_value():
 def set_registry_cache(cached) -> None:
     """Publish one loaded registry into the facade-owned process cache."""
 
-    global _DEFAULT_REGISTRY
-    _DEFAULT_REGISTRY = cached
+    sys.modules[__name__]._DEFAULT_REGISTRY = cached
 
 
 IdentityCurationError = _identity_json.IdentityCurationError

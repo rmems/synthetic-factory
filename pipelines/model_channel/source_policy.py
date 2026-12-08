@@ -110,14 +110,26 @@ def validate_registry_row(raw: Any, *, allow_historical: bool = False) -> None:
     """Only the exact reviewed discriminated row grants model-channel authority."""
     if not isinstance(raw, Mapping):
         raise SourcePolicyError("model-channel registry row must be an object")
+    _require_row_shape(raw)
+    _require_current_digest(raw, allow_historical)
+    _require_reviewed_row(raw, _row_path_id(raw))
+
+
+def _require_row_shape(raw: Mapping[str, Any]) -> None:
     if raw.get("identity_authoritative") is not True:
         raise SourcePolicyError("model-channel registry row must be identity-authoritative")
+
+
+def _require_current_digest(raw: Mapping[str, Any], allow_historical: bool) -> None:
     if raw.get("model_channel_policy_sha256") != POLICY_SHA256 and not allow_historical:
         raise SourcePolicyError("live model-channel registry requires the current sealed policy")
+
+
+def _row_path_id(raw: Mapping[str, Any]) -> str:
     path_id = raw.get("path_id")
     if not isinstance(path_id, str) or not path_id:
         raise SourcePolicyError("model-channel registry row must name a path_id")
-    _require_reviewed_row(raw, path_id)
+    return path_id
 
 
 def _require_reviewed_row(raw: Mapping, path_id: str) -> None:

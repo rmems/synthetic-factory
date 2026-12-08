@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pipelines import curate_identity as identity, curate_parity as parity
+from pipelines import curate_identity as identity
+from pipelines import curate_parity as parity
 from pipelines import curate_parity_policy as policy
 
 FIXTURES = Path(__file__).parent / "fixtures/parity-history"

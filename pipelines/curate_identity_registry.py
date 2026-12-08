@@ -95,8 +95,7 @@ def registry_cache_value() -> FactoryRegistry | None:
 def set_registry_cache(cached: FactoryRegistry) -> None:
     """Publish one loaded registry into this module's process-local cache."""
 
-    global _DEFAULT_REGISTRY
-    _DEFAULT_REGISTRY = cached
+    sys.modules[__name__]._DEFAULT_REGISTRY = cached
 
 # The parity-history registry bytes are immutable. These pins name the rights
 # mapping bytes those reviewed registries were published under, so copying the

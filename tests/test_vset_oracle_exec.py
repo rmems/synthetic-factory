@@ -14,17 +14,22 @@ _TESTS = Path(__file__).resolve().parent
 if str(_TESTS) not in sys.path:
     sys.path.insert(0, str(_TESTS))
 
+import vset_oracle_exec as oracle_exec  # noqa: E402
+import vset_oracle_route as route  # noqa: E402
 from vset_testutil import (  # noqa: E402
     ACCEPT,
     MANIFEST,
     PACK,
     REJECT,
-    codes as _codes,
-    load_record as _load,
     vset,
 )
-import vset_oracle_route as route  # noqa: E402
-import vset_oracle_exec as oracle_exec  # noqa: E402
+from vset_testutil import (
+    codes as _codes,
+)
+from vset_testutil import (
+    load_record as _load,
+)
+
 
 class OracleExecutionTests(unittest.TestCase):
     def test_patched_tree_hash_includes_bytecode_files(self) -> None:

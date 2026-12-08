@@ -26,6 +26,7 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_exec")
+    from . import vset_oracle_pathguard as pathguard
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
@@ -33,17 +34,28 @@ if __package__:  # pragma: no cover - package-child import path
         _mapping_or_empty,
         _sha256_text,
         pack_snapshot_hash,
-)
+    )
     from .vset_oracle_grade import grade_suite as _grade_suite
-    from . import vset_oracle_pathguard as pathguard
     from .vset_oracle_ids import declared_ids_from_text as _declared_ids_from_text
     from .vset_oracle_layout import (
         clear_pack as _clear_pack,
+    )
+    from .vset_oracle_layout import (
         drop_added_src as _drop_added_src,
+    )
+    from .vset_oracle_layout import (
         freeze_pack as _freeze_pack,
+    )
+    from .vset_oracle_layout import (
         frozen_folder as _frozen_folder,
+    )
+    from .vset_oracle_layout import (
         frozen_text as _frozen_text,
+    )
+    from .vset_oracle_layout import (
         restore_suite_dir as _restore_suite_dir,
+    )
+    from .vset_oracle_layout import (
         src_names as _src_names,
     )
     from .vset_oracle_route import routed_names as _routed_names
@@ -52,6 +64,7 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_exec"
     )
+    import vset_oracle_pathguard as pathguard
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
@@ -59,17 +72,28 @@ else:
         _mapping_or_empty,
         _sha256_text,
         pack_snapshot_hash,
-)
+    )
     from vset_oracle_grade import grade_suite as _grade_suite
-    import vset_oracle_pathguard as pathguard
     from vset_oracle_ids import declared_ids_from_text as _declared_ids_from_text
     from vset_oracle_layout import (
         clear_pack as _clear_pack,
+    )
+    from vset_oracle_layout import (
         drop_added_src as _drop_added_src,
+    )
+    from vset_oracle_layout import (
         freeze_pack as _freeze_pack,
+    )
+    from vset_oracle_layout import (
         frozen_folder as _frozen_folder,
+    )
+    from vset_oracle_layout import (
         frozen_text as _frozen_text,
+    )
+    from vset_oracle_layout import (
         restore_suite_dir as _restore_suite_dir,
+    )
+    from vset_oracle_layout import (
         src_names as _src_names,
     )
     from vset_oracle_route import routed_names as _routed_names

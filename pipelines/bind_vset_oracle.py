@@ -15,7 +15,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
@@ -315,7 +315,15 @@ def _execute_binding(context: _BindingContext) -> dict[str, Any]:
         pack = Path(tmp) / "pack"
         shutil.copytree(context.pack, pack)
         _require(pack_snapshot_hash(pack) == context.snapshot, "copied pack snapshot mismatch")
-        return _execute_snapshot(replace(context, pack=pack))
+        copied_context = _BindingContext(
+            reference=context.reference,
+            hidden=context.hidden,
+            pack=pack,
+            snapshot=context.snapshot,
+            patch=context.patch,
+            pre_patch=context.pre_patch,
+        )
+        return _execute_snapshot(copied_context)
 
 
 def _execute_snapshot(context: _BindingContext) -> dict[str, Any]:
