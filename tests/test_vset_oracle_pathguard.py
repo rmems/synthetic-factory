@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib._bootstrap_external as _bootstrap_external
 import importlib.util
 import json
 import os
@@ -11,16 +10,17 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from importlib import _bootstrap_external
 from pathlib import Path
 from unittest import mock
 
 _TESTS = Path(__file__).resolve().parent
-if str(_TESTS) not in sys.path:
-    sys.path.insert(0, str(_TESTS))
+for _path in (_TESTS, _TESTS.parent / "pipelines"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
-from vset_testutil import PIPELINES, reference_report, vset  # noqa: E402
-
-import vset_oracle_pathguard as pathguard  # noqa: E402
+import vset_oracle_pathguard as pathguard
+from vset_testutil import PIPELINES, reference_report, vset
 
 if not PIPELINES.is_dir():
     raise RuntimeError("pipelines")
@@ -314,9 +314,7 @@ class PathGuardTests(unittest.TestCase):
             )
             saved = {}
             for name in list(sys.modules):
-                if name == "fractions":
-                    saved[name] = sys.modules.pop(name)
-                elif name.startswith("xml"):
+                if name == "fractions" or name.startswith("xml"):
                     saved[name] = sys.modules.pop(name)
             try:
                 report = vset.run_oracle(pack, reference_tests=["tests/use.py"])
@@ -379,9 +377,11 @@ class PathGuardTests(unittest.TestCase):
     def test_missing_unshare_refuses_to_start(self) -> None:
         import vset_oracle_remote as remote
 
-        with mock.patch("vset_oracle_remote.shutil.which", return_value=None):
-            with self.assertRaises(OSError):
-                remote._contain(["python"])
+        with (
+            mock.patch("vset_oracle_remote.shutil.which", return_value=None),
+            self.assertRaises(OSError),
+        ):
+            remote._contain(["python"])
 
     def test_grade_view_keeps_a_later_plant_out_of_the_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -464,6 +464,7 @@ class PathGuardTests(unittest.TestCase):
                     },
                 )
                 self.assertTrue(report["reference"]["ok"], report["reference"])
+                self.assertEqual(list(prefix.rglob("*.pyc")), [])
             finally:
                 sys.dont_write_bytecode = previous_flag
                 sys.pycache_prefix = previous_prefix
@@ -471,8 +472,6 @@ class PathGuardTests(unittest.TestCase):
                 sys.modules.pop("statistics", None)
                 if saved is not None:
                     sys.modules["statistics"] = saved
-            # rglob can itself import glob and populate the active cache.
-            self.assertEqual(list(prefix.rglob("*.pyc")), [])
 
     def test_import_path_write_refuses_the_oracle(self) -> None:
         _clear_plant()

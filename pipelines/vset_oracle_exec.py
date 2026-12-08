@@ -322,6 +322,16 @@ def _oracle_report(
     }
 
 
+def _freeze_without_bytecode(pack_dir: Path) -> None:
+    # Path.rglob can import glob lazily while the caller's cache is on sys.path.
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        _freeze_pack(pack_dir)
+    finally:
+        sys.dont_write_bytecode = previous
+
+
 def run_oracle(
     pack_dir: Path,
     *,
@@ -342,7 +352,7 @@ def run_oracle(
     pack_dir = Path(pack_dir)
     if not pack_dir.is_dir():
         raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, f"not a pack directory: {pack_dir}")
-    _freeze_pack(pack_dir)
+    _freeze_without_bytecode(pack_dir)
     plan = _mapping_or_empty(hidden_suite)
     reference_list = list(reference_tests)
     hidden_list = list(plan.get("tests") or ())
