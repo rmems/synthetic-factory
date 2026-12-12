@@ -14,13 +14,14 @@ import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("training_audit_rights")
     from .curate_identity_registry import default_registry
+    from .curate_parity_policy import REGISTRY_HISTORY
     from .curate_identity_json import sha256_json
     from . import training_audit_rights_coverage as _coverage
     from . import training_audit_rights_manifest as _manifest
@@ -36,6 +37,7 @@ else:
         "training_audit_rights"
     )
     from curate_identity_registry import default_registry
+    from curate_parity_policy import REGISTRY_HISTORY
     from curate_identity_json import sha256_json
     import training_audit_rights_coverage as _coverage
     import training_audit_rights_manifest as _manifest
@@ -116,8 +118,9 @@ def _entry_defect(entry: Mapping, registry) -> str | None:
     return None if exportable else "research"
 
 
-def _blockers_for_entries(entries: Sequence[Mapping[str, Any]]) -> list[str]:
-    registry = default_registry()
+def _blockers_for_entries(entries: Sequence[Mapping[str, Any]], registry=None) -> list[str]:
+    if registry is None:
+        registry = default_registry()
     counts = Counter(_entry_defect(entry, registry) for entry in _manifest._retained_entries(entries))
     render = {
         _DEFECT_MISSING: missing_envelope_blocker,
@@ -133,10 +136,19 @@ def _identity_tree_blockers(path: Path, payload: bytes, files: Mapping[str, byte
         from .curate_identity import validate_identity_tree
     else:
         from curate_identity import validate_identity_tree
-    validate_identity_tree(path.parent, expected_manifest_digest=hashlib.sha256(payload).hexdigest())
     entries = _manifest._load_identity_manifest(payload)
+    binding = entries[0].get("registry") if entries else None
+    digest = binding.get("sha256") if isinstance(binding, Mapping) else None
+    pinned = digest if isinstance(digest, str) and digest in REGISTRY_HISTORY else None
+    verified = validate_identity_tree(
+        path.parent, expected_registry_digest=pinned,
+        expected_manifest_digest=hashlib.sha256(payload).hexdigest(),
+    )
     _coverage._require_identity_coverage(entries, files)
-    return _blockers_for_entries(entries)
+    if pinned is None:
+        return _blockers_for_entries(entries)
+    # Historical identity is replay evidence only. It cannot grant training rights.
+    return _blockers_for_entries(entries, verified) or [research_only_blocker(len(entries))]
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ import sys
 from itertools import product
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -184,6 +184,44 @@ RIGHTS_PROFILE_IDS = frozenset(
 RIGHTS_AUTHORIZATIONS = _compile_authorizations(_RIGHTS_POLICY_DOCUMENT)
 REASON_CODES = frozenset(item["id"] for item in _RIGHTS_POLICY_DOCUMENT["reason_codes"])
 RIGHTS_POLICY = freeze_json(_RIGHTS_POLICY_DOCUMENT)
+
+# The pre-Hyperagent registries used the same rights document. Its older
+# vocabulary is accepted only for replay of these exact registry bytes.
+_ARCHIVED_REGISTRIES = frozenset({
+    "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94",
+    "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea",
+})
+_ARCHIVED_RIGHTS = "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be"
+
+
+def _archived_bytes(registry_digest: str) -> bytes:
+    if TYPE_CHECKING or __package__:
+        from .curate_parity_policy import REGISTRY_HISTORY
+    else:
+        from curate_parity_policy import REGISTRY_HISTORY
+    if registry_digest not in _ARCHIVED_REGISTRIES:
+        raise policy_error(_POLICY_LABEL, "registry has no archived rights mapping")
+    folder = MAPPING_PATH.parent / "parity-history" / REGISTRY_HISTORY[registry_digest]
+    payload = (folder / MAPPING_PATH.name).read_bytes()
+    if sha256_digest(payload) != _ARCHIVED_RIGHTS:
+        raise policy_error(_POLICY_LABEL, "archived rights mapping differs from sealed bytes")
+    return payload
+
+
+def registry_rights_digest(registry_digest: str) -> str:
+    """Authenticate the mapping even for native records with no hosted route."""
+    if registry_digest in _ARCHIVED_REGISTRIES:
+        return sha256_digest(_archived_bytes(registry_digest))
+    return RIGHTS_POLICY_SHA256
+
+
+def require_archived_verdict(registry_digest: str, policy_digest: str, route, verdict) -> None:
+    """Reuse a live verdict only if the sealed historical rule yields the same fields."""
+    document = parse_strict_json_bytes(_archived_bytes(registry_digest))
+    if not isinstance(document, dict) or policy_digest != _ARCHIVED_RIGHTS:
+        raise policy_error(_POLICY_LABEL, "archived rights policy binding differs")
+    if _compile_authorizations(document).get(route) != verdict:
+        raise policy_error(_POLICY_LABEL, "route differs from the archived rights verdict")
 
 
 if __package__:

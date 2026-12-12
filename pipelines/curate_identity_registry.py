@@ -16,7 +16,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -25,7 +25,6 @@ if __package__:
     from . import curate_identity_checks as _identity_checks
     from . import curate_identity_json as _identity_json
     from . import curate_identity_registry_rows as _rows
-    from .rights_policy import RIGHTS_POLICY_SHA256
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity_registry"
@@ -33,7 +32,6 @@ else:
     import curate_identity_checks as _identity_checks
     import curate_identity_json as _identity_json
     import curate_identity_registry_rows as _rows
-    from rights_policy import RIGHTS_POLICY_SHA256
 
 IdentityCurationError = _identity_json.IdentityCurationError
 FactoryRow = _rows.FactoryRow
@@ -104,16 +102,6 @@ def set_registry_cache(cached: FactoryRegistry) -> None:
 
     globals()["_DEFAULT_REGISTRY"] = cached
 
-# The parity-history registry bytes are immutable. These pins name the rights
-# mapping bytes those reviewed registries were published under, so copying the
-# registry into an identity tree does not silently reclassify it under newer policy.
-_HISTORICAL_RIGHTS_POLICY = {
-    "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94":
-        "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be",
-    "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea":
-        "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be",
-}
-
 
 def _registry_payload(registry_path: Path) -> tuple[bytes, Mapping[str, Any]]:
     """Read the registry bytes and decode them strictly, refusing any training_ready: true."""
@@ -173,7 +161,7 @@ def _parse_loaded_registry_row(
     ):
         return _rows.parse_parity_row(raw_row, index, allow_historical=allow_historical)
     if _is_procedural_row(raw_row, schema_version):
-        return _parse_procedural_row(raw_row, index)
+        return _parse_procedural_row(raw_row, index, allow_historical=allow_historical)
     if _is_model_channel_row(raw_row, schema_version):
         return _parse_model_channel_row(raw_row, index, allow_historical=allow_historical)
     row_payload = _registry_row_for_validation(raw_row, index, schema_version)
@@ -187,7 +175,15 @@ def _record_registry_row(by_path_id: dict[str, FactoryRow], row: FactoryRow) -> 
 
 
 def _rights_policy_digest(registry_sha256: str) -> str:
-    return _HISTORICAL_RIGHTS_POLICY.get(registry_sha256, RIGHTS_POLICY_SHA256)
+    if TYPE_CHECKING or __package__:
+        from .rights_policy import registry_rights_digest
+    else:
+        from rights_policy import registry_rights_digest
+
+    try:
+        return registry_rights_digest(registry_sha256)
+    except (OSError, ValueError) as exc:
+        raise IdentityCurationError(f"invalid archived rights policy: {exc}") from exc
 
 
 def load_registry(
@@ -197,16 +193,18 @@ def load_registry(
 
     registry_path = Path(FACTORY_REGISTRY_PATH if path is None else path)
     raw_bytes, payload = _registry_payload(registry_path)
+    registry_sha256 = _identity_checks.sha256_bytes(raw_bytes)
+    # A caller-supplied expected digest alone cannot authorize historical rows.
+    historical = allow_historical and registry_sha256 in _rows.parity_policy().REGISTRY_HISTORY
     schema_version, factories = _registry_rows(payload)
     by_path_id: dict[str, FactoryRow] = {}
     for index, raw_row in enumerate(factories):
         _record_registry_row(
             by_path_id,
             _parse_loaded_registry_row(
-                raw_row, index, schema_version, allow_historical=allow_historical
+                raw_row, index, schema_version, allow_historical=historical
             ),
         )
-    registry_sha256 = _identity_checks.sha256_bytes(raw_bytes)
     return FactoryRegistry(
         schema_version=schema_version,
         sha256=registry_sha256,

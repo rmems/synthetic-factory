@@ -6,12 +6,14 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pipelines import curate_gate_identity_mapping as mappings
 from pipelines import curate_identity as identity
 from pipelines import curate_parity as parity
 from pipelines import curate_parity_policy as policy
 from pipelines import curate_parity_replay as parity_replay
+from pipelines import rights_policy, rights_record, training_audit_rights
 
 FIXTURES = Path(__file__).parent / "fixtures/parity-history"
 
@@ -35,7 +37,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
     def test_published_mapping_and_identity_tree_replay_without_rewriting(self):
         for cases in published_cases():
             selected = cases[0]["mapping"]["parity_authority"]["policy_sha256"]
-            folder, digest = policy.history_entry(selected)
+            folder, digest = policy.history_entry(selected, cases[0]["mapping"]["registry"]["sha256"])
             registry = identity.load_historical_registry(folder / "FACTORY-REGISTRY.json")
             self.assertEqual(registry.sha256, digest)
             with tempfile.TemporaryDirectory() as tmp:
@@ -54,8 +56,73 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                     output.write_text(mapping["source"]["original"] + "\n")
                 (root / "IDENTITY-MANIFEST.json").write_text(json.dumps(mappings))
                 identity.validate_identity_tree(root, expected_registry_digest=digest)
+                blockers = training_audit_rights.collect_rights_blockers(root)
+                self.assertEqual(blockers, [rights_record.research_only_blocker(len(mappings))])
                 with self.assertRaisesRegex(identity.IdentityTreeError, "current sealed policy"):
                     identity.validate_identity_tree(root)
+
+    def test_shared_policy_selects_both_pinned_registries_only(self):
+        case = next(published_cases())[0]
+        mapping = case["mapping"]
+        selected = mapping["parity_authority"]["policy_sha256"]
+        source = identity.hash_verified_manifest_source(mapping["source"], 0)
+        pins = policy.HISTORY[selected]
+        self.assertEqual(len(pins), 2)
+        for digest in pins:
+            folder, _ = policy.history_entry(selected, digest)
+            registry = identity.load_historical_registry(folder / "FACTORY-REGISTRY.json")
+            self.assertEqual(registry.sha256, digest)
+            replay = identity.curate_record(source, registry=registry)
+            self.assertEqual(replay.action, "retained")
+            self.assertEqual(parity_replay.check_detail_replay(replay.mapping, case["record"]), replay.mapping)
+            changed = copy.deepcopy(replay.mapping)
+            changed["registry"]["sha256"] = next(other for other in pins if other != digest)
+            with self.assertRaises(parity_replay.GateError):
+                parity_replay.check_detail_replay(changed, case["record"])
+        for invalid in ("0" * 64, None, [], next(pin for pin in policy.REGISTRY_HISTORY if pin not in pins)):
+            with self.assertRaises(policy.ParityPolicyError):
+                policy.history_entry(selected, invalid)
+
+    def test_altered_history_cannot_be_pinned_by_the_caller(self):
+        for cases in published_cases():
+            mapping = cases[0]["mapping"]
+            folder, _ = policy.history_entry(
+                mapping["parity_authority"]["policy_sha256"], mapping["registry"]["sha256"]
+            )
+            path = folder / "FACTORY-REGISTRY.json"
+            with tempfile.TemporaryDirectory() as tmp:
+                changed = Path(tmp) / path.name
+                changed.write_bytes(path.read_bytes() + b" ")
+                with self.assertRaises(identity.IdentityCurationError):
+                    identity.load_historical_registry(changed)
+                archive = Path(tmp) / "parity-history" / folder.name / rights_policy.MAPPING_PATH.name
+                archive.parent.mkdir(parents=True)
+                archive.write_bytes((folder / archive.name).read_bytes() + b" ")
+                with (
+                    mock.patch.object(rights_policy, "MAPPING_PATH", Path(tmp) / archive.name),
+                    self.assertRaisesRegex(identity.IdentityCurationError, "archived rights"),
+                ):
+                    identity.load_historical_registry(path)
+
+    def test_historical_hosted_envelope_uses_verified_mapping(self):
+        source = b'{"id":"hosted"}'
+        for cases in published_cases():
+            registry = parity_replay.replay_registry(cases[0]["mapping"])
+            row = registry.by_path_id["agentic-coding-trajectory-factory"]
+            bound = rights_record.BoundRights(
+                source, registry.raw_bytes, row, rights_policy_sha256=registry.rights_policy_sha256
+            )
+            envelope = rights_record.hosted_envelope(bound.record_rights())
+            self.assertEqual(envelope["rights_policy_sha256"], registry.rights_policy_sha256)
+            self.assertNotEqual(envelope["rights_policy_sha256"], rights_policy.RIGHTS_POLICY_SHA256)
+            self.assertEqual(rights_record.verify_bound_envelope(envelope, bound), envelope)
+            altered = dict(envelope, project_training_policy="allowed")
+            with self.assertRaises(rights_record.RightsPolicyError):
+                rights_record.verify_bound_envelope(altered, bound)
+            with self.assertRaises(rights_record.RightsPolicyError):
+                rights_record.verify_bound_envelope(
+                    envelope, rights_record.BoundRights(source, registry.raw_bytes, row)
+                )
 
     def test_unknown_or_mixed_policy_versions_are_rejected(self):
         for cases in published_cases():
@@ -98,7 +165,7 @@ class HistoricalParityPolicyTests(unittest.TestCase):
 
     def test_archived_policy_requires_exact_sealed_bytes(self):
         selected = next(iter(policy.HISTORY))
-        folder, _ = policy.history_entry(selected)
+        folder, _ = policy.history_entry(selected, next(iter(policy.HISTORY[selected])))
         with tempfile.TemporaryDirectory() as tmp:
             changed = Path(tmp) / "policy.json"
             changed.write_bytes((folder / policy.POLICY_PATH.name).read_bytes() + b" ")
@@ -118,15 +185,27 @@ class HistoricalParityPolicyTests(unittest.TestCase):
     def test_historical_oracle_row_cannot_expand_rights(self):
         from pipelines.oracle_grounded import source_policy
 
-        folder, _ = policy.history_entry(next(iter(policy.HISTORY)))
+        selected = next(iter(policy.HISTORY))
+        folder, _ = policy.history_entry(selected, next(iter(policy.HISTORY[selected])))
         registry = json.loads((folder / "FACTORY-REGISTRY.json").read_text())
         rows = [row for row in registry["factories"] if row["path_id"] == "oracle-grounded"]
         self.assertEqual(len(rows), 1)
         row = rows[0]
-        source_policy.validate_registry_row(row)
-        row["catalog_sha256"] = source_policy.POLICY["catalog_sha256"]
         with self.assertRaises(source_policy.SourcePolicyError):
             source_policy.validate_registry_row(row)
+        source_policy.validate_registry_row(row, allow_historical=True)
+        live = json.loads(identity.default_registry().raw_bytes)
+        live["factories"] = [
+            row if item["path_id"] == "oracle-grounded" else item for item in live["factories"]
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "FACTORY-REGISTRY.json"
+            path.write_text(json.dumps(live))
+            with self.assertRaisesRegex(identity.IdentityCurationError, "oracle registry row"):
+                identity.load_registry(path)
+        row["catalog_sha256"] = source_policy.POLICY["catalog_sha256"]
+        with self.assertRaises(source_policy.SourcePolicyError):
+            source_policy.validate_registry_row(row, allow_historical=True)
 
     def test_historical_replay_still_rejects_bad_provenance_and_measurements(self):
         for cases in published_cases():

@@ -240,14 +240,14 @@ def _policy_row(policy: Mapping[str, Any], policy_digest: str) -> dict[str, Any]
     return result
 
 
-def validate_registry_row(raw: Any) -> None:
+def validate_registry_row(raw: Any, *, allow_historical: bool = False) -> None:
     """Parse sealed rows; current admission independently rejects historical rows."""
     if not isinstance(raw, Mapping):
         raise SourcePolicyError("oracle registry row must be an object")
     if raw.get("identity_authoritative") is not True:
         raise SourcePolicyError("oracle registry row must be identity-authoritative")
     expected = reviewed_row()
-    if raw.get("procedural_policy_sha256") == HISTORICAL_POLICY_SHA256:
+    if allow_historical and raw.get("procedural_policy_sha256") == HISTORICAL_POLICY_SHA256:
         path = ROOT / "schemas/procedural-oracle-history" / f"{HISTORICAL_POLICY_SHA256}.json"
         expected = _policy_row(_load_sealed_policy(path, HISTORICAL_POLICY_SHA256), HISTORICAL_POLICY_SHA256)
     if dict(raw) != expected:

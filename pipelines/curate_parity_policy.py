@@ -20,16 +20,20 @@ POLICY_PATH = Path(__file__).resolve().parents[1] / "schemas/parity-source-polic
 POLICY_SHA256 = "99007b6686e87b1e79b4367534127456b3440fd84d4b46ebf3421df9c0adb00c"
 KINDS = frozenset({"hardware_parity", "nir_equivalence"})
 FACTORIES = frozenset({"hardware-parity-spike-trajectories", "nir-cross-runtime-equivalence"})
+# One sealed policy can outlive several registry revisions. Store its bytes once.
 HISTORY = {
-    "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b": (
-        "c39669bc27ddec33c044a25209b62f057aebf542",
-        "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94",
-    ),
-    "88af083ff8c4ab5e1b40f173f85074e50d09e67ca64137e95a75cab2802bd3c3": (
-        "3b231f459d513e673529df0631ac9c66d313ea0b",
-        "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea",
-    ),
+    "045b64943d9ae472939c05c52108817785b77c9ea71f80fe3d0602f1d7bccf2b": {
+        "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94":
+            "c39669bc27ddec33c044a25209b62f057aebf542",
+        "b05757594353fb9c07575edce2b5b34895e321724d0c869a6f5f2a4bb1393e66":
+            "db679c2785958aefe85ecf2042da043cf78a9253",
+    },
+    "88af083ff8c4ab5e1b40f173f85074e50d09e67ca64137e95a75cab2802bd3c3": {
+        "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea":
+            "3b231f459d513e673529df0631ac9c66d313ea0b",
+    },
 }
+REGISTRY_HISTORY = {pin: commit for entries in HISTORY.values() for pin, commit in entries.items()}
 
 
 class ParityPolicyError(ValueError):
@@ -50,18 +54,23 @@ def _load_sealed_policy(path, expected_digest):
         raise ParityPolicyError(f"parity policy unreadable or invalid: {exc}") from exc
 
 
-def history_entry(policy_digest):
+def history_entry(policy_digest, registry_digest):
     """Resolve only explicitly sealed historical parity registry snapshots."""
     if not isinstance(policy_digest, str) or policy_digest not in HISTORY:
         raise ParityPolicyError("unreviewed historical parity policy")
-    commit, registry_digest = HISTORY[policy_digest]
+    registries = HISTORY[policy_digest]
+    if not isinstance(registry_digest, str) or registry_digest not in registries:
+        raise ParityPolicyError("unreviewed historical parity policy and registry combination")
+    commit = registries[registry_digest]
     return POLICY_PATH.parent / "parity-history" / commit, registry_digest
 
 
 def _reviewed_policy(policy_digest):
     if policy_digest == POLICY_SHA256:
         return load_policy()
-    folder, _ = history_entry(policy_digest)
+    if not isinstance(policy_digest, str) or policy_digest not in HISTORY:
+        raise ParityPolicyError("unreviewed historical parity policy")
+    folder = POLICY_PATH.parent / "parity-history" / next(iter(HISTORY[policy_digest].values()))
     return _load_sealed_policy(folder / POLICY_PATH.name, policy_digest)
 
 

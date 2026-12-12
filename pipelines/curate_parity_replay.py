@@ -51,7 +51,10 @@ def _replay_registry(detail):
     selected = authority.get("policy_sha256")
     if selected == policy.POLICY_SHA256:
         return curate_identity.default_registry()
-    folder, expected = policy.history_entry(selected)
+    binding = detail.get("registry")
+    if not isinstance(binding, Mapping):
+        raise GateError("native parity mapping has no registry binding")
+    folder, expected = policy.history_entry(selected, binding.get("sha256"))
     registry = curate_identity.load_historical_registry(folder / "FACTORY-REGISTRY.json")
     if registry.sha256 != expected:
         raise GateError("historical parity registry differs from sealed bytes")

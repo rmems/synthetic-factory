@@ -446,16 +446,19 @@ def _registry_row_for_validation(
     return raw
 
 
-def _parse_procedural_row(raw: Any, index: int) -> FactoryRow:
+def _parse_procedural_row(raw: Any, index: int, *, allow_historical: bool = False) -> FactoryRow:
     try:
         return _parse_code_repair_procedural_row(raw, index)
     except IdentityCurationError:
-        return _parse_oracle_procedural_row(raw, index)
+        return _parse_oracle_procedural_row(raw, index, allow_historical=allow_historical)
 
 
-def _procedural_row(policy: Any, raw: Any, index: int) -> FactoryRow:
+def _procedural_row(policy: Any, raw: Any, index: int, *, allow_historical: bool = False) -> FactoryRow:
     try:
-        policy.validate_registry_row(raw)
+        if allow_historical:
+            policy.validate_registry_row(raw, allow_historical=True)
+        else:
+            policy.validate_registry_row(raw)
     except policy.SourcePolicyError as exc:
         raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
     return FactoryRow(
@@ -536,8 +539,10 @@ def _parse_code_repair_procedural_row(raw: Any, index: int) -> FactoryRow:
     return _procedural_row(_source_policy(), raw, index)
 
 
-def _parse_oracle_procedural_row(raw: Any, index: int) -> FactoryRow:
-    return _procedural_row(_oracle_source_policy(), raw, index)
+def _parse_oracle_procedural_row(
+    raw: Any, index: int, *, allow_historical: bool = False
+) -> FactoryRow:
+    return _procedural_row(_oracle_source_policy(), raw, index, allow_historical=allow_historical)
 
 
 # Public sibling interface: curate_identity_registry consumes these names while

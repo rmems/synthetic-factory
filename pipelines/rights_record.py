@@ -12,9 +12,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("rights_record")
@@ -31,7 +31,7 @@ if __package__:
         policy_error,
         sha256_digest,
     )
-    from .rights_policy import RIGHTS_POLICY_SHA256
+    from .rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_record"
@@ -49,7 +49,7 @@ else:
         policy_error,
         sha256_digest,
     )
-    from rights_policy import RIGHTS_POLICY_SHA256
+    from rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
 
 
 LANE_RESEARCH = "research"
@@ -219,7 +219,14 @@ def hosted_envelope(context: RecordRights) -> dict[str, Any]:
         source_sha256=prefixed_sha256(context.source_sha256),
         factory_registry_sha256=prefixed_sha256(context.factory_registry_sha256),
     )
-    return {**decision.to_public_payload(), "authority": AUTHORITY_HOSTED}
+    payload = decision.to_public_payload()
+    if context.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+        require_archived_verdict(
+            decision.bindings.factory_registry_sha256.removeprefix("sha256:"),
+            context.rights_policy_sha256, decision.route, decision.authorization,
+        )
+        payload["rights_policy_sha256"] = context.rights_policy_sha256
+    return {**payload, "authority": AUTHORITY_HOSTED}
 
 
 def procedural_envelope(context: RecordRights) -> dict[str, Any]:
@@ -350,6 +357,11 @@ def _verify_hosted_envelope(envelope: Mapping, evidence: BoundRights) -> dict[st
         raise policy_error(_WHERE, "hosted envelope requires a reviewed hosted row")
     if envelope.get("authority") not in {None, AUTHORITY_HOSTED}:
         raise policy_error(_WHERE, "hosted envelope authority drifted")
+    if evidence.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+        expected = hosted_envelope(evidence.record_rights())
+        if dict(envelope) != expected:
+            raise policy_error(_WHERE, "envelope differs from the archived hosted verdict")
+        return expected
     verified = verify_rights_envelope(
         _public_hosted_payload(envelope),
         source_bytes=evidence.source_bytes,
