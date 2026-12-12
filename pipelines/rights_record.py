@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING or __package__:
+if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("rights_record")
@@ -32,7 +32,7 @@ if TYPE_CHECKING or __package__:
         sha256_digest,
     )
     from .rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_record"
     )
@@ -351,6 +351,13 @@ def verify_bound_envelope(envelope: object, evidence: BoundRights) -> dict[str, 
     return _verify_hosted_envelope(envelope, evidence)
 
 
+def _verify_archived_hosted(envelope: Mapping, evidence: BoundRights) -> dict[str, Any]:
+    expected = hosted_envelope(evidence.record_rights())
+    if dict(envelope) != expected:
+        raise policy_error(_WHERE, "envelope differs from the archived hosted verdict")
+    return expected
+
+
 def _verify_hosted_envelope(envelope: Mapping, evidence: BoundRights) -> dict[str, Any]:
     row = evidence.row
     if row is None or getattr(row, "source_type", "hosted") not in {AUTHORITY_HOSTED, "dedicated"}:
@@ -358,10 +365,7 @@ def _verify_hosted_envelope(envelope: Mapping, evidence: BoundRights) -> dict[st
     if envelope.get("authority") not in {None, AUTHORITY_HOSTED}:
         raise policy_error(_WHERE, "hosted envelope authority drifted")
     if evidence.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
-        expected = hosted_envelope(evidence.record_rights())
-        if dict(envelope) != expected:
-            raise policy_error(_WHERE, "envelope differs from the archived hosted verdict")
-        return expected
+        return _verify_archived_hosted(envelope, evidence)
     verified = verify_rights_envelope(
         _public_hosted_payload(envelope),
         source_bytes=evidence.source_bytes,

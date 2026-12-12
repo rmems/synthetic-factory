@@ -329,9 +329,7 @@ def _resolve_provenance(owner: Mapping[str, Any], state: Mapping[str, Any]):
 
 
 def _collect_state_resolutions(owner_specs):
-    return _provenance.collect_state_resolutions(
-        owner_specs, _provenance_dependencies()
-    )
+    return _provenance.collect_state_resolutions(owner_specs, _provenance_dependencies())
 
 
 def _base_mapping(source, kind, *rest):
@@ -356,9 +354,7 @@ def _apply_resolved_state(*args):
     spec = _materialize.ApplySpec(
         original, source, kind, owner_specs, output_id, root_ids
     )
-    return _materialize.apply_resolved_state(
-        curated, spec, resolve_owners, resolutions
-    )
+    return _materialize.apply_resolved_state(curated, spec, resolve_owners, resolutions)
 
 
 def _apply_shape_designed(*args):
@@ -398,9 +394,7 @@ def _validate_manifest_ids(*args):
 
 
 def _replay_manifest_mapping(mapping, index, registry):
-    return _tree.replay_manifest_mapping(
-        mapping, index, registry, _tree_dependencies()
-    )
+    return _tree.replay_manifest_mapping(mapping, index, registry, _tree_dependencies())
 
 
 def _expected_identity_outputs(manifest, registry):
@@ -580,9 +574,7 @@ def iter_source_records(
     """Read JSONL records under ``source`` as identity source coordinates."""
 
     registry = default_registry() if registry is None else registry
-    return _source_iter.iter_source_records(
-        source, registry, _source_iter_dependencies()
-    )
+    return _source_iter.iter_source_records(source, registry, _source_iter_dependencies())
 
 
 def write_run(

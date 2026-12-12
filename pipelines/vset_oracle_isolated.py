@@ -22,18 +22,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
-if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
+if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_isolated")
     from .code_repair import sandbox as os_sandbox
-    from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError, ignored_pack_members
-else:
+    from .vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        VSetValidationError,
+        ignored_pack_members,
+    )
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_isolated"
     )
     from code_repair import sandbox as os_sandbox
-    from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError, ignored_pack_members
+    from vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        VSetValidationError,
+        ignored_pack_members,
+    )
 
 BOUNDARY_IDENTITY = os_sandbox.IDENTITY_BWRAP
 MAX_STDOUT_BYTES = 4 * 1024 * 1024

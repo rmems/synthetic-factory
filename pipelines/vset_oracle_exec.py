@@ -23,7 +23,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
+if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_exec")
@@ -63,7 +63,7 @@ if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
     )
     from .vset_oracle_route import routed_names as _routed_names
     from .vset_patch import apply_patch, escapes_work, illegal_work_relative
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_exec"
     )

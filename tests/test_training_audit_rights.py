@@ -7,10 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.test_curate_identity import episode, FABLE_ACT, identity
-from pipelines import training_audit_rights, training_audit
+from pipelines import compose_curated, training_audit, training_audit_rights
 from tests.compose_curated_test_support import build_source_run
-from pipelines import compose_curated
+from tests.test_curate_identity import FABLE_ACT, episode, identity
 
 
 class RightsManifestRefusal(unittest.TestCase):

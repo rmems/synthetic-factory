@@ -181,25 +181,16 @@ class EdgeTests(unittest.TestCase):
     def test_environ_mirror_and_codec_edges(self) -> None:
         client = _Client()
 
-        class StringTarget:
-            in_dict = "os.environ"
-
-        entered = shape._enter_environ((lambda patcher: "in", lambda *_args: "out"), client, StringTarget())
+        hooks = (lambda patcher: "in", lambda *_args: "out")
+        entered = shape._enter_environ(hooks, client, types.SimpleNamespace(in_dict="os.environ"))
         self.assertEqual(entered, "in")
 
-        class LiveTarget:
-            in_dict = os.environ
-
-        shape._enter_environ((lambda patcher: "in", lambda *_args: "out"), client, LiveTarget())
+        target = types.SimpleNamespace(in_dict=os.environ)
+        shape._enter_environ(hooks, client, target)
 
         failing = unittest.mock.Mock(spec=["undo_environ"])
         failing.undo_environ.side_effect = RuntimeError("undo")
-        left = shape._leave_environ(
-            (lambda patcher: "in", lambda *_args: "out"),
-            failing,
-            LiveTarget(),
-            (None, None, None),
-        )
+        left = shape._leave_environ(hooks, failing, target, (None, None, None))
         failing.undo_environ.assert_called_once_with()
         self.assertEqual(left, "out")
         self.assertEqual(codec._factory_name(None), "")

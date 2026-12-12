@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
+if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("bind_vset_oracle")
@@ -33,7 +33,7 @@ if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
     from .vset_oracle_remote import child_environment
     from .vset_patch import pre_patches, record_patch
     from .vset_record import validate_record
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "bind_vset_oracle"
     )

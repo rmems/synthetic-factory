@@ -54,6 +54,13 @@ def _load_sealed_policy(path, expected_digest):
         raise ParityPolicyError(f"parity policy unreadable or invalid: {exc}") from exc
 
 
+def historical_registry_digest(detail):
+    """Read an allowlisted registry pin from an identity mapping."""
+    binding = detail.get("registry")
+    digest = binding.get("sha256") if isinstance(binding, Mapping) else None
+    return digest if isinstance(digest, str) and digest in REGISTRY_HISTORY else None
+
+
 def history_entry(policy_digest, registry_digest):
     """Resolve only explicitly sealed historical parity registry snapshots."""
     if not isinstance(policy_digest, str) or policy_digest not in HISTORY:

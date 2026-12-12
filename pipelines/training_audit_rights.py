@@ -9,22 +9,21 @@ Research-only retained records cannot become training-ready.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING or __package__:
+if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("training_audit_rights")
-    from .curate_identity_registry import default_registry
-    from .curate_parity_policy import REGISTRY_HISTORY
     from .curate_identity_json import sha256_json
-    from . import training_audit_rights_coverage as _coverage
-    from . import training_audit_rights_manifest as _manifest
+    from .curate_identity_registry import default_registry
+    from .curate_parity_policy import historical_registry_digest
+    from .rights_mapping import RightsPolicyError
     from .rights_record import (
         ENVELOPE_FIELD,
         invalid_envelope_blocker,
@@ -32,15 +31,28 @@ if TYPE_CHECKING or __package__:
         research_only_blocker,
         training_export_blockers,
     )
-else:
+    from .training_audit_rights_coverage import (
+        _require_compose_coverage,
+        _require_identity_coverage,
+    )
+    from .training_audit_rights_manifest import (
+        _compose_source,
+        _load_identity_manifest,
+        _load_jsonl_objects,
+        _missing_rights_manifest,
+        _record_payloads,
+        _retained_entries,
+        compose_manifest_path,
+        identity_manifest_path,
+    )
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "training_audit_rights"
     )
-    from curate_identity_registry import default_registry
-    from curate_parity_policy import REGISTRY_HISTORY
     from curate_identity_json import sha256_json
-    import training_audit_rights_coverage as _coverage
-    import training_audit_rights_manifest as _manifest
+    from curate_identity_registry import default_registry
+    from curate_parity_policy import historical_registry_digest
+    from rights_mapping import RightsPolicyError
     from rights_record import (
         ENVELOPE_FIELD,
         invalid_envelope_blocker,
@@ -48,9 +60,21 @@ else:
         research_only_blocker,
         training_export_blockers,
     )
+    from training_audit_rights_coverage import (
+        _require_compose_coverage,
+        _require_identity_coverage,
+    )
+    from training_audit_rights_manifest import (
+        _compose_source,
+        _load_identity_manifest,
+        _load_jsonl_objects,
+        _missing_rights_manifest,
+        _record_payloads,
+        _retained_entries,
+        compose_manifest_path,
+        identity_manifest_path,
+    )
 
-compose_manifest_path = _manifest.compose_manifest_path
-identity_manifest_path = _manifest.identity_manifest_path
 _DEFECT_MISSING = "missing"
 _DEFECT_INVALID = "invalid"
 
@@ -60,12 +84,12 @@ def _identity_detail(entry: Mapping[str, Any]) -> Mapping[str, Any]:
         return entry
     stages = entry.get("stages", ())
     if not isinstance(stages, (list, tuple)):
-        raise ValueError("compose stages must be a sequence")
+        raise RightsPolicyError("compose stages must be a sequence")
     details = [stage.get("detail") for stage in stages
                if isinstance(stage, Mapping) and stage.get("lane") == "identity"]
     detail = details[0] if details else {}
     if not isinstance(detail, Mapping):
-        raise ValueError("identity detail must be an object")
+        raise RightsPolicyError("identity detail must be an object")
     return detail
 
 
@@ -86,7 +110,7 @@ def _outer_source(entry: Mapping) -> tuple[object, object, object]:
     if "source" in entry:
         source = entry["source"]
         if not isinstance(source, Mapping):
-            raise ValueError("identity source must be an object")
+            raise RightsPolicyError("identity source must be an object")
         return source.get("path"), source.get("line"), entry.get("output_id")
     return entry.get("source_path"), entry.get("source_line"), entry.get("output_id")
 
@@ -94,10 +118,18 @@ def _outer_source(entry: Mapping) -> tuple[object, object, object]:
 def _require_bound_identity_proof(entry: Mapping, mapping: Mapping) -> None:
     source = mapping.get("source")
     if not isinstance(source, Mapping):
-        raise ValueError("identity proof lacks source coordinates")
+        raise RightsPolicyError("identity proof lacks source coordinates")
     inner = (source.get("path"), source.get("line"), mapping.get("output_id"))
     if inner != _outer_source(entry):
         raise ValueError("identity proof is not bound to the audited entry")
+
+
+def _envelopes_match(entry: Mapping, envelope: Mapping, expected: object) -> bool:
+    digest = sha256_json(expected)
+    return (
+        sha256_json(envelope) == digest
+        and sha256_json(entry.get(ENVELOPE_FIELD, envelope)) == digest
+    )
 
 
 def _entry_defect(entry: Mapping, registry) -> str | None:
@@ -110,18 +142,14 @@ def _entry_defect(entry: Mapping, registry) -> str | None:
         _require_bound_identity_proof(entry, mapping)
     except ValueError:
         return _DEFECT_INVALID
-    if sha256_json(envelope) != sha256_json(expected):
-        return _DEFECT_INVALID
-    if sha256_json(entry.get(ENVELOPE_FIELD, envelope)) != sha256_json(expected):
+    if not _envelopes_match(entry, envelope, expected):
         return _DEFECT_INVALID
     exportable, _ = training_export_blockers(envelope)
     return None if exportable else "research"
 
 
-def _blockers_for_entries(entries: Sequence[Mapping[str, Any]], registry=None) -> list[str]:
-    if registry is None:
-        registry = default_registry()
-    counts = Counter(_entry_defect(entry, registry) for entry in _manifest._retained_entries(entries))
+def _blockers_for_entries(entries: Sequence[Mapping[str, Any]], registry) -> list[str]:
+    counts = Counter(_entry_defect(entry, registry) for entry in _retained_entries(entries))
     render = {
         _DEFECT_MISSING: missing_envelope_blocker,
         _DEFECT_INVALID: invalid_envelope_blocker,
@@ -136,17 +164,15 @@ def _identity_tree_blockers(path: Path, payload: bytes, files: Mapping[str, byte
         from .curate_identity import validate_identity_tree
     else:
         from curate_identity import validate_identity_tree
-    entries = _manifest._load_identity_manifest(payload)
-    binding = entries[0].get("registry") if entries else None
-    digest = binding.get("sha256") if isinstance(binding, Mapping) else None
-    pinned = digest if isinstance(digest, str) and digest in REGISTRY_HISTORY else None
+    entries = _load_identity_manifest(payload)
+    pinned = historical_registry_digest(entries[0])
     verified = validate_identity_tree(
         path.parent, expected_registry_digest=pinned,
         expected_manifest_digest=hashlib.sha256(payload).hexdigest(),
     )
-    _coverage._require_identity_coverage(entries, files)
+    _require_identity_coverage(entries, files)
     if pinned is None:
-        return _blockers_for_entries(entries)
+        return _blockers_for_entries(entries, default_registry())
     # Historical identity is replay evidence only. It cannot grant training rights.
     return _blockers_for_entries(entries, verified) or [research_only_blocker(len(entries))]
 
@@ -164,27 +190,26 @@ class RightsAudit:
 def _captured_manifest_audit(run_dir: Path, path: Path, files, composed: bool) -> RightsAudit:
     payload = path.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
-    source_run, compose_digest = _manifest._compose_source(run_dir) if composed else (None, None)
     if composed:
-        entries = _manifest._load_jsonl_objects(payload)
-        records = _manifest._record_payloads(run_dir) if files is None else files
-        _coverage._require_compose_coverage(entries, records, source_run)
-        blockers = _blockers_for_entries(entries)
-    else:
-        blockers = _identity_tree_blockers(
-            path, payload, _manifest._record_payloads(run_dir) if files is None else files,
-        )
-    return RightsAudit(tuple(blockers), digest, source_run, compose_digest)
+        source_run, compose_digest = _compose_source(run_dir)
+        entries = _load_jsonl_objects(payload)
+        records = _record_payloads(run_dir) if files is None else files
+        _require_compose_coverage(entries, records, source_run)
+        blockers = _blockers_for_entries(entries, default_registry())
+        return RightsAudit(tuple(blockers), digest, source_run, compose_digest)
+    records = _record_payloads(run_dir) if files is None else files
+    blockers = _identity_tree_blockers(path, payload, records)
+    return RightsAudit(tuple(blockers), digest)
 
 
 def capture_rights_audit(run_dir: Path, files: Mapping[str, bytes] | None = None) -> RightsAudit:
     """Capture and audit rights evidence once, before scanning record payloads."""
     run_dir = Path(run_dir)
-    compose_path = _manifest.compose_manifest_path(run_dir)
-    identity_path = _manifest.identity_manifest_path(run_dir)
+    compose_path = compose_manifest_path(run_dir)
+    identity_path = identity_manifest_path(run_dir)
     path = compose_path or identity_path
     if path is None:
-        blockers = (missing_envelope_blocker(1),) if _manifest._missing_rights_manifest(run_dir) else ()
+        blockers = (missing_envelope_blocker(1),) if _missing_rights_manifest(run_dir) else ()
         return RightsAudit(blockers)
     try:
         return _captured_manifest_audit(run_dir, path, files, compose_path is not None)
