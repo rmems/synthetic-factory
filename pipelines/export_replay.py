@@ -19,10 +19,12 @@ if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("export_replay")
+    from .compose_curated_source import RoutedDecision
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "export_replay"
     )
+    from compose_curated_source import RoutedDecision
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
@@ -288,6 +290,8 @@ def _replay_one_line_context(
         (hashlib.sha256(physical_line).hexdigest(), replay.source_file_sha256),
     )
     add_physical_source_evidence(entry, replay.physical_source_path, physical_line)
+    if isinstance(decision, RoutedDecision):
+        entry["semantic_routing"] = decision.semantic_routing
     _count_replayed_stages(state, decision)
 
     if decision.action == compose_curated.ACTION_RETAINED and decision.record is not None:

@@ -14,6 +14,7 @@ if __package__:
     from . import compose_contract as _contract
     from . import compose_curated_run_context as _run_context
     from . import compose_curated_rights as _rights
+    from .semantic_routing import routing_summary
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "compose_curated_run_artifacts"
@@ -21,6 +22,7 @@ else:
     import compose_contract as _contract
     import compose_curated_run_context as _run_context
     import compose_curated_rights as _rights
+    from semantic_routing import routing_summary
 
 COMPOSE_NAME = _contract.COMPOSE_NAME
 COMPOSE_VERSION = _contract.COMPOSE_VERSION
@@ -128,6 +130,7 @@ def compose_run_summary(
         "exclusions": dict(sorted(state.exclusions.items())),
         "outputs": state.outputs,
         "rights": _rights.rights_summary(state),
+        "semantic_routing": routing_summary(state.routing_counts),
         "manifest": {
             "path": f"{MANIFEST_DIRNAME}/{MANIFEST_FILENAME}",
             "entries": len(state.manifest_lines),

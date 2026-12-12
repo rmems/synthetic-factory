@@ -189,6 +189,7 @@ class ComposeRunState:
     seen_source_semantics: dict[str, tuple[str, int]] = field(default_factory=dict)
     seen_curated_semantics: dict[str, tuple[str, int]] = field(default_factory=dict)
     rights_lanes: Counter[str] = field(default_factory=Counter)
+    routing_counts: Counter[tuple[str, str, str]] = field(default_factory=Counter, kw_only=True)
     # Last, keyword-only: captured once per run so every line and the summary
     # share one policy, without shifting any existing positional field.
     exclusion_policy: Any = field(default=None, kw_only=True)

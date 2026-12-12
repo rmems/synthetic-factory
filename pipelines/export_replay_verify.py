@@ -10,6 +10,7 @@ counts, and the calibration evidence identity observed across the replay.
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
@@ -18,10 +19,12 @@ if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("export_replay_verify")
+    from .semantic_routing import count_key, routing_summary
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "export_replay_verify"
     )
+    from semantic_routing import count_key, routing_summary
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
@@ -121,6 +124,17 @@ def _require_replayed_counts(snapshot, summary: dict[str, Any]) -> None:
     for field_name, expected_value in expected.items():
         _require_replayed_evidence(
             summary.get(field_name), expected_value, failures[field_name]
+        )
+    if snapshot.expected_manifest or "semantic_routing" in summary:
+        routes = Counter(
+            count_key(entry["semantic_routing"])
+            for entry in snapshot.expected_manifest
+            if "semantic_routing" in entry
+        )
+        _require_replayed_evidence(
+            summary.get("semantic_routing"),
+            routing_summary(routes),
+            "COMPOSE.json: semantic routing counts do not reproduce",
         )
 
 

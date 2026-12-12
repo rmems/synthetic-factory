@@ -6,7 +6,7 @@ from __future__ import annotations
 import functools
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping, MutableMapping
 
 if __package__:
@@ -15,6 +15,7 @@ if __package__:
     _assert_direct_sibling("compose_curated_source")
     from . import compose_curated_source_pointers as _pointers
     from . import compose_curated_source_semantics as _semantics
+    from . import semantic_routing as _routing
     from . import (
         curate_agentic,
         curate_bridge,
@@ -51,6 +52,7 @@ else:
     )
     import compose_curated_source_pointers as _pointers
     import compose_curated_source_semantics as _semantics
+    import semantic_routing as _routing
     import curate_agentic
     import curate_bridge
     import curate_coding
@@ -101,7 +103,7 @@ _is_retained_record = _semantics.is_retained_record
 _deduplicate_curated_record = _semantics.deduplicate_curated_record
 
 __all__ = """
-DEDUP_STAGE SOURCE_STAGE SourceLineContext _curate_source_record _curated_deduplicator
+DEDUP_STAGE SOURCE_STAGE RoutedDecision SourceLineContext _curate_source_record _curated_deduplicator
 _decode_source_line _deduplicate_curated_record _descendant_mapping
 _duplicate_source_decision _excluded_source_line _identity_owner
 _identity_stage_detail_of _is_child_json_pointer _is_retained_record
@@ -230,14 +232,54 @@ def _curated_deduplicator(
     )
 
 
+@dataclass(frozen=True)
+class RoutedDecision(ComposeDecision):
+    """Carry routing alongside the existing lane evidence through selection and replay."""
+
+    semantic_routing: dict[str, Any]
+
+
+def _route_source(record: Any, context: SourceLineContext, digest: str) -> dict[str, Any]:
+    factory = context.source_path.partition("/")[0]
+    return _routing.make_routing_record(
+        source_dataset=_routing.SOURCE_DATASETS.get(factory),
+        source_factory=factory,
+        source_file=context.source_path,
+        source_line=context.source_line,
+        source_sha256=digest,
+        record=record,
+    )
+
+
+def _quarantine(decision: ComposeDecision, reason: str) -> ComposeDecision:
+    evidence = stage(
+        StageDefinition("semantic_routing", "semantic_routing", _routing.CLASSIFIER_VERSION),
+        ACTION_EXCLUDED,
+        reason_codes=[reason],
+    )
+    return replace(
+        decision,
+        action=ACTION_EXCLUDED,
+        record=None,
+        reason_codes=(reason,),
+        stages=(*decision.stages, evidence),
+        reward_sidecar=None,
+        output_id=None,
+    )
+
+
 def _curate_source_record(
     record: Any,
     source_sha256: str,
     context: SourceLineContext,
     source_json: str | None = None,
+    *,
+    routing: Mapping[str, Any] | None = None,
 ) -> ComposeDecision:
     """Apply record lanes and post-transform dedup to parsed source JSON."""
 
+    if routing is None:
+        routing = _route_source(record, context, source_sha256)
     source = SourceCoordinates(
         context.source_path,
         context.source_line,
@@ -252,7 +294,12 @@ def _curate_source_record(
     )
     try:
         decision = context.record_composer(record, record_context)
-        return _curated_deduplicator(context)(decision)
+        deduplicate = _curated_deduplicator(context)
+        # Preserve earlier exclusions. A quarantined row must never reserve a
+        # semantic digest that could exclude a later valid row.
+        if _is_retained_record(decision) and routing["routing_action"] == "quarantine":
+            return _quarantine(decision, routing["routing_reason"])
+        return deduplicate(decision)
     except RecursionError as exc:
         return _source_exclusion(
             context,
@@ -286,11 +333,21 @@ def compose_source_line(
     if isinstance(parsed, ComposeDecision):
         return parsed
     record, semantic_sha256 = parsed
-    if duplicate := _duplicate_source_decision(semantic_sha256, context):
-        return duplicate
-    decision = _curate_source_record(record, sha256_hex(physical_line), context, decoded)
-    _remember_source_semantics(semantic_sha256, decision, context)
-    return decision
+    digest = sha256_hex(physical_line)
+    routing = _route_source(record, context, digest)
+    decision = _duplicate_source_decision(semantic_sha256, context)
+    if decision is None:
+        decision = _curate_source_record(record, digest, context, decoded, routing=routing)
+        _remember_source_semantics(semantic_sha256, decision, context)
+    return RoutedDecision(
+        action=decision.action,
+        record=decision.record,
+        reason_codes=decision.reason_codes,
+        stages=decision.stages,
+        reward_sidecar=decision.reward_sidecar,
+        output_id=decision.output_id,
+        semantic_routing=routing,
+    )
 
 
 def transform_contract(reviewed_trajectory_module: Any = None) -> dict[str, Any]:

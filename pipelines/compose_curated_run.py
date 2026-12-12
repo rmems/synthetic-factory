@@ -27,6 +27,8 @@ if __package__:
     from . import compose_curated_run_context as _run_context
     from . import compose_curated_run_lines as _lines
     from . import compose_curated_rights as _rights
+    from .compose_curated_source import RoutedDecision
+    from .semantic_routing import count_key
     from .compose_curated_calibration import CalibrationContext
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
@@ -40,6 +42,8 @@ else:
     import compose_curated_run_context as _run_context
     import compose_curated_run_lines as _lines
     import compose_curated_rights as _rights
+    from compose_curated_source import RoutedDecision
+    from semantic_routing import count_key
     from compose_curated_calibration import CalibrationContext
 
 ACTION_RETAINED = _contract.ACTION_RETAINED
@@ -105,6 +109,9 @@ def compose_one_line(
         _line_decision(state, source_line, services, active), state.oracle_selection
     )
     decision = _eval_gate.apply_gate(decision, state.exclusion_policy)
+    if isinstance(decision, RoutedDecision):
+        entry["semantic_routing"] = decision.semantic_routing
+        state.routing_counts[count_key(decision.semantic_routing)] += 1
     entry.update(
         {
             "action": decision.action,
