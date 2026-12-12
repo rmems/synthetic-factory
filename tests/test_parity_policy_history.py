@@ -62,13 +62,15 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                     identity.validate_identity_tree(root)
 
     def test_shared_policy_selects_both_pinned_registries_only(self):
-        case = next(published_cases())[0]
+        shared_cases, other_cases = published_cases()
+        case = shared_cases[0]
         mapping = case["mapping"]
         selected = mapping["parity_authority"]["policy_sha256"]
         source = identity.hash_verified_manifest_source(mapping["source"], 0)
         pins = policy.HISTORY[selected]
         self.assertEqual(len(pins), 2)
-        for digest in pins:
+        first, second = pins
+        for digest, other in ((first, second), (second, first)):
             folder, _ = policy.history_entry(selected, digest)
             registry = identity.load_historical_registry(folder / "FACTORY-REGISTRY.json")
             self.assertEqual(registry.sha256, digest)
@@ -76,10 +78,11 @@ class HistoricalParityPolicyTests(unittest.TestCase):
             self.assertEqual(replay.action, "retained")
             self.assertEqual(parity_replay.check_detail_replay(replay.mapping, case["record"]), replay.mapping)
             changed = copy.deepcopy(replay.mapping)
-            changed["registry"]["sha256"] = next(other for other in pins if other != digest)
+            changed["registry"]["sha256"] = other
             with self.assertRaises(parity_replay.GateError):
                 parity_replay.check_detail_replay(changed, case["record"])
-        for invalid in ("0" * 64, None, [], next(pin for pin in policy.REGISTRY_HISTORY if pin not in pins)):
+        other_policy_pin = other_cases[0]["mapping"]["registry"]["sha256"]
+        for invalid in ("0" * 64, None, [], other_policy_pin):
             with self.assertRaises(policy.ParityPolicyError):
                 policy.history_entry(selected, invalid)
 
