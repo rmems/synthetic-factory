@@ -18,6 +18,37 @@ from tests.vset_testutil import load_record as _load
 
 
 class OracleExecutionTests(unittest.TestCase):
+    def test_colliding_module_paths_cannot_grade_the_first_suite_twice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            paths = ["tests/a_b.py", "tests/a/b.py"]
+            (pack / "tests/a").mkdir(parents=True)
+            for relative in paths:
+                (pack / relative).write_text(
+                    "import unittest\nclass T(unittest.TestCase):\n"
+                    f"    def test_value(self): self.assertTrue({relative == paths[0]})\n"
+                )
+            with self.assertRaisesRegex(vset.VSetValidationError, "colliding suite"):
+                vset.run_oracle(pack, reference_tests=paths)
+
+    def test_constructor_error_is_a_validation_result(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "pack"
+            shutil.copytree(PACK, pack)
+            (pack / "tests/reference.py").write_text(
+                "import counter, unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def __init__(self, method):\n"
+                "        super().__init__(method)\n"
+                "        self.value = counter.missing_attribute\n"
+                "    def test_value(self): pass\n"
+            )
+            record = _load(ACCEPT / "issue-patch-validated.json")
+            record["environment"]["repo_snapshot_hash"] = vset.pack_snapshot_hash(pack)
+            errors, _ = vset.validate_record_with_oracle(record, pack)
+            self.assertIn("vset.oracle_execution_mismatch", _codes(errors))
+            self.assertIn("test execution failed", str(errors))
+
     def test_patched_tree_hash_includes_bytecode_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

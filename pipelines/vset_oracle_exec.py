@@ -21,9 +21,9 @@ import tempfile
 import unittest
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:  # pragma: no cover - package-child import path
+if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_exec")
@@ -34,6 +34,8 @@ if __package__:  # pragma: no cover - package-child import path
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
+        ignored_pack_members,
+        oracle_module_name,
         pack_snapshot_hash,
     )
     from .vset_oracle_grade import grade_suite as _grade_suite
@@ -72,6 +74,8 @@ else:
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
+        ignored_pack_members,
+        oracle_module_name,
         pack_snapshot_hash,
     )
     from vset_oracle_grade import grade_suite as _grade_suite
@@ -99,9 +103,6 @@ else:
     )
     from vset_oracle_route import routed_names as _routed_names
     from vset_patch import apply_patch, escapes_work, illegal_work_relative
-
-def _oracle_module_name(relative: str) -> str:
-    return "vset_oracle_" + relative.replace("/", "_").removesuffix(".py")
 
 
 def _resolve_under_work(work: Path, relative: str, *, code: str) -> Path:
@@ -172,7 +173,7 @@ def _load_suite(path: Path, relative: str) -> unittest.TestSuite:
 def _prepare_module(work: Path, pack_dir: Path, relative: str) -> tuple[dict[str, str], list[str]]:
     _restore_suite_dir(pack_dir, work, relative)
     _restore_oracle_file(pack_dir, work, relative)
-    module_name = _oracle_module_name(relative)
+    module_name = oracle_module_name(relative)
     try:
         source = _frozen_text(relative)
     except KeyError:
@@ -202,7 +203,14 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
     modules: list[dict[str, str]] = []
     expected: list[str] = []
     sources: dict[str, dict[str, str]] = {}
+    seen_modules: set[str] = set()
     for relative in relatives:
+        name = oracle_module_name(relative)
+        if name in seen_modules:
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, f"colliding suite module for {relative}"
+            )
+        seen_modules.add(name)
         spec, ids = _prepare_module(work, pack_dir, relative)
         folder = spec["folder"]
         if folder not in sources:
@@ -218,26 +226,6 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
         return result
     finally:
         _drop_added_src(work, present)
-
-
-def _cached_bytecode(names: list[str]) -> set[str]:
-    cached = {name for name in names if name == "__pycache__"}
-    cached.update(name for name in names if name.endswith((".pyc", ".pyo")))
-    return cached
-
-
-def _root_task_dir(directory: str, names: list[str], root: Path) -> set[str]:
-    # Only the root task-manifest directory is oracle bookkeeping; an
-    # application package named ``tasks`` under src/ stays executable.
-    if Path(directory) != root:
-        return set()
-    if "tasks" not in names:
-        return set()
-    return {"tasks"}
-
-
-def _ignore_pack_member(directory: str, names: list[str], root: Path) -> set[str]:
-    return _cached_bytecode(names) | _root_task_dir(directory, names, root)
 
 
 def _stage_label(index: int, pre_state: Any) -> str:
@@ -277,7 +265,7 @@ def _copy_pack(pack_dir: Path, work: Path) -> None:
         shutil.copytree(
             pack_dir,
             work,
-            ignore=lambda directory, names: _ignore_pack_member(directory, names, pack_dir),
+            ignore=lambda directory, names: ignored_pack_members(directory, names, pack_dir),
         )
     except OSError as exc:
         raise VSetValidationError(

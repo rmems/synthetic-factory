@@ -397,7 +397,12 @@ def _execute(
         module, import_error = _load_module_as_test(spec, suffix, folder)
         if module is None:
             return ["ERROR"] * len(cases), (buffer.getvalue() + import_error)[-4000:]
-        statuses = _run_cases(module, cases)
+        try:
+            statuses = _run_cases(module, cases)
+        except Exception as exc:
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, f"oracle test execution failed: {exc}"
+            ) from exc
     finally:
         sys.stdout = previous_out
         sys.stderr = previous_err

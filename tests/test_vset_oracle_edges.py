@@ -192,19 +192,15 @@ class EdgeTests(unittest.TestCase):
 
         shape._enter_environ((lambda patcher: "in", lambda *_args: "out"), client, LiveTarget())
 
-        class Boom:
-            in_dict = os.environ
-
-            @staticmethod
-            def shift_environ(changed: dict[str, str], dropped: list[str]) -> None:
-                raise RuntimeError("shift")
-
+        failing = unittest.mock.Mock(spec=["undo_environ"])
+        failing.undo_environ.side_effect = RuntimeError("undo")
         left = shape._leave_environ(
             (lambda patcher: "in", lambda *_args: "out"),
-            Boom(),
+            failing,
             LiveTarget(),
             (None, None, None),
         )
+        failing.undo_environ.assert_called_once_with()
         self.assertEqual(left, "out")
         self.assertEqual(codec._factory_name(None), "")
         self.assertIsNone(codec._factory_name(lambda: None))

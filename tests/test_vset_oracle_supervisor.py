@@ -64,6 +64,20 @@ class JobProtocolTests(unittest.TestCase):
 
 
 class RuntimeMountTests(unittest.TestCase):
+    def test_shadowed_venv_survives_an_unshadowed_base_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            checkout = base / "project"
+            venv = checkout / ".venv"
+            (venv / "bin").mkdir(parents=True)
+            with (
+                mock.patch.object(sys, "prefix", str(venv)),
+                mock.patch.object(sys, "base_prefix", str(base)),
+                mock.patch.object(sys, "executable", str(venv / "bin/python")),
+            ):
+                self.assertEqual(sandbox._runtime_rebinds((checkout,)), (venv,))
+                self.assertEqual(sandbox._runtime_rebinds((base,)), (base,))
+
     def test_rebinds_only_shadowed_runtime_trees_once(self) -> None:
         home = Path("/home/operator")
         runtime = home / "python"

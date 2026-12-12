@@ -11,21 +11,22 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import sys
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:  # pragma: no cover - package-child import path
+if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("bind_vset_oracle")
-    from .vset_constants import normalize_identity, pack_snapshot_hash
+    from .vset_constants import normalize_identity, oracle_module_name, pack_snapshot_hash
     from .vset_oracle_isolated import (
         BOUNDARY_IDENTITY,
+        _copy_pack,
+        _reject_pack_symlinks,
         boundary_environment,
         run_oracle_isolated,
     )
@@ -36,9 +37,11 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "bind_vset_oracle"
     )
-    from vset_constants import normalize_identity, pack_snapshot_hash
+    from vset_constants import normalize_identity, oracle_module_name, pack_snapshot_hash
     from vset_oracle_isolated import (
         BOUNDARY_IDENTITY,
+        _copy_pack,
+        _reject_pack_symlinks,
         boundary_environment,
         run_oracle_isolated,
     )
@@ -159,18 +162,23 @@ def _require_declared_suites(oracle: Mapping[str, Any]) -> tuple[list[str], list
     hidden = _declared_suites(oracle.get("hidden_tests"))
     if reference is None or hidden is None:
         raise _Unbound("explicit reference_tests and hidden_tests are required")
+    for suite in (reference, hidden):
+        if len({oracle_module_name(path) for path in suite}) != len(suite):
+            raise _Unbound("colliding suite module names")
     return reference, hidden
 
 
 def _require_pack(pack_dir: Path | str | None, env: Mapping[str, Any]) -> tuple[Path, str]:
     if pack_dir is None:
         raise _Unbound("repo pack is missing")
-    _require(Path(pack_dir).is_dir(), "repo pack is missing")
-    pack = Path(pack_dir).resolve()
+    pack = Path(pack_dir)
     try:
+        _reject_pack_symlinks(pack)
+        _require(pack.is_dir(), "repo pack is missing")
+        pack = pack.resolve()
         snapshot = pack_snapshot_hash(pack)
     except (OSError, ValueError) as exc:
-        raise _Unbound("repo pack snapshot cannot be read") from exc
+        raise _Unbound(f"repo pack snapshot cannot be read: {exc}") from exc
     _require(
         env.get("repo_snapshot_hash") == snapshot,
         "repo snapshot hash mismatch",
@@ -241,17 +249,19 @@ def _binding_context(
     if isinstance(record_map, Mapping):
         for role in ("task_author", "solver"):
             _role_identity(record_map, role)
-    validation_errors = validate_record(
-        record,
-        pack_dir=Path(pack_dir) if isinstance(pack_dir, (str, Path)) else None,
-    )
+    pack, snapshot = _require_pack(pack_dir, env)
+    try:
+        validation_errors = validate_record(record, pack_dir=pack)
+    except UnicodeEncodeError as exc:
+        raise _Unbound(
+            "schema-invalid record contains invalid UTF-8 text", pack_snapshot_hash=snapshot
+        ) from exc
     _require(
         not validation_errors,
         "schema-invalid records are not executed",
         validation_error=str(validation_errors[0]) if validation_errors else None,
     )
     reference, hidden = _require_declared_suites(oracle)
-    pack, snapshot = _require_pack(pack_dir, env)
     declared = set(reference + hidden)
     _require_snapshot_coverage(reference + hidden, snapshot)
     patch = _require_patch(record_map, pack, declared, snapshot)
@@ -317,7 +327,7 @@ def _oracle_environment_digest() -> str:
 def _execute_binding(context: _BindingContext) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="vset-bind-snapshot-") as tmp:
         pack = Path(tmp) / "pack"
-        shutil.copytree(context.pack, pack)
+        _copy_pack(context.pack, pack)
         _require(pack_snapshot_hash(pack) == context.snapshot, "copied pack snapshot mismatch")
         copied_context = _BindingContext(
             reference=context.reference,
@@ -348,8 +358,8 @@ def _execute_snapshot(context: _BindingContext) -> dict[str, Any]:
 
 
 def _complete_report(report: Mapping[str, Any]) -> bool:
-    return bool(report["tests"]) and all(
-        row["status"] in {"ok", "FAIL", "ERROR"} for row in report["tests"]
+    return not report.get("errors") and bool(report["tests"]) and all(
+        row["status"] in {"ok", "FAIL"} for row in report["tests"]
     )
 
 

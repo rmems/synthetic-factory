@@ -308,15 +308,14 @@ def _seccomp_blob() -> bytes | None:
     return None if spec is None else _seccomp_filter(*spec)
 
 
-def _hide_roots(workdir: Path) -> tuple[Path, ...]:
-    """Host trees to overlay with tmpfs, skipping any ancestor of the workdir or Python runtime."""
+def host_roots() -> tuple[Path, ...]:
+    """Existing operator directories that require a private overlay."""
     roots = [Path(_root_dir(name)) for name in _HIDE_ROOTS]
     roots.append(sp.ROOT)
     home = Path.home()
     if str(home) not in {os.sep, ""}:
         roots.append(home)
     hidden: list[Path] = []
-    resolved_workdir = workdir.resolve()
     for root in roots:
         try:
             resolved = root.resolve()
@@ -326,13 +325,13 @@ def _hide_roots(workdir: Path) -> tuple[Path, ...]:
             continue
         if resolved in hidden:
             continue
-        try:
-            resolved_workdir.relative_to(resolved)
-            continue
-        except ValueError:
-            pass
         hidden.append(resolved)
     return tuple(hidden)
+
+
+def _hide_roots(workdir: Path) -> tuple[Path, ...]:
+    resolved = workdir.resolve()
+    return tuple(root for root in host_roots() if not resolved.is_relative_to(root))
 
 
 def _python_runtime_roots() -> tuple[Path, ...]:
@@ -351,8 +350,6 @@ def _python_runtime_roots() -> tuple[Path, ...]:
             continue
         if not resolved.exists() or resolved in roots:
             continue
-        if any(resolved == root or root in resolved.parents for root in roots):
-            continue
         roots.append(resolved)
     return tuple(roots)
 
@@ -361,7 +358,7 @@ def _runtime_rebinds(hidden: tuple[Path, ...]) -> tuple[Path, ...]:
     """Runtime roots shadowed by an operator-root tmpfs."""
 
     rebound: list[Path] = []
-    for runtime in _python_runtime_roots():
+    for runtime in sorted(_python_runtime_roots(), key=lambda path: len(path.parts)):
         if not any(runtime == root or root in runtime.parents for root in hidden):
             continue
         if any(runtime == root or root in runtime.parents for root in rebound):

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -72,13 +74,25 @@ class VSetOracleBinderTests(unittest.TestCase):
     def bind(record: dict, pack=PACK):
         return bind_vset_oracle(record, pack, oracle_actor=ACTOR)
 
+    def assertion_baseline(self):
+        # The pristine fixture has no sub method, which raises an execution error.
+        # An incorrect implementation instead yields a genuine failed assertion.
+        pack = Path(self.enterContext(tempfile.TemporaryDirectory())) / "pack"
+        shutil.copytree(PACK, pack)
+        with (pack / "src/counter.py").open("a", encoding="utf-8") as source:
+            source.write("\n    def sub(self, delta):\n        return self.get()\n")
+        record = self.record()
+        record["environment"]["repo_snapshot_hash"] = binder.pack_snapshot_hash(pack)
+        return record, pack
+
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_patch_proves_f2p_and_p2p_pre_and_post(self) -> None:
-        record = self.record()
-        evidence = self.bind(record)
+        record, pack = self.assertion_baseline()
+        evidence = self.bind(record, pack)
         self.assertEqual(evidence["schema_version"], "oracle_bind_v1")
         self.assertEqual(evidence["status_supported"], "provisional", evidence)
         self.assertFalse(evidence["fail_to_pass"]["before"]["ok"])
+        self.assertGreater(evidence["fail_to_pass"]["before"]["failures"], 0)
         self.assertTrue(evidence["fail_to_pass"]["after"]["ok"])
         self.assertTrue(evidence["pass_to_pass"]["before"]["ok"])
         self.assertTrue(evidence["pass_to_pass"]["after"]["ok"])
@@ -95,11 +109,11 @@ class VSetOracleBinderTests(unittest.TestCase):
 
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_unpatched_pack_does_not_count_as_f2p(self) -> None:
-        record = self.record()
+        record, pack = self.assertion_baseline()
         record["payload"]["patch"]["files"]["src/counter.py"] = (
-            PACK / "src" / "counter.py"
+            pack / "src" / "counter.py"
         ).read_text(encoding="utf-8")
-        evidence = self.bind(record)
+        evidence = self.bind(record, pack)
         self.assertEqual(evidence["status_supported"], "failed")
         self.assertFalse(evidence["fail_to_pass"]["before"]["ok"])
         self.assertFalse(evidence["fail_to_pass"]["after"]["ok"])
@@ -202,8 +216,59 @@ class VSetOracleBinderTests(unittest.TestCase):
         status, _reason = verify_execution.verify_record_execution(self.record(), "vset")
         self.assertEqual(status, "inconclusive")
 
-    # Worker-crash fail-closed coverage lives in
-    # tests.test_vset_oracle_boundary.test_failed_and_crashed_references.
+    def test_execution_error_in_any_phase_is_unbound(self) -> None:
+        green = {"ok": True, "tests": [{"status": "ok"}], "errors": 0}
+        error = {"ok": False, "tests": [{"status": "ERROR"}], "errors": 1}
+        for phase in ("pass_to_pass", "fail_to_pass"):
+            for side in ("before", "after"):
+                reports = {
+                    key: {"before": green, "after": green}
+                    for key in ("pass_to_pass", "fail_to_pass")
+                }
+                reports[phase][side] = error
+                with self.subTest(phase=phase, side=side), mock.patch.object(
+                    binder, "_execute_binding", return_value=reports
+                ):
+                    self.assertEqual(self.bind(self.record())["status_supported"], "unbound")
+
+    def test_unencodable_task_text_refuses_execution(self) -> None:
+        record = self.record()
+        record["payload"]["task_specification"] = "\ud800"
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            evidence = self.bind(record)
+        execute.assert_not_called()
+        self.assertEqual(evidence["status_supported"], "unbound")
+        self.assertIn("UTF-8", evidence["reason"])
+
+    def test_colliding_suites_never_start_the_oracle(self) -> None:
+        for key in ("reference_tests", "hidden_tests"):
+            record = self.record()
+            record["oracle"][key] = ["tests/a_b.py", "tests/a/b.py"]
+            with self.subTest(key=key), mock.patch.object(binder, "run_oracle_isolated") as run:
+                evidence = self.bind(record)
+                run.assert_not_called()
+                self.assertEqual(evidence["status_supported"], "unbound")
+                self.assertIn("colliding suite", evidence["reason"])
+
+    def test_links_are_refused_before_pack_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            for target in (PACK, PACK / "src/counter.py"):
+                link = pack / target.name
+                link.symlink_to(target, target_is_directory=target.is_dir())
+                with (
+                    self.subTest(target=target),
+                    mock.patch.object(binder, "pack_snapshot_hash") as digest,
+                    mock.patch.object(binder, "validate_record") as validate,
+                    mock.patch.object(binder, "_copy_pack") as stage,
+                ):
+                    evidence = self.bind(self.record(), pack)
+                    self.assertEqual(evidence["status_supported"], "unbound")
+                    self.assertIn("symlink", evidence["reason"])
+                    digest.assert_not_called()
+                    validate.assert_not_called()
+                    stage.assert_not_called()
+                link.unlink()
 
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_empty_or_skipped_baseline_cannot_count_as_fail_to_pass(self) -> None:
@@ -235,6 +300,7 @@ class VSetOracleBinderTests(unittest.TestCase):
 
         def grade(work, _pack, _relatives):
             self.assertFalse((work / "tasks").exists())
+            self.assertFalse((work / "PACK.json").exists())
             observed.append(oracle_exec._tree_hash(work))
             return {"ok": True}
 

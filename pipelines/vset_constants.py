@@ -209,6 +209,11 @@ def registry_pin(registry_path: Path | None = None) -> dict[str, str]:
     }
 
 
+def oracle_module_name(relative: str) -> str:
+    """Keep existing result IDs stable across binder and grader validation."""
+    return "vset_oracle_" + relative.replace("/", "_").removesuffix(".py")
+
+
 def _snapshot_excluded(relative: Path) -> bool:
     parts = relative.parts
     if not parts:
@@ -216,6 +221,12 @@ def _snapshot_excluded(relative: Path) -> bool:
     if parts[0] == "tasks" or parts[0] == "PACK.json":
         return True
     return "__pycache__" in parts or relative.suffix in {".pyc", ".pyo"}
+
+
+def ignored_pack_members(directory: str, names: list[str], root: Path) -> set[str]:
+    """Stage only snapshot members, including nested application packages named tasks."""
+    relative = Path(directory).relative_to(root)
+    return {name for name in names if _snapshot_excluded(relative / name)}
 
 
 def pack_snapshot_hash(pack_dir: Path) -> str:

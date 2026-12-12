@@ -20,20 +20,20 @@ import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
-if __package__:  # pragma: no cover - package-child import path
+if TYPE_CHECKING or __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_isolated")
     from .code_repair import sandbox as os_sandbox
-    from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError, ignored_pack_members
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_isolated"
     )
     from code_repair import sandbox as os_sandbox
-    from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError, ignored_pack_members
 
 BOUNDARY_IDENTITY = os_sandbox.IDENTITY_BWRAP
 MAX_STDOUT_BYTES = 4 * 1024 * 1024
@@ -75,6 +75,8 @@ def _copy_factory_data(root: Path) -> None:
 
 
 def _reject_pack_symlinks(pack_dir: Path) -> None:
+    if pack_dir.is_symlink():
+        raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "pack root cannot be a symlink")
     symlinks = [path for path in pack_dir.rglob("*") if path.is_symlink()]
     if symlinks:
         names = [path.relative_to(pack_dir).as_posix() for path in symlinks[:5]]
@@ -90,10 +92,10 @@ def _copy_pack(pack_dir: Path, destination: Path) -> None:
         shutil.copytree(
             pack_dir,
             destination,
-            ignore=lambda _directory, names: {
-                name for name in names if name == "__pycache__" or name.endswith((".pyc", ".pyo"))
-            },
+            symlinks=True,
+            ignore=lambda directory, names: ignored_pack_members(directory, names, pack_dir),
         )
+        _reject_pack_symlinks(destination)
     except OSError as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot stage pack for isolated oracle: {exc}"
@@ -246,7 +248,9 @@ def _spawn_confined(
         confined.close()
 
 
-def _start_drains(process: subprocess.Popen[bytes]) -> tuple[list[Any], list[Any], list[threading.Thread]]:
+def _start_drains(
+    process: subprocess.Popen[bytes], started: list[threading.Thread]
+) -> tuple[list[Any], list[Any]]:
     stdout: list[Any] = []
     stderr: list[Any] = []
     threads = [
@@ -255,19 +259,20 @@ def _start_drains(process: subprocess.Popen[bytes]) -> tuple[list[Any], list[Any
     ]
     for thread in threads:
         thread.start()
-    return stdout, stderr, threads
+        started.append(thread)
+    return stdout, stderr
 
 
-def _finish_oracle(
-    process: subprocess.Popen[bytes], timeout_s: float, threads: list[threading.Thread]
-) -> None:
+def _finish_oracle(process: subprocess.Popen[bytes], threads: list[threading.Thread]) -> None:
     try:
-        _await_oracle(process, timeout_s)
-    finally:
         if process.poll() is None:
             _terminate(process)
         for thread in threads:
             thread.join()
+    finally:
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                stream.close()
 
 
 def _stream_exceeded(result: list[Any]) -> bool:
@@ -279,9 +284,13 @@ def _stream_text(result: list[Any]) -> str:
 
 
 def _run_confined(argv: list[str], root: Path, timeout_s: float) -> _OracleProcessResult:
+    threads: list[threading.Thread] = []
     process = _spawn_confined(argv, root)
-    stdout, stderr, threads = _start_drains(process)
-    _finish_oracle(process, timeout_s, threads)
+    try:
+        stdout, stderr = _start_drains(process, threads)
+        _await_oracle(process, timeout_s)
+    finally:
+        _finish_oracle(process, threads)
     if any(map(_stream_exceeded, (stdout, stderr))):
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, "isolated oracle output exceeded its bound"
@@ -316,7 +325,11 @@ def run_oracle_isolated(
             ERR_ORACLE_EXECUTION_MISMATCH, f"not a pack directory: {source}"
         )
     with tempfile.TemporaryDirectory(prefix="vset-os-oracle-") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
+        if any(root.is_relative_to(path) for path in os_sandbox.host_roots()):
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, "oracle staging would expose a hidden host directory"
+            )
         staged = root / "pack"
         runtime = root / "pipelines"
         _copy_pack(source, staged)

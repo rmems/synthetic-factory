@@ -34,7 +34,8 @@ def _write_pack(root: Path, test_text: str) -> None:
 class IsolatedOracleBoundaryTests(unittest.TestCase):
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_pack_tests_cannot_read_operator_home_or_reach_host_network(self) -> None:
-        canary = Path.home() / ".vset-oracle-isolation-canary"
+        home_dir = self.enterContext(tempfile.TemporaryDirectory(dir=Path.home()))
+        canary = Path(home_dir) / "canary"
         server = socketserver.TCPServer(("127.0.0.1", 0), _SilentHandler)
         port = server.server_address[1]
         test_text = f"""
@@ -56,8 +57,31 @@ class BoundaryTests(unittest.TestCase):
                 report = isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
         finally:
             server.server_close()
-            canary.unlink(missing_ok=True)
         self.assertTrue(report["reference"]["ok"], report["reference"])
+
+    def test_staging_below_home_is_refused_before_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "pack"
+            _write_pack(pack, "import unittest\n")
+            with (
+                mock.patch.object(tempfile, "tempdir", tmp),
+                mock.patch.object(Path, "home", return_value=Path(tmp)),
+                mock.patch.object(isolated, "_spawn_confined") as launch,
+                self.assertRaisesRegex(VSetValidationError, "hidden host directory"),
+            ):
+                isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
+            launch.assert_not_called()
+
+    def test_only_root_metadata_is_omitted_from_pack(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pack, staged = root / "pack", root / "staged"
+            _write_pack(pack, "import unittest\n")
+            (pack / "PACK.json").write_text("{}")
+            (pack / "src/PACK.json").write_text("application data")
+            isolated._copy_pack(pack, staged)
+            self.assertFalse((staged / "PACK.json").exists())
+            self.assertEqual((staged / "src/PACK.json").read_text(), "application data")
 
     def test_pack_symlinks_are_rejected_before_staging(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -150,12 +174,35 @@ class SupervisorTests(unittest.TestCase):
         process = mock.Mock()
         process.wait.side_effect = [subprocess.TimeoutExpired("oracle", 1), -9]
         process.poll.return_value = -9
-        drain = mock.Mock()
-        with self.assertRaisesRegex(VSetValidationError, "timed out"):
-            isolated._finish_oracle(process, 1, [drain])
+        drains = [mock.Mock(), mock.Mock()]
+        with (
+            mock.patch.object(isolated, "_spawn_confined", return_value=process),
+            mock.patch.object(isolated.threading, "Thread", side_effect=drains),
+            self.assertRaisesRegex(VSetValidationError, "timed out"),
+        ):
+            isolated._run_confined(["oracle"], Path.cwd(), 1)
         process.kill.assert_called_once_with()
         self.assertEqual(process.wait.call_args_list, [mock.call(timeout=1), mock.call()])
-        drain.join.assert_called_once_with()
+        for drain in drains:
+            drain.join.assert_called_once_with()
+
+    def test_partial_drain_start_reaps_process_and_closes_both_streams(self) -> None:
+        process = mock.Mock()
+        process.poll.return_value = None
+        first, second = mock.Mock(), mock.Mock()
+        second.start.side_effect = RuntimeError("thread unavailable")
+        with (
+            mock.patch.object(isolated, "_spawn_confined", return_value=process),
+            mock.patch.object(isolated.threading, "Thread", side_effect=[first, second]),
+            self.assertRaisesRegex(RuntimeError, "thread unavailable"),
+        ):
+            isolated._run_confined(["oracle"], Path.cwd(), 1)
+        process.kill.assert_called_once_with()
+        process.wait.assert_called_once_with()
+        process.stdout.close.assert_called_once_with()
+        process.stderr.close.assert_called_once_with()
+        first.join.assert_called_once_with()
+        second.join.assert_not_called()
 
     def test_start_failure_closes_confinement_resources(self) -> None:
         with (
