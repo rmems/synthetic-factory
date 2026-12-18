@@ -4,14 +4,17 @@ The oracle grader still decides unittest outcomes in its own process while
 candidate ``src/`` code answers through the child bridge. The difference from
 ``vset_oracle_exec.run_oracle`` is where that grader runs: this module copies
 the pipeline runtime and pinned pack into a fresh bounded worktree, then starts
-the grader under ``bwrap-ro-netns-v1``. Pack-supplied tests therefore have no
-operator home, network, credentials, or writable host filesystem even though
-they are themselves oracle input rather than trusted code.
+the grader under ``vset-bwrap-cgroup-v2``. Pack-supplied tests therefore have no
+operator home, network, credentials, or writable host filesystem. Requires
+Linux with delegated cgroup v2 memory, CPU and PID controllers, a systemd
+user manager, Landlock ABI >= 3, libseccomp.so.2 and nested user namespaces.
 """
 
 from __future__ import annotations
 
+import functools
 import json
+import os
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -26,26 +29,31 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_isolated")
+    from . import vset_oracle_limits as limits
     from .code_repair import sandbox as os_sandbox
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
-        ignored_pack_members,
+        copy_bounded_pack,
+        require_bounded_pack,
     )
+    from .vset_oracle_boundary import BOUNDARY_IDENTITY
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_isolated"
     )
+    import vset_oracle_limits as limits
     from code_repair import sandbox as os_sandbox
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
-        ignored_pack_members,
+        copy_bounded_pack,
+        require_bounded_pack,
     )
+    from vset_oracle_boundary import BOUNDARY_IDENTITY
 
-BOUNDARY_IDENTITY = os_sandbox.IDENTITY_BWRAP
 MAX_STDOUT_BYTES = 4 * 1024 * 1024
-DEFAULT_TIMEOUT_S = 120.0
+DEFAULT_TIMEOUT_S = float(limits.MAX_WALL_SECONDS)
 
 
 @dataclass(frozen=True)
@@ -83,27 +91,12 @@ def _copy_factory_data(root: Path) -> None:
 
 
 def _reject_pack_symlinks(pack_dir: Path) -> None:
-    if pack_dir.is_symlink():
-        raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "pack root cannot be a symlink")
-    symlinks = [path for path in pack_dir.rglob("*") if path.is_symlink()]
-    if symlinks:
-        names = [path.relative_to(pack_dir).as_posix() for path in symlinks[:5]]
-        raise VSetValidationError(
-            ERR_ORACLE_EXECUTION_MISMATCH,
-            f"pack contains symlinks outside the reviewed tree contract: {names}",
-        )
+    require_bounded_pack(pack_dir)
 
 
 def _copy_pack(pack_dir: Path, destination: Path) -> None:
-    _reject_pack_symlinks(pack_dir)
     try:
-        shutil.copytree(
-            pack_dir,
-            destination,
-            symlinks=True,
-            ignore=lambda directory, names: ignored_pack_members(directory, names, pack_dir),
-        )
-        _reject_pack_symlinks(destination)
+        copy_bounded_pack(pack_dir, destination)
     except OSError as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot stage pack for isolated oracle: {exc}"
@@ -122,7 +115,25 @@ def _boundary() -> Any:
 def os_boundary_available() -> bool:
     """Whether the reviewed boundary can start on this machine."""
 
-    return os_sandbox.os_boundary_available()
+    return os_sandbox.os_boundary_available() and _probe_error() is None
+
+
+@functools.lru_cache(maxsize=1)
+def _probe_error() -> str | None:
+    """Exercise the real host limits, mount view and nested worker restrictions."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="vset-probe-") as tmp:
+            root = Path(tmp).resolve()
+            guard = root / "vset_oracle_worker_guard.py"
+            shutil.copyfile(Path(__file__).with_name(guard.name), guard)
+            result = _run_confined(
+                [sys.executable, "-I", "-S", "-B", str(guard), "--probe"], root, 10,
+            )
+            if result.returncode:
+                return _bounded_error(result.stderr) or f"probe exited {result.returncode}"
+    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
+        return _bounded_error(str(exc))
+    return None
 
 
 def boundary_environment() -> dict[str, str]:
@@ -238,17 +249,27 @@ def _spawn_confined(
     argv: list[str], root: Path
 ) -> subprocess.Popen[bytes]:
     isolation = _boundary()
-    confined = isolation.confine(argv, root, dict(_CHILD_ENV))
+    try:
+        confined = isolation.confine(argv, root, dict(_CHILD_ENV), oracle=True)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, f"cannot prepare isolated oracle: {exc}"
+        ) from exc
     try:
         # The argv is a fixed interpreter/script list assembled here; no shell is enabled.
         return subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            list(confined.argv),
+            limits.scope_argv(confined.argv),
+            env={
+                key: os.environ[key]
+                for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+                if key in os.environ
+            },
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             pass_fds=confined.pass_fds,
         )
-    except OSError as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot start isolated oracle: {exc}"
         ) from exc
@@ -334,13 +355,19 @@ def run_oracle_isolated(
         )
     with tempfile.TemporaryDirectory(prefix="vset-os-oracle-") as tmp:
         root = Path(tmp).resolve()
-        if any(root.is_relative_to(path) for path in os_sandbox.host_roots()):
+        if root.is_relative_to(Path.home().resolve()):
             raise VSetValidationError(
                 ERR_ORACLE_EXECUTION_MISMATCH, "oracle staging would expose a hidden host directory"
             )
         staged = root / "pack"
         runtime = root / "pipelines"
         _copy_pack(source, staged)
+        _boundary()
+        error = _probe_error()
+        if error is not None:
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, f"oracle OS boundary unavailable: {error}"
+            )
         runtime.mkdir()
         _copy_runtime(runtime)
         _copy_factory_data(root)
@@ -351,7 +378,8 @@ def run_oracle_isolated(
             "hidden_suite": hidden_suite,
         }
         job_input = _write_job(root, payload)
-        argv = [sys.executable, str(runtime / "vset_oracle_job.py"), str(job_input)]
+        guard = runtime / "vset_oracle_worker_guard.py"
+        argv = [sys.executable, "-I", "-S", "-B", str(guard), str(job_input)]
         completed = _run_confined(argv, root, DEFAULT_TIMEOUT_S)
         return _completed_result(completed)
 

@@ -1,0 +1,104 @@
+"""VSET pack intake is bounded before the isolated job starts."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from pipelines import bind_vset_oracle as binder
+from pipelines import vset_constants as packs
+from pipelines import vset_oracle_exec as oracle_exec
+from pipelines.vset_oracle_isolated import _copy_pack
+from tests.vset_testutil import ACCEPT, load_record
+
+
+class PackLimits(unittest.TestCase):
+    def setUp(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.pack = root / "pack"
+        self.pack.mkdir()
+        self.stage = root / "stage"
+
+    def test_excess_bytes_refused_before_hash_or_staging(self) -> None:
+        (self.pack / "a").write_bytes(b"123")
+        (self.pack / "b").write_bytes(b"456")
+        with mock.patch.object(packs, "MAX_PACK_BYTES", 5, create=True):
+            with (
+                mock.patch.object(packs.hashlib, "sha256") as digest,
+                self.assertRaisesRegex(packs.VSetValidationError, "byte limit"),
+            ):
+                packs.pack_snapshot_hash(self.pack)
+            digest.assert_not_called()
+            with self.assertRaisesRegex(packs.VSetValidationError, "byte limit"):
+                _copy_pack(self.pack, self.stage)
+            self.assertFalse(self.stage.exists())
+
+    def test_oversized_pack_is_unbound_with_evidence(self) -> None:
+        record = load_record(ACCEPT / "issue-patch-validated.json")
+        actor = {"model": "reviewer", "version": "1", "run_id": "intake"}
+        with (self.pack / "large").open("wb") as handle:
+            handle.truncate(32 * 1024 * 1024 + 1)
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            evidence = binder.bind_vset_oracle(record, self.pack, oracle_actor=actor)
+        execute.assert_not_called()
+        self.assertEqual(evidence["status_supported"], "unbound")
+        self.assertIn("byte limit", evidence["reason"])
+
+    def test_empty_files_and_excluded_directories_count_toward_limit(self) -> None:
+        (self.pack / "a").touch()
+        (self.pack / "b").touch()
+        (self.pack / "tasks").mkdir()
+        with mock.patch.object(packs, "MAX_PACK_ENTRIES", 2, create=True):
+            with self.assertRaisesRegex(packs.VSetValidationError, "entry"):
+                packs.pack_snapshot_hash(self.pack)
+            with self.assertRaisesRegex(packs.VSetValidationError, "entry"):
+                _copy_pack(self.pack, self.stage)
+            self.assertFalse(self.stage.exists())
+
+    def test_exact_limit_streams_with_unchanged_snapshot_pin(self) -> None:
+        content = b"abc" * 50_000
+        (self.pack / "module").write_bytes(content)
+        expected = f"module:{hashlib.sha256(content).hexdigest()}"
+        pin = "sha256:" + hashlib.sha256(expected.encode()).hexdigest()
+        with (
+            mock.patch.object(packs, "MAX_PACK_BYTES", len(content), create=True),
+            mock.patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file read")),
+        ):
+            self.assertEqual(packs.pack_snapshot_hash(self.pack), pin)
+            _copy_pack(self.pack, self.stage)
+        self.assertEqual((self.stage / "module").read_bytes(), content)
+
+    def test_standalone_runner_preflights_before_freezing_suite_text(self) -> None:
+        (self.pack / "module.py").write_bytes(b"pass")
+        with (
+            mock.patch.object(packs, "MAX_PACK_BYTES", 3, create=True),
+            mock.patch.object(oracle_exec, "_freeze_pack", side_effect=AssertionError("early read")),
+            self.assertRaisesRegex(packs.VSetValidationError, "byte limit"),
+        ):
+            oracle_exec.run_oracle(self.pack, reference_tests=[])
+
+    def test_file_growth_after_preflight_refuses_copy(self) -> None:
+        source = self.pack / "source"
+        source.write_bytes(b"a")
+        original = os.mkdir
+
+        def grow_before_staging(path, *args, **kwargs):
+            source.write_bytes(b"ab")
+            return original(path, *args, **kwargs)
+
+        with (
+            mock.patch.object(os, "mkdir", side_effect=grow_before_staging),
+            self.assertRaisesRegex(packs.VSetValidationError, "changed during intake"),
+        ):
+            _copy_pack(self.pack, self.stage)
+        self.assertEqual((self.stage / "source").stat().st_size, 0)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires FIFOs")
+    def test_special_file_refused_without_opening(self) -> None:
+        os.mkfifo(self.pack / "pipe")
+        with self.assertRaisesRegex(packs.VSetValidationError, "regular files"):
+            packs.pack_snapshot_hash(self.pack)

@@ -12,6 +12,7 @@ import importlib.abc
 import importlib.util
 import io
 import os
+import select
 import shutil
 import signal
 import subprocess  # nosec B404
@@ -20,6 +21,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -29,6 +31,7 @@ if __package__:  # pragma: no cover - package-child import path
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
     from . import vset_oracle_values as values
+    from . import vset_oracle_worker_guard as worker_guard
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
@@ -38,7 +41,7 @@ if __package__:  # pragma: no cover - package-child import path
     from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
     from .vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_remote"
     )
@@ -46,6 +49,7 @@ else:
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
     import vset_oracle_values as values
+    import vset_oracle_worker_guard as worker_guard
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
@@ -63,6 +67,8 @@ def _status(result: unittest.TestResult) -> str:
 _CHILD_TIMEOUT_S = 30.0
 _INTERPRETER_FLAGS = ("-I", "-B", "-X", "utf8")
 _TIMEOUT_MESSAGE = "oracle runner failed: timed out"
+# Record this before loading suite code, which can change os.environ.
+_CONFINED_JOB = boundary.inside_reviewed_boundary()
 
 # Passed to a fresh interpreter via -c. Nothing under the worktree is executed
 # as the grader, so candidate code cannot replace this source for a later id.
@@ -187,11 +193,15 @@ def child_environment() -> dict[str, str]:
 _child_environment = child_environment
 
 
-def _contain(argv: list[str]) -> list[str]:
-    """Run the worker as pid 1 unless an outer OS boundary already does so."""
+def _guard_required() -> bool:
+    return _CONFINED_JOB or boundary.inside_reviewed_boundary()
 
-    if boundary.inside_reviewed_boundary():
-        return argv
+
+def _contain(argv: list[str], ready_fd: int = -1) -> list[str]:
+    """The candidate needs a separate boundary even in a confined grader."""
+
+    if ready_fd >= 0 or _guard_required():
+        return worker_guard.worker_command(argv[-2], argv[-1], ready_fd)
     unshare = shutil.which("unshare")
     if unshare is None:
         raise OSError("oracle worker is not contained")
@@ -206,11 +216,12 @@ def _contain(argv: list[str]) -> list[str]:
     ]
 
 
-def _start_child(argv: list[str]) -> subprocess.Popen[str]:
+def _spawn_worker(argv: list[str], ready_fd: int = -1) -> subprocess.Popen[str]:
     # The program text is the parent constant above, not a worktree path.
     # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
     return subprocess.Popen(  # nosec B603
-        _contain(argv),
+        _contain(argv, ready_fd),
+        pass_fds=(ready_fd,) if ready_fd >= 0 else (),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -218,6 +229,34 @@ def _start_child(argv: list[str]) -> subprocess.Popen[str]:
         start_new_session=True,
         env=_child_environment(),
     )
+
+
+def _await_guard(reader: int) -> None:
+    poller = select.poll()
+    poller.register(reader, select.POLLIN)
+    if not poller.poll(int(_CHILD_TIMEOUT_S * 1000)) or os.read(reader, 1) != b"1":
+        raise OSError("candidate isolation unavailable")
+
+
+def _start_child(argv: list[str]) -> subprocess.Popen[str]:
+    if not _guard_required():
+        return _spawn_worker(argv)
+    # This descriptor is closed before the worker source starts. Even suites
+    # making no candidate calls must fail if the guard could not initialize.
+    reader, writer = os.pipe()
+    try:
+        try:
+            proc = _spawn_worker(argv, writer)
+        finally:
+            os.close(writer)
+        try:
+            _await_guard(reader)
+            return proc
+        except BaseException:
+            _stop(proc)
+            raise
+    finally:
+        os.close(reader)
 
 
 def _kill_group(proc: subprocess.Popen[str]) -> None:

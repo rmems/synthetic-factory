@@ -34,7 +34,7 @@ if __package__:  # pragma: no cover - package-child import path
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
-        ignored_pack_members,
+        copy_bounded_pack,
         oracle_module_name,
         pack_snapshot_hash,
     )
@@ -74,7 +74,7 @@ elif not TYPE_CHECKING:
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
-        ignored_pack_members,
+        copy_bounded_pack,
         oracle_module_name,
         pack_snapshot_hash,
     )
@@ -262,11 +262,7 @@ def _fail_first_reports(
 
 def _copy_pack(pack_dir: Path, work: Path) -> None:
     try:
-        shutil.copytree(
-            pack_dir,
-            work,
-            ignore=lambda directory, names: ignored_pack_members(directory, names, pack_dir),
-        )
+        copy_bounded_pack(pack_dir, work)
     except OSError as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot stage pack worktree: {exc}"
@@ -340,7 +336,6 @@ def run_oracle(
     pack_dir = Path(pack_dir)
     if not pack_dir.is_dir():
         raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, f"not a pack directory: {pack_dir}")
-    _freeze_without_bytecode(pack_dir)
     plan = _mapping_or_empty(hidden_suite)
     reference_list = list(reference_tests)
     hidden_list = list(plan.get("tests") or ())
@@ -350,6 +345,7 @@ def run_oracle(
         with tempfile.TemporaryDirectory(prefix="vset-oracle-") as tmp:
             work = Path(tmp) / "pack"
             _copy_pack(pack_dir, work)
+            _freeze_without_bytecode(work)
             seen = pathguard.snapshot()
             previous = pathguard.bind_baseline(seen)
             report = _oracle_report(

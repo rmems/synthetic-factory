@@ -10,20 +10,24 @@ private tmp, seccomp, unprivileged user) or the run is refused.
 
 from __future__ import annotations
 
+import ctypes
 import functools
 import os
 import shutil
 import struct
 import subprocess  # nosec B404  # Required only for the bwrap availability probe.
 import sys
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import _sandbox as landlock
 from . import source_policy as sp
 from . import vocabulary as cv
 from ._contract import bind_import_twin
+from .runtime_mounts import runtime_mounts
 
 IDENTITY_RLIMITS_ONLY = "rlimits-only"
 IDENTITY_BWRAP = "bwrap-ro-netns-v1"
@@ -49,7 +53,7 @@ _KILL_SYSCALLS = {
     "aarch64": (40, 39, 41, 105, 117, 142, 273, 280),
 }
 _UNAVAILABLE = "bwrap user-namespace sandbox is not available"
-_HIDE_ROOTS = ("home", "root", "workspace", "run", "var")
+SCRATCH_BYTES = 128 * 1024 * 1024
 
 __all__ = [
     "IDENTITY_BWRAP", "IDENTITY_RLIMITS_ONLY", "OS_IDENTITIES", "Confinement", "Isolation",
@@ -84,10 +88,11 @@ class Isolation:
 
     @staticmethod
     def os_boundary() -> Isolation:
+        missing = missing_prerequisites()
         cv.refuse_when(
-            not os_boundary_available(),
+            bool(missing) or not os_boundary_available(),
             cv.FINDING_SANDBOX_UNAVAILABLE,
-            _UNAVAILABLE,
+            _UNAVAILABLE + (f": missing {', '.join(missing)}" if missing else ""),
         )
         return Isolation(IDENTITY_BWRAP, "bwrap")
 
@@ -96,13 +101,13 @@ class Isolation:
         return self.identity in OS_IDENTITIES
 
     def confine(
-        self, argv: list[str], workdir: Path, env: Mapping[str, str],
+        self, argv: list[str], workdir: Path, env: Mapping[str, str], *, oracle: bool = False,
     ) -> Confinement:
         """Prefix ``argv`` when this isolation is an OS boundary; never a shell string."""
 
         if self._kind != "bwrap":
             return Confinement(tuple(argv))
-        return _bwrap_confinement(argv, workdir, env)
+        return _bwrap_confinement(argv, workdir, env, oracle=oracle)
 
 
 def reviewed_upstream(upstream: Mapping[str, Any] | None) -> bool:
@@ -216,28 +221,50 @@ def refuse_unisolated_execution(
     )
 
 
-@functools.lru_cache(maxsize=1)
-def os_boundary_available() -> bool:
-    """True only when bwrap can actually unshare user/net/pid as an unprivileged user."""
-
-    bwrap = shutil.which(BWRAP_BIN)
-    if bwrap is None or _seccomp_blob() is None:
-        return False
-    true_bin = "/bin/true" if os.path.isfile("/bin/true") else None
-    if true_bin is None:
-        return False
-    argv = [
-        bwrap, "--ro-bind", os.sep, os.sep, "--unshare-all", "--die-with-parent",
-        "--uid", _NOBODY, "--gid", _NOBODY, true_bin,
-    ]
+def missing_prerequisites() -> tuple[str, ...]:
+    """Report independent kernel and userspace requirements before any job."""
+    missing = []
+    if not landlock.available():
+        missing.append(f"Landlock ABI >= {landlock.MIN_ABI}")
     try:
-        # The probe argv is a fixed literal list and never enables a shell.
-        completed = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # nosec B603
-            argv, check=False, capture_output=True, timeout=2,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+        ctypes.CDLL("libseccomp.so.2")
+    except OSError:
+        missing.append("libseccomp.so.2")
+    return tuple(missing)
+
+
+def os_boundary_available() -> bool:
+    """Require the kernel, libraries and a live restricted interpreter."""
+    return not missing_prerequisites() and _probe_boundary()
+
+
+@functools.lru_cache(maxsize=1)
+def _probe_boundary() -> bool:
+    if not shutil.which(BWRAP_BIN) or _seccomp_blob() is None:
         return False
-    return completed.returncode == 0
+    try:
+        with tempfile.TemporaryDirectory(prefix="os-probe-") as tmp:
+            return _probe_interpreter(Path(tmp))
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError, cv.RepairRefusal):
+        return False
+
+
+def _probe_interpreter(root: Path) -> bool:
+    for name in ("_sandbox.py", "_sandbox_paths.py"):
+        shutil.copyfile(Path(__file__).with_name(name), root / name)
+    probe = (
+        "import os,sys; sys.path.insert(0,os.getcwd()); import _sandbox; "
+        "sys.exit(0 if _sandbox.applied(_sandbox.apply(os.getcwd())) else 1)"
+    )
+    command = [sys.executable, "-I", "-S", "-B", "-c", probe]
+    confined = _bwrap_confinement(command, root, {})
+    try:
+        completed = subprocess.run(
+            confined.argv, pass_fds=confined.pass_fds, check=False, capture_output=True, timeout=5,
+        )
+        return completed.returncode == 0
+    finally:
+        confined.close()
 
 
 def _root_dir(*parts: str) -> str:
@@ -308,65 +335,6 @@ def _seccomp_blob() -> bytes | None:
     return None if spec is None else _seccomp_filter(*spec)
 
 
-def host_roots() -> tuple[Path, ...]:
-    """Existing operator directories that require a private overlay."""
-    roots = [Path(_root_dir(name)) for name in _HIDE_ROOTS]
-    roots.append(sp.ROOT)
-    home = Path.home()
-    if str(home) not in {os.sep, ""}:
-        roots.append(home)
-    hidden: list[Path] = []
-    for root in roots:
-        try:
-            resolved = root.resolve()
-        except OSError:
-            continue
-        if not resolved.exists():
-            continue
-        if resolved in hidden:
-            continue
-        hidden.append(resolved)
-    return tuple(hidden)
-
-
-def _hide_roots(workdir: Path) -> tuple[Path, ...]:
-    resolved = workdir.resolve()
-    return tuple(root for root in host_roots() if not resolved.is_relative_to(root))
-
-
-def _python_runtime_roots() -> tuple[Path, ...]:
-    """Interpreter trees that must remain visible after operator roots are hidden."""
-
-    candidates = {
-        Path(sys.prefix),
-        Path(getattr(sys, "base_prefix", sys.prefix)),
-        Path(sys.executable).parent,
-    }
-    roots: list[Path] = []
-    for candidate in candidates:
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            continue
-        if not resolved.exists() or resolved in roots:
-            continue
-        roots.append(resolved)
-    return tuple(roots)
-
-
-def _runtime_rebinds(hidden: tuple[Path, ...]) -> tuple[Path, ...]:
-    """Runtime roots shadowed by an operator-root tmpfs."""
-
-    rebound: list[Path] = []
-    for runtime in sorted(_python_runtime_roots(), key=lambda path: len(path.parts)):
-        if not any(runtime == root or root in runtime.parents for root in hidden):
-            continue
-        if any(runtime == root or root in runtime.parents for root in rebound):
-            continue
-        rebound.append(runtime)
-    return tuple(rebound)
-
-
 def _seccomp_reader(blob: bytes) -> int:
     """A pipe holding the seccomp program for bwrap ``--seccomp FD``."""
     reader, writer = os.pipe()
@@ -377,21 +345,24 @@ def _seccomp_reader(blob: bytes) -> int:
     return reader
 
 
-def _bwrap_prefix(bwrap: str, workdir: Path, env: Mapping[str, str], seccomp_fd: int) -> list[str]:
-    """Literal bwrap argv prefix: read-only root, unshared namespaces, private tmp."""
-    host = str(workdir)
+def _bwrap_prefix(
+    bwrap: str, workdir: Path, env: Mapping[str, str], *, oracle: bool = False,
+) -> list[str]:
+    """Start with an empty root. Only bounded tmpfs is writable for the oracle."""
+    host = str(workdir.resolve(strict=True))
+    if host == Path(host).anchor:
+        raise ValueError("refusing the host root as a sandbox workdir")
     prefix = [
         bwrap, "--die-with-parent", "--new-session", "--unshare-all",
-        "--uid", _NOBODY, "--gid", _NOBODY, "--ro-bind", os.sep, os.sep,
-        "--dev", _root_dir("dev"), "--proc", _root_dir("proc"),
-        "--tmpfs", _root_dir("tmp"), "--bind", host, host,
+        "--uid", _NOBODY, "--gid", _NOBODY, "--cap-drop", "ALL",
+        *runtime_mounts(oracle), "--proc", _root_dir("proc"),
+        "--size", str(SCRATCH_BYTES), "--tmpfs", _root_dir("tmp"),
+        "--ro-bind" if oracle else "--bind", host, host,
     ]
-    hidden = _hide_roots(workdir)
-    for root in hidden:
-        prefix.extend(("--tmpfs", str(root)))
-    for runtime in _runtime_rebinds(hidden):
-        prefix.extend(("--ro-bind", str(runtime), str(runtime)))
-    prefix.extend(("--chdir", host, "--clearenv", "--seccomp", str(seccomp_fd)))
+    for device in landlock.DEV_NODES:
+        prefix.extend(("--dev-bind", device, device))
+    prefix.extend(("--remount-ro", os.sep))
+    prefix.extend(("--chdir", host, "--clearenv"))
     defaults = {"HOME": host, "PATH": "/usr/bin:/bin"}
     for key, value in (defaults | dict(env)).items():
         prefix.extend(("--setenv", key, value))
@@ -399,7 +370,7 @@ def _bwrap_prefix(bwrap: str, workdir: Path, env: Mapping[str, str], seccomp_fd:
 
 
 def _bwrap_confinement(
-    argv: list[str], workdir: Path, env: Mapping[str, str],
+    argv: list[str], workdir: Path, env: Mapping[str, str], *, oracle: bool = False,
 ) -> Confinement:
     """Prefix ``argv`` with the OS boundary, inheriting the seccomp descriptor."""
     binary = shutil.which(BWRAP_BIN)
@@ -408,7 +379,10 @@ def _bwrap_confinement(
     cv.refuse_when(blob is None, cv.FINDING_SANDBOX_UNAVAILABLE, _UNAVAILABLE)
     reader = _seccomp_reader(blob or b"")
     try:
-        prefix = _bwrap_prefix(binary or BWRAP_BIN, workdir, env, reader)
+        prefix = _bwrap_prefix(binary or BWRAP_BIN, workdir, env, oracle=oracle)
+        prefix.extend(("--seccomp", str(reader)))
+        if argv and argv[0] == sys.executable:
+            argv = [str(Path(sys.executable).resolve(strict=True)), *argv[1:]]
         return Confinement(tuple(prefix) + tuple(argv), (reader,), (reader,))
     except Exception:
         os.close(reader)

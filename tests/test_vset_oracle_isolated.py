@@ -240,7 +240,7 @@ class SupervisorTests(unittest.TestCase):
             with self.assertRaisesRegex(VSetValidationError, "not a pack"):
                 isolated.run_oracle_isolated(root / "missing", reference_tests=[])
             with (
-                mock.patch.object(isolated.shutil, "copytree", side_effect=OSError("disk full")),
+                mock.patch.object(isolated, "copy_bounded_pack", side_effect=OSError("disk full")),
                 self.assertRaisesRegex(VSetValidationError, "cannot stage") as caught,
             ):
                 isolated.run_oracle_isolated(root, reference_tests=[])

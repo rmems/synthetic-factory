@@ -64,36 +64,28 @@ class JobProtocolTests(unittest.TestCase):
 
 
 class RuntimeMountTests(unittest.TestCase):
-    def test_shadowed_venv_survives_an_unshadowed_base_prefix(self) -> None:
+    def test_oracle_mounts_only_staged_tree_and_explicit_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp).resolve()
-            checkout = base / "project"
-            venv = checkout / ".venv"
-            (venv / "bin").mkdir(parents=True)
-            with (
-                mock.patch.object(sys, "prefix", str(venv)),
-                mock.patch.object(sys, "base_prefix", str(base)),
-                mock.patch.object(sys, "executable", str(venv / "bin/python")),
-            ):
-                self.assertEqual(sandbox._runtime_rebinds((checkout,)), (venv,))
-                self.assertEqual(sandbox._runtime_rebinds((base,)), (base,))
+            tree = Path(tmp).resolve()
+            runtime = ("--ro-bind", "/usr/bin/python", "/usr/bin/python")
+            with mock.patch.object(sandbox, "runtime_mounts", return_value=runtime):
+                argv = sandbox._bwrap_prefix("bwrap", tree, {}, oracle=True)
+        self.assertNotIn("--bind", argv)
+        sources = [argv[i + 1] for i, flag in enumerate(argv) if flag == "--ro-bind"]
+        self.assertEqual(sources, ["/usr/bin/python", str(tree)])
+        self.assertIn("--remount-ro", argv)
+        self.assertEqual(argv[argv.index("--size") + 1], str(sandbox.SCRATCH_BYTES))
 
-    def test_rebinds_only_shadowed_runtime_trees_once(self) -> None:
-        home = Path("/home/operator")
-        runtime = home / "python"
-        roots = (runtime, runtime / "bin", Path("/usr/bin"))
-        with mock.patch.object(sandbox, "_python_runtime_roots", return_value=roots):
-            self.assertEqual(sandbox._runtime_rebinds((home,)), (runtime,))
-            self.assertEqual(sandbox._runtime_rebinds(()), ())
+    def test_root_cannot_be_used_as_staging(self) -> None:
+        with self.assertRaisesRegex(ValueError, "host root"):
+            sandbox._bwrap_prefix("bwrap", Path("/"), {}, oracle=True)
 
-    def test_missing_runtime_paths_are_ignored(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            with (
-                mock.patch.object(sys, "prefix", str(root)),
-                mock.patch.object(sys, "base_prefix", str(root / "absent")),
-                mock.patch.object(sys, "executable", str(root / "python")),
-            ):
-                self.assertEqual(sandbox._python_runtime_roots(), (root,))
-                with mock.patch.object(Path, "resolve", side_effect=OSError("unreadable")):
-                    self.assertEqual(sandbox._python_runtime_roots(), ())
+    @unittest.skipUnless(sys.platform == "linux", "Linux runtime mounts")
+    def test_runtime_never_includes_a_whole_prefix_or_site_packages(self) -> None:
+        mounts = sandbox.runtime_mounts(False)
+        sources = {Path(p) for p in mounts[1::3]}
+        executable = Path(sys.executable).resolve()
+        self.assertIn(executable, sources)
+        for path in (Path("/"), Path(sys.base_prefix), Path(sys.prefix), executable.parent):
+            self.assertNotIn(path.resolve(), sources)
+        self.assertFalse(any("site-packages" in path.parts for path in sources))

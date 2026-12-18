@@ -17,10 +17,13 @@ else:
     )
 
 
+BOUNDARY_IDENTITY = "vset-bwrap-cgroup-v2"
+
+
 def inside_reviewed_boundary() -> bool:
     """Return whether this job already runs as nobody inside the reviewed boundary."""
 
-    marker = os.environ.get("VSET_ORACLE_OS_BOUNDARY") == "bwrap-ro-netns-v1"
+    marker = os.environ.get("VSET_ORACLE_OS_BOUNDARY") == BOUNDARY_IDENTITY
     geteuid = getattr(os, "geteuid", None)
     # The reviewed boundary starts the job as nobody(65534). Unlike the marker,
     # suite code cannot manufacture that effective uid after the job starts.
