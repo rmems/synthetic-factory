@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+import types
 from pathlib import Path
 
 if __package__:  # pragma: no cover - package-child import path
@@ -16,6 +17,24 @@ else:
         "vset_oracle_layout"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+
+
+def bind_suite_package(module: types.ModuleType, folder: Path) -> str:
+    """Scope relative siblings to frozen suite text, without loading parent packages.
+
+    The synthetic namespace does not execute package initializers or expose
+    pack ancestors. These are the same helper files already available to
+    absolute suite imports; candidate src remains routed separately.
+    """
+    name = module.__name__.rpartition(".")[0]
+    if name in sys.modules:
+        raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "suite namespace collision")
+    package = types.ModuleType(name)
+    package.__path__ = [str(folder)]
+    package.__package__ = name
+    sys.modules[name] = package
+    module.__package__ = name
+    return name
 
 
 def _read_py(path: Path) -> str:

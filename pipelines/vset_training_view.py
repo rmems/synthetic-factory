@@ -77,7 +77,7 @@ def _python_inside(pack_dir: Path, raw: str) -> Path | None:
     try:
         root = pack_dir.resolve(strict=True)
         candidate = (pack_dir / raw).resolve(strict=True)
-    except OSError:
+    except (OSError, RuntimeError):  # Path.resolve raised RuntimeError for loops before 3.13.
         return None
     try:
         candidate.relative_to(root)

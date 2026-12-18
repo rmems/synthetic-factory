@@ -1,0 +1,91 @@
+"""Failure paths at the VSET job and supervisor interfaces."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from pipelines import vset_oracle_job as job
+from pipelines.code_repair import sandbox
+
+
+class JobProtocolTests(unittest.TestCase):
+    def test_job_forwards_request_and_writes_one_raw_envelope(self) -> None:
+        payload = {
+            "pack": "pack",
+            "patch": {"files": []},
+            "reference_tests": ["tests/check.py"],
+            "hidden_suite": {"name": "holdout"},
+        }
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(job, "run_oracle", return_value={"count": 1}) as run,
+            mock.patch.object(job.os, "write") as write,
+        ):
+            path = Path(tmp) / "job.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            self.assertEqual(job.main([str(path)]), 0)
+        run.assert_called_once_with(
+            Path("pack"),
+            patch=payload["patch"],
+            reference_tests=payload["reference_tests"],
+            hidden_suite=payload["hidden_suite"],
+        )
+        write.assert_called_once()
+        fd, data = write.call_args.args
+        self.assertEqual(fd, 1)
+        self.assertEqual(data.count(b"\n"), 1)
+        self.assertEqual(json.loads(data), {"ok": True, "execution": {"count": 1}})
+
+    def test_bad_arguments_do_not_start_grading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(job, "run_oracle") as run:
+            self.assertEqual(job.main([]), 2)
+            path = Path(tmp) / "job.json"
+            path.write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(TypeError, "must be an object"):
+                job.main([str(path)])
+        run.assert_not_called()
+
+    def test_uncaught_error_keeps_traceback_separate(self) -> None:
+        error = ValueError("bad suite")
+        with (
+            mock.patch.object(job.os, "write") as write,
+            mock.patch.object(sys, "__excepthook__") as hook,
+        ):
+            job._report_uncaught(ValueError, error, None)
+        hook.assert_called_once_with(ValueError, error, None)
+        self.assertEqual(
+            json.loads(write.call_args.args[1]), {"ok": False, "error": "ValueError: bad suite"}
+        )
+
+
+class RuntimeMountTests(unittest.TestCase):
+    def test_oracle_mounts_only_staged_tree_and_explicit_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp).resolve()
+            runtime = ("--ro-bind", "/usr/bin/python", "/usr/bin/python")
+            with mock.patch.object(sandbox, "runtime_mounts", return_value=runtime):
+                argv = sandbox._bwrap_prefix("bwrap", tree, {}, oracle=True)
+        self.assertNotIn("--bind", argv)
+        sources = [argv[i + 1] for i, flag in enumerate(argv) if flag == "--ro-bind"]
+        self.assertEqual(sources, ["/usr/bin/python", str(tree)])
+        self.assertIn("--remount-ro", argv)
+        self.assertEqual(argv[argv.index("--size") + 1], str(sandbox.SCRATCH_BYTES))
+
+    def test_root_cannot_be_used_as_staging(self) -> None:
+        with self.assertRaisesRegex(ValueError, "host root"):
+            sandbox._bwrap_prefix("bwrap", Path("/"), {}, oracle=True)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux runtime mounts")
+    def test_runtime_never_includes_a_whole_prefix_or_site_packages(self) -> None:
+        mounts = sandbox.runtime_mounts(False)
+        sources = {Path(p) for p in mounts[1::3]}
+        executable = Path(sys.executable).resolve()
+        self.assertIn(executable, sources)
+        for path in (Path("/"), Path(sys.base_prefix), Path(sys.prefix), executable.parent):
+            self.assertNotIn(path.resolve(), sources)
+        self.assertFalse(any("site-packages" in path.parts for path in sources))

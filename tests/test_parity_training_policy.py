@@ -1,10 +1,11 @@
 """Research authorship remains blocked in malformed and mixed parity corpora."""
 import copy
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from pipelines import curate_identity as identity, training_audit, export_hf
+from pipelines import curate_identity as identity
+from pipelines import export_hf, training_audit
 from tests.test_parity_curation import fresh_parity_records, write_parity_records
 from tests.training_audit_test_helpers import thalamic, write
 
@@ -73,9 +74,9 @@ class ParityTrainingPolicy(unittest.TestCase):
         changed['oracle']['software']['membrane']['trace'][0][0] = 99
         result = identity.curate_record(identity.SourceRecord(changed, record['meta']['factory'] + '/fresh.jsonl', 1))
         self.assertEqual(result.action, 'exclude')
-        from pipelines import curate_gate_manifests, curate_parity
+        from pipelines import curate_gate_manifests, curate_parity_replay
         original = identity.curate_record(identity.SourceRecord(record, record['meta']['factory'] + '/fresh.jsonl', 1))
         entry = curate_gate_manifests._normalize_entry(original.mapping, {
             'order': 1, 'transform': 'curate_identity', 'version': identity.TRANSFORM_VERSION})
-        with self.assertRaises(curate_parity.GateError):
-            curate_parity.authenticate(entry, changed, 'changed oracle')
+        with self.assertRaises(curate_parity_replay.GateError):
+            curate_parity_replay.authenticate(entry, changed, 'changed oracle')

@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import importlib.machinery
-import importlib.util
 import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:  # pragma: no cover - package-child import path
@@ -28,13 +29,20 @@ else:
 
 
 Stamp = pathsnap.Stamp
-_resolved = pathsnap._resolved
-_stamp = pathsnap._stamp
-_files = pathsnap._files
-_note = pathsnap._note
+_resolved = pathsnap.resolved_root
+_stamp = pathsnap.file_stamp
+_files = pathsnap.collect_files
+_note = pathsnap.note_file
 snapshot = pathsnap.snapshot
-_BASELINE: dict[str, Stamp] | None = None
-_GRADE_SEEN: dict[str, Stamp] | None = None
+
+
+@dataclass
+class _ImportState:
+    baseline: dict[str, Stamp] | None = None
+    grade_seen: dict[str, Stamp] | None = None
+
+
+_state = _ImportState()
 
 
 def _fresh(path: str, stamp: Stamp, seen: dict[str, Stamp]) -> bool:
@@ -129,16 +137,14 @@ def _trusted(path: Path, data: bytes, seen: dict[str, Stamp]) -> bool:
 def bind_baseline(seen: dict[str, Stamp]) -> dict[str, Stamp] | None:
     """Remember the import path from before any candidate code runs."""
 
-    global _BASELINE
-    previous = _BASELINE
-    _BASELINE = seen
+    previous = _state.baseline
+    _state.baseline = seen
     return previous
 
 
 def restore_baseline(previous: dict[str, Stamp] | None) -> None:
-    global _BASELINE, _GRADE_SEEN
-    _BASELINE = previous
-    _GRADE_SEEN = None
+    _state.baseline = previous
+    _state.grade_seen = None
 
 
 def include_tree(seen: dict[str, Stamp], root: Path) -> dict[str, Stamp]:
@@ -150,21 +156,20 @@ def include_tree(seen: dict[str, Stamp], root: Path) -> dict[str, Stamp]:
 def grade_view(folder: str) -> dict[str, Stamp]:
     """Baseline plus this grade's suite tree. A later plant stays outside it."""
 
-    global _GRADE_SEEN
-    if _BASELINE is None:
-        _GRADE_SEEN = snapshot()
-        return _GRADE_SEEN
+    if _state.baseline is None:
+        _state.grade_seen = snapshot()
+        return _state.grade_seen
     extra = pathsnap.snapshot_tree(Path(folder))
-    _GRADE_SEEN = {**_BASELINE, **extra}
-    return _GRADE_SEEN
+    _state.grade_seen = {**_state.baseline, **extra}
+    return _state.grade_seen
 
 
 def drift_since_baseline() -> str:
-    if _BASELINE is not None:
-        return drift(_BASELINE)
-    if _GRADE_SEEN is None:
+    if _state.baseline is not None:
+        return drift(_state.baseline)
+    if _state.grade_seen is None:
         return ""
-    return drift(_GRADE_SEEN)
+    return drift(_state.grade_seen)
 
 
 def drift(seen: dict[str, Stamp]) -> str:
@@ -214,9 +219,10 @@ class PathGuard:
     def find_spec(
         self,
         fullname: str,
-        path: object = None,
+        path: Sequence[str] | None = None,
         target: object = None,
     ):
+        _ = target
         spec = importlib.machinery.PathFinder.find_spec(fullname, path)
         if spec is None:
             return None

@@ -35,7 +35,7 @@ def _replayed_detail(entry, record):
 
 
 def _check_detail_replay(detail, record):
-    source = curate_identity._hash_verified_manifest_source(detail["source"], 0)
+    source = curate_identity.hash_verified_manifest_source(detail["source"], 0)
     replayed = curate_identity.curate_record(source)
     if replayed.action != "retained" or not same_exact_json(replayed.mapping, detail):
         raise GateError("native simulator identity mapping differs from complete replay")

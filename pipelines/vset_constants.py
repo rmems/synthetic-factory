@@ -9,18 +9,22 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 import sys
 import unicodedata
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import TYPE_CHECKING, Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_constants")
     from . import curate_identity as _identity
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_constants"
     )
@@ -90,6 +94,11 @@ IDENTITY_ENV_KEYS = frozenset(
     }
 )
 PACK_SNAPSHOT_ROOTS = ("src", "tests")
+# Intake runs on the host, before the confined process has any resource limits.
+MAX_PACK_ENTRIES = 4096
+MAX_PACK_BYTES = 32 * 1024 * 1024
+MAX_PACK_DEPTH = 64
+PACK_CHUNK_BYTES = 64 * 1024
 RECORD_TOP_LEVEL_KEYS = frozenset(
     (
         "schema_version",
@@ -209,6 +218,11 @@ def registry_pin(registry_path: Path | None = None) -> dict[str, str]:
     }
 
 
+def oracle_module_name(relative: str) -> str:
+    """Keep existing result IDs stable across binder and grader validation."""
+    return "vset_oracle_" + relative.replace("/", "_").removesuffix(".py")
+
+
 def _snapshot_excluded(relative: Path) -> bool:
     parts = relative.parts
     if not parts:
@@ -216,6 +230,120 @@ def _snapshot_excluded(relative: Path) -> bool:
     if parts[0] == "tasks" or parts[0] == "PACK.json":
         return True
     return "__pycache__" in parts or relative.suffix in {".pyc", ".pyo"}
+
+
+@contextmanager
+def _pack_directory(root: Path, relative: Path) -> Iterator[int | Path]:
+    """Reopen each directory without following swapped symlinks on Linux."""
+    if os.name == "nt":
+        yield root / relative
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    try:
+        for part in relative.parts:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _member_stat(folder: int | Path, entry: os.DirEntry[str]) -> os.stat_result:
+    if entry.is_symlink() or entry.is_junction():
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack cannot contain symlinks or junctions")
+    # On Windows DirEntry.stat may omit inode and device information.
+    info = (folder / entry.name).lstat() if isinstance(folder, Path) else entry.stat(follow_symlinks=False)
+    if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack must contain only directories and regular files")
+    return info
+
+
+def _pack_members(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
+    if root.is_symlink() or root.is_junction():
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack root cannot be a symlink or junction")
+    pending = [Path()]
+    while pending:
+        parent = pending.pop()
+        with _pack_directory(root, parent) as folder, os.scandir(folder) as entries:
+            for entry in entries:
+                relative = parent / entry.name
+                info = _member_stat(folder, entry)
+                yield relative, info
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(relative)
+
+
+def _pack_inventory(root: Path) -> dict[Path, os.stat_result]:
+    """Bound enumeration itself, including empty directories and ignored metadata."""
+    members: dict[Path, os.stat_result] = {}
+    total = 0
+    for count, (relative, info) in enumerate(_pack_members(root), 1):
+        if count > MAX_PACK_ENTRIES or len(relative.parts) > MAX_PACK_DEPTH:
+            raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack exceeds entry or depth limit")
+        if stat.S_ISREG(info.st_mode):
+            total += info.st_size
+        if total > MAX_PACK_BYTES:
+            raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack exceeds total byte limit")
+        members[relative] = info
+    return members
+
+
+def require_bounded_pack(pack_dir: Path) -> None:
+    """Reject oversized packs before reading suite text or creating a staging tree."""
+    try:
+        _pack_inventory(pack_dir)
+    except OSError as exc:
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, f"cannot inspect pack: {exc}") from exc
+
+
+def _open_member(root: Path, relative: Path) -> int:
+    with _pack_directory(root, relative.parent) as folder:
+        if isinstance(folder, Path):
+            return os.open(folder / relative.name, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        return os.open(relative.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+
+
+def _require_unchanged(fd: int, expected: os.stat_result) -> None:
+    info = os.fstat(fd)
+    if not os.path.samestat(info, expected) or info.st_size != expected.st_size:
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack member changed during intake")
+    if not stat.S_ISREG(info.st_mode) or info.st_mtime_ns != expected.st_mtime_ns:
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack member replaced during intake")
+
+
+def _stream_member(
+    root: Path, relative: Path, expected: os.stat_result, consume: Callable[[bytes], object]
+) -> None:
+    fd = _open_member(root, relative)
+    with os.fdopen(fd, "rb", buffering=0) as source:
+        _require_unchanged(fd, expected)
+        remaining = expected.st_size
+        while remaining:
+            chunk = source.read(min(remaining, PACK_CHUNK_BYTES))
+            if not chunk:
+                raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack member shrank during intake")
+            consume(chunk)
+            remaining -= len(chunk)
+        _require_unchanged(fd, expected)
+        if source.read(1):
+            raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack member exceeds its declared size")
+
+
+def copy_bounded_pack(pack_dir: Path, destination: Path) -> None:
+    """Copy only preflighted snapshot members, with a byte budget fixed before opening."""
+    members = _pack_inventory(pack_dir)
+    destination.mkdir()
+    for relative, info in members.items():
+        if _snapshot_excluded(relative):
+            continue
+        target = destination / relative
+        if stat.S_ISDIR(info.st_mode):
+            target.mkdir()
+        else:
+            with target.open("xb") as output:
+                _stream_member(pack_dir, relative, info, output.write)
 
 
 def pack_snapshot_hash(pack_dir: Path) -> str:
@@ -230,21 +358,20 @@ def pack_snapshot_hash(pack_dir: Path) -> str:
     """
 
     pack_dir = Path(pack_dir)
-    rows: list[str] = []
-    for path in sorted(pack_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(pack_dir)
-        if _snapshot_excluded(relative):
-            continue
-        try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError as exc:
-            raise VSetValidationError(
-                ERR_PAYLOAD_INVALID, f"unreadable pack member {relative.as_posix()}: {exc}"
-            ) from exc
-        rows.append(f"{relative.as_posix()}:{digest}")
-    return _sha256_text("\n".join(rows))
+    try:
+        members = _pack_inventory(pack_dir)
+        snapshot = hashlib.sha256()
+        separator = b""
+        for relative, info in sorted(members.items()):
+            if stat.S_ISREG(info.st_mode) and not _snapshot_excluded(relative):
+                digest = hashlib.sha256()
+                _stream_member(pack_dir, relative, info, digest.update)
+                snapshot.update(separator)
+                snapshot.update(f"{relative.as_posix()}:{digest.hexdigest()}".encode("utf-8"))
+                separator = b"\n"
+    except OSError as exc:
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, f"unreadable pack member: {exc}") from exc
+    return "sha256:" + snapshot.hexdigest()
 
 
 def _is_sha256(value: Any) -> bool:

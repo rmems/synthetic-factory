@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -31,8 +31,8 @@ if __package__:
         policy_error,
         sha256_digest,
     )
-    from .rights_policy import RIGHTS_POLICY_SHA256
-else:
+    from .rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_record"
     )
@@ -49,7 +49,7 @@ else:
         policy_error,
         sha256_digest,
     )
-    from rights_policy import RIGHTS_POLICY_SHA256
+    from rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
 
 
 LANE_RESEARCH = "research"
@@ -179,12 +179,16 @@ class RecordRights:
     factory_registry_sha256: str
     eligible: bool = False
     ineligibility_reasons: tuple[str, ...] = ()
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def __post_init__(self) -> None:
         if not isinstance(self.eligible, bool):
             raise policy_error(_WHERE, "procedural eligibility must be a boolean")
         if not all(is_exact_string(reason) for reason in self.ineligibility_reasons):
             raise policy_error(_WHERE, "ineligibility reasons must be strings")
+        object.__setattr__(
+            self, "rights_policy_sha256", prefixed_sha256(self.rights_policy_sha256)
+        )
 
 
 @dataclass(frozen=True)
@@ -196,11 +200,12 @@ class BoundRights:
     row: Any
     eligible: bool = False
     ineligibility_reasons: tuple[str, ...] = ()
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def record_rights(self) -> RecordRights:
         return RecordRights(
             self.row, bytes_digest(self.source_bytes), bytes_digest(self.factory_registry_bytes),
-            self.eligible, self.ineligibility_reasons,
+            self.eligible, self.ineligibility_reasons, self.rights_policy_sha256,
         )
 
 
@@ -214,7 +219,14 @@ def hosted_envelope(context: RecordRights) -> dict[str, Any]:
         source_sha256=prefixed_sha256(context.source_sha256),
         factory_registry_sha256=prefixed_sha256(context.factory_registry_sha256),
     )
-    return {**decision.to_public_payload(), "authority": AUTHORITY_HOSTED}
+    payload = decision.to_public_payload()
+    if context.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+        require_archived_verdict(
+            decision.bindings.factory_registry_sha256.removeprefix("sha256:"),
+            context.rights_policy_sha256, decision.route, decision.authorization,
+        )
+        payload["rights_policy_sha256"] = context.rights_policy_sha256
+    return {**payload, "authority": AUTHORITY_HOSTED}
 
 
 def procedural_envelope(context: RecordRights) -> dict[str, Any]:
@@ -238,7 +250,7 @@ def procedural_envelope(context: RecordRights) -> dict[str, Any]:
         "procedural_policy_sha256": prefixed_sha256(row.procedural_policy_sha256),
         "catalog_sha256": prefixed_sha256(row.catalog_sha256),
         "programs_sha256": prefixed_sha256(row.programs_sha256),
-        "rights_policy_sha256": RIGHTS_POLICY_SHA256,
+        "rights_policy_sha256": context.rights_policy_sha256,
     }
 
 
@@ -267,7 +279,7 @@ def native_envelope(context: RecordRights) -> dict[str, Any]:
         "catalog_id": row.catalog_id,
         "catalog_sha256": prefixed_sha256(row.catalog_sha256),
         "generator_version": row.generator_version,
-        "rights_policy_sha256": RIGHTS_POLICY_SHA256,
+        "rights_policy_sha256": context.rights_policy_sha256,
     }
 
 
@@ -297,13 +309,14 @@ def attach_identity_rights(
     row: Any,
     *,
     source_sha256: str,
-    factory_registry_sha256: str,
+    registry: Any,
 ) -> dict[str, Any]:
     """Attach a lane-tagged envelope onto one retained identity mapping."""
 
     eligible, reasons = procedural_eligibility(mapping)
+    rights_policy_sha256 = registry.rights_policy_sha256
     envelope = envelope_for_row(RecordRights(
-        row, source_sha256, factory_registry_sha256, eligible, reasons,
+        row, source_sha256, registry.sha256, eligible, reasons, rights_policy_sha256,
     ))
     mapping[ENVELOPE_FIELD] = envelope
     mapping[LANE_FIELD] = envelope_lane(envelope)
@@ -338,12 +351,21 @@ def verify_bound_envelope(envelope: object, evidence: BoundRights) -> dict[str, 
     return _verify_hosted_envelope(envelope, evidence)
 
 
+def _verify_archived_hosted(envelope: Mapping, evidence: BoundRights) -> dict[str, Any]:
+    expected = hosted_envelope(evidence.record_rights())
+    if dict(envelope) != expected:
+        raise policy_error(_WHERE, "envelope differs from the archived hosted verdict")
+    return expected
+
+
 def _verify_hosted_envelope(envelope: Mapping, evidence: BoundRights) -> dict[str, Any]:
     row = evidence.row
     if row is None or getattr(row, "source_type", "hosted") not in {AUTHORITY_HOSTED, "dedicated"}:
         raise policy_error(_WHERE, "hosted envelope requires a reviewed hosted row")
     if envelope.get("authority") not in {None, AUTHORITY_HOSTED}:
         raise policy_error(_WHERE, "hosted envelope authority drifted")
+    if evidence.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+        return _verify_archived_hosted(envelope, evidence)
     verified = verify_rights_envelope(
         _public_hosted_payload(envelope),
         source_bytes=evidence.source_bytes,

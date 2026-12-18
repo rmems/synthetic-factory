@@ -1,0 +1,75 @@
+"""Read-only allowlist for a trusted Linux Python installation."""
+
+from __future__ import annotations
+
+import functools
+import os
+import subprocess
+import sys
+import sysconfig
+from pathlib import Path
+
+from ._contract import bind_import_twin
+
+
+def _module_paths(stdlib: Path) -> list[Path]:
+    """Exclude site packages, user customizations and unrelated prefix files."""
+    modules = [
+        item for item in stdlib.iterdir()
+        if item.stem in sys.stdlib_module_names and not item.is_symlink()
+        and (item.suffix == ".py" or (item / "__init__.py").is_file())
+    ]
+    for pattern in ("_sysconfigdata_*.py", "_sysconfig_vars_*.json"):
+        modules.extend(p for p in stdlib.glob(pattern) if not p.is_symlink())
+    return modules
+
+
+def _extensions() -> list[Path]:
+    dynamic = Path(sysconfig.get_config_var("DESTSHARED")).resolve(strict=True)
+    return [
+        item for item in dynamic.glob("*.so")
+        if item.name.partition(".")[0] in sys.stdlib_module_names and not item.is_symlink()
+    ]
+
+
+def _dependencies(binaries: list[Path]) -> set[Path]:
+    # Only the operator's interpreter, stdlib extensions and fixed system tools.
+    # No pack path, working directory or loader environment enters discovery.
+    result = subprocess.run(
+        ["/usr/bin/ldd", *map(str, binaries)], cwd=os.sep,
+        env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=10, check=True,
+        capture_output=True, text=True,
+    )
+    paths = set()
+    for line in result.stdout.splitlines():
+        name, sep, _ = line.partition(" (0x")
+        if not sep:
+            continue
+        path = Path(name.rpartition(" => ")[-1].strip())
+        if path.is_absolute() and path.is_file():
+            paths.add(Path(os.path.normpath(path)))
+    return paths
+
+
+def _worker_files() -> list[Path]:
+    triplet = sysconfig.get_config_var("MULTIARCH")
+    library = Path("/usr/lib") / triplet / "libseccomp.so.2"
+    return [Path("/usr/bin/unshare"), library]
+
+
+@functools.lru_cache(maxsize=2)
+def runtime_mounts(worker: bool) -> tuple[str, ...]:
+    """Mount individual executable files and stdlib modules, never a prefix."""
+    modules = _module_paths(Path(sysconfig.get_path("stdlib")).resolve(strict=True))
+    binaries = _extensions()
+    binaries.append(Path(sys.executable).resolve(strict=True))
+    if worker:
+        binaries.extend(_worker_files())
+    paths = set(modules).union(binaries, _dependencies(binaries))
+    args: list[str] = []
+    for path in sorted(paths):
+        args.extend(("--ro-bind", str(path.resolve(strict=True)), str(path)))
+    return tuple(args)
+
+
+bind_import_twin(__name__)

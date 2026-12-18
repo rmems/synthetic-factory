@@ -13,69 +13,96 @@ restored suite files ran and passed.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import shutil
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import TYPE_CHECKING, Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_exec")
+    from . import vset_oracle_pathguard as pathguard
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
+        copy_bounded_pack,
+        oracle_module_name,
         pack_snapshot_hash,
-)
+    )
     from .vset_oracle_grade import grade_suite as _grade_suite
-    from . import vset_oracle_pathguard as pathguard
     from .vset_oracle_ids import declared_ids_from_text as _declared_ids_from_text
     from .vset_oracle_layout import (
         clear_pack as _clear_pack,
+    )
+    from .vset_oracle_layout import (
         drop_added_src as _drop_added_src,
+    )
+    from .vset_oracle_layout import (
         freeze_pack as _freeze_pack,
+    )
+    from .vset_oracle_layout import (
         frozen_folder as _frozen_folder,
+    )
+    from .vset_oracle_layout import (
         frozen_text as _frozen_text,
+    )
+    from .vset_oracle_layout import (
         restore_suite_dir as _restore_suite_dir,
+    )
+    from .vset_oracle_layout import (
         src_names as _src_names,
     )
     from .vset_oracle_route import routed_names as _routed_names
     from .vset_patch import apply_patch, escapes_work, illegal_work_relative
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_exec"
     )
+    import vset_oracle_pathguard as pathguard
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
+        copy_bounded_pack,
+        oracle_module_name,
         pack_snapshot_hash,
-)
+    )
     from vset_oracle_grade import grade_suite as _grade_suite
-    import vset_oracle_pathguard as pathguard
     from vset_oracle_ids import declared_ids_from_text as _declared_ids_from_text
     from vset_oracle_layout import (
         clear_pack as _clear_pack,
+    )
+    from vset_oracle_layout import (
         drop_added_src as _drop_added_src,
+    )
+    from vset_oracle_layout import (
         freeze_pack as _freeze_pack,
+    )
+    from vset_oracle_layout import (
         frozen_folder as _frozen_folder,
+    )
+    from vset_oracle_layout import (
         frozen_text as _frozen_text,
+    )
+    from vset_oracle_layout import (
         restore_suite_dir as _restore_suite_dir,
+    )
+    from vset_oracle_layout import (
         src_names as _src_names,
     )
     from vset_oracle_route import routed_names as _routed_names
     from vset_patch import apply_patch, escapes_work, illegal_work_relative
-
-def _oracle_module_name(relative: str) -> str:
-    return "vset_oracle_" + relative.replace("/", "_").removesuffix(".py")
 
 
 def _resolve_under_work(work: Path, relative: str, *, code: str) -> Path:
@@ -146,7 +173,7 @@ def _load_suite(path: Path, relative: str) -> unittest.TestSuite:
 def _prepare_module(work: Path, pack_dir: Path, relative: str) -> tuple[dict[str, str], list[str]]:
     _restore_suite_dir(pack_dir, work, relative)
     _restore_oracle_file(pack_dir, work, relative)
-    module_name = _oracle_module_name(relative)
+    module_name = oracle_module_name(relative)
     try:
         source = _frozen_text(relative)
     except KeyError:
@@ -176,7 +203,14 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
     modules: list[dict[str, str]] = []
     expected: list[str] = []
     sources: dict[str, dict[str, str]] = {}
+    seen_modules: set[str] = set()
     for relative in relatives:
+        name = oracle_module_name(relative)
+        if name in seen_modules:
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, f"colliding suite module for {relative}"
+            )
+        seen_modules.add(name)
         spec, ids = _prepare_module(work, pack_dir, relative)
         folder = spec["folder"]
         if folder not in sources:
@@ -185,30 +219,13 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
         expected.extend(ids)
     routed = _routed_names(pack_dir, work)
     present = _src_names(work)
+    graded_tree_hash = _tree_hash(work)
     try:
-        return _grade_suite(work, modules, expected, (sources, routed))
+        result = _grade_suite(work, modules, expected, (sources, routed))
+        result["graded_tree_hash"] = graded_tree_hash
+        return result
     finally:
         _drop_added_src(work, present)
-
-
-def _cached_bytecode(names: list[str]) -> set[str]:
-    cached = {name for name in names if name == "__pycache__"}
-    cached.update(name for name in names if name.endswith((".pyc", ".pyo")))
-    return cached
-
-
-def _root_task_dir(directory: str, names: list[str], root: Path) -> set[str]:
-    # Only the root task-manifest directory is oracle bookkeeping; an
-    # application package named ``tasks`` under src/ stays executable.
-    if Path(directory) != root:
-        return set()
-    if "tasks" not in names:
-        return set()
-    return {"tasks"}
-
-
-def _ignore_pack_member(directory: str, names: list[str], root: Path) -> set[str]:
-    return _cached_bytecode(names) | _root_task_dir(directory, names, root)
 
 
 def _stage_label(index: int, pre_state: Any) -> str:
@@ -245,11 +262,7 @@ def _fail_first_reports(
 
 def _copy_pack(pack_dir: Path, work: Path) -> None:
     try:
-        shutil.copytree(
-            pack_dir,
-            work,
-            ignore=lambda directory, names: _ignore_pack_member(directory, names, pack_dir),
-        )
+        copy_bounded_pack(pack_dir, work)
     except OSError as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot stage pack worktree: {exc}"
@@ -262,6 +275,16 @@ def _hidden_report(work: Path, pack_dir: Path, hidden_list: list[str]):
     return _run_modules(work, pack_dir, hidden_list)
 
 
+def _tree_hash(root: Path) -> str:
+    rows = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        rows.append(f"{path.relative_to(root).as_posix()}:sha256:{digest}")
+    return _sha256_text("\n".join(rows))
+
+
 def _oracle_report(
     work: Path, pack_dir: Path, job: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -270,15 +293,27 @@ def _oracle_report(
     stages = _fail_first_reports(work, pack_dir, job["plan"], protected)
     if patch is not None:
         apply_patch(work, patch, protected=protected)
+    patched_tree_hash = _tree_hash(work)
     reference = _run_modules(work, pack_dir, job["reference"])
     hidden = _hidden_report(work, pack_dir, job["hidden"])
     return {
         "pack_snapshot_hash": pack_snapshot_hash(pack_dir),
+        "patched_tree_hash": patched_tree_hash,
         "reference": reference,
         "hidden": hidden,
         "fail_first": stages,
         "hidden_suite_requires_valid_oracle": True,
     }
+
+
+def _freeze_without_bytecode(pack_dir: Path) -> None:
+    # Path.rglob can import glob lazily while the caller's cache is on sys.path.
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        _freeze_pack(pack_dir)
+    finally:
+        sys.dont_write_bytecode = previous
 
 
 def run_oracle(
@@ -301,7 +336,6 @@ def run_oracle(
     pack_dir = Path(pack_dir)
     if not pack_dir.is_dir():
         raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, f"not a pack directory: {pack_dir}")
-    _freeze_pack(pack_dir)
     plan = _mapping_or_empty(hidden_suite)
     reference_list = list(reference_tests)
     hidden_list = list(plan.get("tests") or ())
@@ -311,6 +345,7 @@ def run_oracle(
         with tempfile.TemporaryDirectory(prefix="vset-oracle-") as tmp:
             work = Path(tmp) / "pack"
             _copy_pack(pack_dir, work)
+            _freeze_without_bytecode(work)
             seen = pathguard.snapshot()
             previous = pathguard.bind_baseline(seen)
             report = _oracle_report(

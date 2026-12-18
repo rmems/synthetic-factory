@@ -170,6 +170,7 @@ class ModelChannelPolicyTests(unittest.TestCase):
                 loaded.model_channel_policy_sha256, policy.POLICY_SHA256
             )
 
+
     def test_deepseek_flash_rows_pin_existing_evidence_bytes(self):
         pairs = (
             ("license_evidence_path", "license_sha256"),

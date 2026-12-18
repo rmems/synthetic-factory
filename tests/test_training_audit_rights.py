@@ -7,10 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.test_curate_identity import episode, FABLE_ACT, identity
-from pipelines import training_audit_rights, training_audit
+from pipelines import compose_curated, training_audit, training_audit_rights
 from tests.compose_curated_test_support import build_source_run
-from pipelines import compose_curated
+from tests.test_curate_identity import FABLE_ACT, episode, identity
 
 
 class RightsManifestRefusal(unittest.TestCase):
@@ -117,6 +116,20 @@ class RightsAuditSnapshot(unittest.TestCase):
         self._write_entries(self.entries)
         blockers = self._blockers()
         self.assertTrue(any("tampered or stale" in item for item in blockers), blockers)
+
+    def test_null_identity_source_returns_an_invalid_envelope_blocker(self):
+        retained = next(
+            (entry for entry in self.entries if entry["action"] == "retained"), None
+        )
+        self.assertIsNotNone(retained)
+        identity = next(
+            (stage for stage in retained["stages"] if stage["lane"] == "identity"), None
+        )
+        self.assertIsNotNone(identity)
+        self.assertIn("rights", identity["detail"])
+        identity["detail"]["source"] = None
+        self._write_entries(self.entries)
+        self.assertTrue(any("tampered or stale" in item for item in self._blockers()))
 
     def test_malformed_identity_stage_fails_closed(self):
         retained = next(
