@@ -213,7 +213,9 @@ def _compiled_docstring(node: ast.Expr) -> str:
         name="_", args=ast.arguments(), body=[node], decorator_list=[],
     )], type_ignores=[])
     module = compile(ast.fix_missing_locations(stub), "<docstring>", "exec", dont_inherit=True)
-    code = next(item for item in module.co_consts if isinstance(item, types.CodeType))
+    code = next((item for item in module.co_consts if isinstance(item, types.CodeType)), None)
+    if code is None:
+        raise ValueError("compiled docstring has no function body")
     return types.FunctionType(code, {}).__doc__ or ""
 
 

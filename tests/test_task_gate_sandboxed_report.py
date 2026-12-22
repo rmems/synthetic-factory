@@ -254,7 +254,9 @@ class Planning(unittest.TestCase):
         }
         for name, text in shapes.items():
             with self.subTest(name):
-                (test,) = doctest.DocTestFinder(recurse=False).find(compiled_function(text), "f")
+                tests = doctest.DocTestFinder(recurse=False).find(compiled_function(text), "f")
+                self.assertEqual(len(tests), 1)
+                test = tests[0]
                 found = [(e.source, e.want, e.exc_msg, e.options) for e in test.examples]
                 planned = [(e.source, e.want, e.exc_msg, e.options)
                            for e in sandboxed_plan.plan_for(text, "f").examples]
@@ -364,7 +366,7 @@ class ParentReport(unittest.TestCase):
         self.assertEqual(fake.run(PROGRAM, "f"), harness.HarnessResult(cv.OUTCOME_CRASHED, detail="report_missing"))
 
     def test_an_oversize_report_is_a_crash_without_being_parsed(self):
-        flood = "os.write(int(sys.argv[-1]), b'x' * %d)" % (2 * record.REPORT_LIMIT)
+        flood = f"os.write(int(sys.argv[-1]), b'x' * {2 * record.REPORT_LIMIT})"
         fake = sandboxed.SandboxedHarness(5, isolation=PassFdIsolation(attested_script(flood)))
         self.assertEqual(fake.run(PROGRAM, "f").detail, "report_oversize")
 
