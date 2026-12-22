@@ -464,7 +464,7 @@ def _synced(client: object, payload: dict[str, object]) -> object:
 
 
 def _value(_client: object, payload: dict[str, object]) -> object:
-    return payload.get("value")
+    return payload["value"]
 
 
 def _notimplemented(_client: object, _payload: dict[str, object]) -> object:
@@ -536,7 +536,7 @@ def _path(_client: object, payload: dict[str, object]) -> PurePath:
 def _mapped(client: object, payload: dict[str, object]) -> dict[object, object]:
     pairs = payload.get("items")
     if not isinstance(pairs, list):
-        return {}
+        raise BadWorkerReply(_BAD_WORKER_REPLY)
     return {interpret(client, pair[0]): interpret(client, pair[1]) for pair in pairs}
 
 

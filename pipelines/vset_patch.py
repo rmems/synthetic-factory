@@ -108,11 +108,25 @@ def patch_writes(
     return writes
 
 
+def _write_source(dest: Path, contents: str) -> None:
+    missing: list[Path] = []
+    for parent in dest.parents:
+        if parent.exists():
+            break
+        missing.append(parent)
+    for directory in reversed(missing):
+        directory.mkdir()
+        directory.chmod(0o755)
+    new_file = not dest.exists()
+    dest.write_text(contents, encoding="utf-8")
+    if new_file:
+        dest.chmod(0o644)
+
+
 def apply_patch(work: Path, patch: Any, *, protected: Iterable[str] = ()) -> None:
     for dest, contents in patch_writes(work, patch, protected=protected).items():
         try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(contents, encoding="utf-8")
+            _write_source(dest, contents)
         except OSError as exc:
             raise VSetValidationError(
                 ERR_PAYLOAD_INVALID, f"cannot write patch file {dest.name!r}: {exc}"

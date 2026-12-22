@@ -81,6 +81,9 @@ class HistoricalParityPolicyTests(unittest.TestCase):
             report, blockers = curate_gate_rights.evaluate_rights([entry], lanes)
             self.assertEqual(report["research_only"], 1, blockers)
             self.assertEqual(report["invalid"], 0)
+            entry["_source_record"] = cases[0]["record"]
+            prepared, blockers = curate_gate_rights.evaluate_rights([entry], lanes)
+            self.assertEqual(prepared, report, blockers)
             registry = parity_replay.replay_registry(detail)
             proof = compose_curated_rights._replayed_identity_stage(
                 identity.hash_verified_manifest_source(dict(source, hash_basis="source-json-line-sha256"), 0), registry
@@ -101,7 +104,9 @@ class HistoricalParityPolicyTests(unittest.TestCase):
         record = _build()
         result = identity.curate_record(identity.SourceRecord(record, SOURCE_PATH, 1), registry=registry)
         self.assertEqual(result.action, "retained", result.mapping.get("details"))
+        self.assertEqual(result.mapping["rights_lane"], "training")
         self.assertFalse(rights_record.training_export_blockers(result.mapping["rights"])[0])
+        self.assertEqual(identity.replay_identity_mapping(result.mapping, registry).mapping, result.mapping)
         record["candidate_prediction"] = {"wrong": True}
         changed = identity.curate_record(identity.SourceRecord(record, SOURCE_PATH, 1), registry=registry)
         self.assertEqual(changed.action, "exclude")
@@ -200,7 +205,11 @@ class HistoricalParityPolicyTests(unittest.TestCase):
                     identity.load_historical_registry(path)
 
     def test_all_archived_hosted_routes_ignore_live_policy_changes(self):
+        from pipelines import curate_identity_registry_rows as rows
+
         with (
+            mock.patch.object(rows, "RIGHTS_AUTHORIZATIONS", {}),
+            mock.patch.object(rows, "_REVIEWED_GENERATOR_RIGHTS", {}),
             mock.patch.object(rights_policy, "RIGHTS_POLICY_SHA256", "sha256:" + "0" * 64),
             mock.patch.object(rights_record, "classify_rights", side_effect=AssertionError("live lookup")),
         ):

@@ -356,8 +356,8 @@ def _bwrap_prefix(
     prefix = [
         bwrap, "--die-with-parent", "--new-session", "--unshare-all",
         "--uid", _NOBODY, "--gid", _NOBODY, "--cap-drop", "ALL",
-        *runtime_mounts(oracle), "--proc", _root_dir("proc"),
         "--size", str(SCRATCH_BYTES), "--tmpfs", _root_dir("tmp"),
+        *runtime_mounts(oracle), "--proc", _root_dir("proc"),
         "--ro-bind" if oracle else "--bind", host, host,
     ]
     for device in landlock.DEV_NODES:

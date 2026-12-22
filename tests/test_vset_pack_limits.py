@@ -12,8 +12,10 @@ from unittest import mock
 from pipelines import bind_vset_oracle as binder
 from pipelines import vset_constants as packs
 from pipelines import vset_oracle_exec as oracle_exec
+from pipelines import vset_pack_io as intake
 from pipelines.vset_oracle_isolated import _copy_pack
 from pipelines.vset_pack_io import pack_snapshot_hash
+from pipelines.vset_patch import apply_patch
 from tests.vset_testutil import ACCEPT, load_record
 
 
@@ -70,6 +72,19 @@ class PackLimits(unittest.TestCase):
         self.assertEqual((self.stage / "helper").stat().st_mode & 0o111, 0o111)
         self.assertEqual(executable[0], oracle_exec._tree_hash(self.stage))
 
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_new_patch_paths_ignore_umask(self) -> None:
+        self.stage.mkdir()
+        original = os.umask(0o077)
+        try:
+            patch = {"files": {"src/new/helper.py": "pass"}}
+            apply_patch(self.pack, patch)
+            os.umask(0o022)
+            apply_patch(self.stage, patch)
+        finally:
+            os.umask(original)
+        self.assertEqual(oracle_exec._tree_hash(self.pack), oracle_exec._tree_hash(self.stage))
+
     def test_empty_files_and_excluded_directories_count_toward_limit(self) -> None:
         (self.pack / "a").touch()
         (self.pack / "b").touch()
@@ -102,6 +117,45 @@ class PackLimits(unittest.TestCase):
             self.assertRaisesRegex(packs.VSetValidationError, "byte limit"),
         ):
             oracle_exec.run_oracle(self.pack, reference_tests=[])
+
+    def test_unreadable_pack_preserves_intake_error(self) -> None:
+        with self.assertRaisesRegex(packs.VSetValidationError, "cannot inspect"):
+            intake.require_bounded_pack(self.stage)
+        with self.assertRaisesRegex(packs.VSetValidationError, "unreadable pack"):
+            pack_snapshot_hash(self.stage)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file names")
+    def test_root_link_refused_and_newlines_use_versioned_inventory(self) -> None:
+        self.stage.symlink_to(self.pack, target_is_directory=True)
+        with self.assertRaisesRegex(packs.VSetValidationError, "root"):
+            pack_snapshot_hash(self.stage)
+        name = "a\nb"
+        (self.pack / name).touch()
+        legacy = f"{name}:{hashlib.sha256(b'').hexdigest()}"
+        self.assertNotEqual(pack_snapshot_hash(self.pack), "sha256:" + hashlib.sha256(legacy.encode()).hexdigest())
+
+    def test_rejects_same_size_rewrite_between_inventory_and_open(self) -> None:
+        source = self.pack / "module"
+        source.write_bytes(b"a")
+        expected = source.stat()
+        source.write_bytes(b"b")
+        stamp = expected.st_mtime_ns - 2_000_000_000
+        os.utime(source, ns=(stamp, stamp))
+        with self.assertRaisesRegex(packs.VSetValidationError, "replaced during intake"):
+            intake._stream_member(self.pack, Path("module"), expected, bytes)
+
+    def test_stream_bound_survives_stale_metadata(self) -> None:
+        source = self.pack / "module"
+        source.write_bytes(b"abc")
+        expected = source.stat()
+        for content, message in ((b"a", "shrank"), (b"abcd", "exceeds")):
+            with (
+                self.subTest(content=content),
+                mock.patch.object(intake, "_require_unchanged"),
+                self.assertRaisesRegex(packs.VSetValidationError, message),
+            ):
+                source.write_bytes(content)
+                intake._stream_member(self.pack, Path("module"), expected, bytes)
 
     def test_file_growth_after_preflight_refuses_copy(self) -> None:
         source = self.pack / "source"

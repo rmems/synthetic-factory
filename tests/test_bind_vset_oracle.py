@@ -54,6 +54,31 @@ class VSetOracleBinderTests(unittest.TestCase):
                 binder._require_executable_task(candidate, payload, ACTOR, "snapshot")
             self.assertEqual(caught.exception.fields["pack_snapshot_hash"], "snapshot")
 
+    def test_binding_compares_both_transitions_without_a_host_sandbox(self) -> None:
+        def execution(ok: bool, tree: str) -> dict:
+            report = {
+                "ok": ok, "tests": [{"status": "ok" if ok else "FAIL"}],
+                "errors": 0, "result_hash": "pass" if ok else "fail",
+            }
+            return {"reference": report, "hidden": report, "patched_tree_hash": tree}
+
+        before = execution(True, "base")
+        after = execution(True, "patch")
+        for baseline, hidden, status in (
+            (execution(False, "base"), after, "provisional"),
+            (before, after, "failed"),
+            (execution(False, "wrong"), after, "unbound"),
+            (execution(False, "base"), before, "unbound"),
+        ):
+            with (
+                self.subTest(status=status, tree=baseline["patched_tree_hash"]),
+                mock.patch.object(binder, "run_oracle_isolated", side_effect=[before, baseline, after, hidden]),
+            ):
+                evidence = self.bind(self.record())
+                self.assertEqual(evidence["status_supported"], status, evidence)
+                if status == "unbound":
+                    self.assertIn("different worktrees", evidence["reason"])
+
     def test_missing_patch_retains_snapshot(self) -> None:
         with (
             mock.patch.object(binder, "record_patch", return_value=None),

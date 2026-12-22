@@ -33,6 +33,23 @@ class ProceduralIntegrationTests(unittest.TestCase):
         # The Catalog is frozen and validation only reads it: parse the real one once.
         cls.real_catalog = catalog.load_catalog(REAL_CATALOG)
 
+    def test_sealed_repair_replays_after_live_policy_changes(self):
+        from pipelines import curate_parity_policy, rights_record
+
+        commit = next(iter(curate_parity_policy.REGISTRY_HISTORY.values()), None)
+        folder = curate_parity_policy.POLICY_PATH.parent / "parity-history" / commit
+        registry = ci.load_historical_registry(folder / "FACTORY-REGISTRY.json")
+        path = f"{self.row.path_id}/batch-r01.jsonl"
+        source = ci.SourceRecord(self.records[0], path, 1)
+        before = ci.curate_record(source, registry=registry)
+        self.assertEqual(before.action, "retained", before.mapping.get("details"))
+        with patch.object(source_policy, "POLICY", dict(source_policy.POLICY, policy_id="future")):
+            replay = ci.replay_identity_mapping(before.mapping, registry)
+            self.assertEqual(replay.mapping, before.mapping)
+            self.assertFalse(rights_record.training_export_blockers(replay.mapping["rights"])[0])
+            with self.assertRaises(source_policy.SourcePolicyError):
+                admission.natural_eligibility(self.records[0], self.row)
+
     def test_shared_checks_refuse_restamped_upstream_substitutions(self):
         changes = (("repository", "unreviewed/project"), ("commit", "0" * 40),
                    ("path", "forged.py"), ("license", "Proprietary"))

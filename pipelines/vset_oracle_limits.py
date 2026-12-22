@@ -81,7 +81,10 @@ def _launch() -> None:
     resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     command = _bubblewrap_command(json.load(sys.stdin))
-    # The supervisor supplies only its prebuilt confinement argv over a private file.
+    # Do not pass the supervisor's writable launch file into the confined job.
+    with open(os.devnull, "rb") as empty:
+        os.dup2(empty.fileno(), 0)
+    # Only the supervisor constructs the bubblewrap argv. No shell is involved.
     os.execv(command[0], command)  # nosec B606  # nosemgrep: python.lang.security.audit.dangerous-os-exec-audit.dangerous-os-exec-audit, python_exec_rule-start-process-with-no-shell
 
 

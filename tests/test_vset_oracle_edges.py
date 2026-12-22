@@ -247,7 +247,9 @@ class EdgeTests(unittest.TestCase):
             values.interpret(client, [])
         with self.assertRaises(EOFError):
             values.interpret(client, {"kind": "missing"})
-        self.assertIsNone(values.interpret(client, {"kind": "value"}))
+        self.assertIsNone(values.interpret(client, {"kind": "value", "value": None}))
+        with self.assertRaises(values.BadWorkerReply):
+            values.interpret(client, {"kind": "value"})
         self.assertIs(values.interpret(client, {"kind": "notimplemented"}), NotImplemented)
         values.reset_identity()
 
@@ -452,7 +454,8 @@ class EdgeTests(unittest.TestCase):
 
     def test_payload_edges(self) -> None:
         client = _Client()
-        self.assertEqual(values._mapped(client, {}), {})
+        with self.assertRaises(values.BadWorkerReply):
+            values._mapped(client, {})
         self.assertEqual(
             values.interpret(client, {"kind": "path", "data": "a", "cls": "Nope"}),
             PurePath("a"),

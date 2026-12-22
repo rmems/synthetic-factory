@@ -90,8 +90,8 @@ def bytes_digest(payload: bytes) -> str:
 def envelope_lane(envelope: Mapping[str, Any]) -> str:
     """Return the research or training lane for one verified envelope."""
 
-    exportable, _blockers = training_export_blockers(envelope)
-    return LANE_TRAINING if exportable else LANE_RESEARCH
+    # Reproduce the original decision. Present-day export restrictions are separate.
+    return LANE_RESEARCH if _evidence_blockers(envelope) else LANE_TRAINING
 
 
 # Authorities whose evidence is bound by sealed digests instead of reviewed
@@ -163,12 +163,16 @@ def _eligibility_blockers(envelope: Mapping) -> list[str]:
     return [f"{BLOCKER_PREFIX} procedural record is not an eligible training candidate"]
 
 
+def _evidence_blockers(envelope: Mapping) -> tuple[str, ...]:
+    checks = (_verdict_blockers, _require_reviewed_evidence, _binding_blockers, _eligibility_blockers)
+    return tuple(blocker for check in checks for blocker in check(envelope))
+
+
 def training_export_blockers(envelope: object) -> tuple[bool, tuple[str, ...]]:
     """Check export eligibility after the caller authenticates the envelope."""
     if not isinstance(envelope, Mapping):
         return False, (f"{BLOCKER_PREFIX} envelope must be an object",)
-    checks = (_verdict_blockers, _require_reviewed_evidence, _binding_blockers, _eligibility_blockers)
-    blockers = tuple(blocker for check in checks for blocker in check(envelope))
+    blockers = _evidence_blockers(envelope)
     registry = envelope.get("factory_registry_sha256")
     if isinstance(registry, str) and archived_registry(registry):
         blockers += (f"{BLOCKER_PREFIX} archived authority is research-only",)

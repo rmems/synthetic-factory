@@ -67,9 +67,12 @@ def _replayed_envelope(mapping: Mapping, sources: Mapping):
         return replay_gate_identity(source).mapping.get("rights")
     if mapping.get("source_hash") != source.get("source_hash"):
         raise ValueError("rights source binding differs from authenticated bytes")
-    result = curate_record(SourceRecord(
+    record = SourceRecord(
         source["_source_record"], source["source_path"], source["source_line"], source["source_hash"],
-    ))
+    )
+    detail = source.get("identity_detail")
+    registry = replay_registry_for(detail) if isinstance(detail, Mapping) else None
+    result = curate_record(record, registry=registry)
     if result.action != "retained":
         raise ValueError("rights source does not replay to a retained record")
     return result.mapping.get("rights")

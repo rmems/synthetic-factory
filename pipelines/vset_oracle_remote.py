@@ -444,6 +444,8 @@ def _execute(
             return ["ERROR"] * len(cases), (buffer.getvalue() + import_error)[-4000:]
         try:
             statuses = _run_cases(module, cases)
+        except SystemExit as exc:
+            return ["ERROR"] * len(cases), f"oracle fixture exited: {exc}"
         except Exception as exc:
             raise VSetValidationError(
                 ERR_ORACLE_EXECUTION_MISMATCH, f"oracle test execution failed: {exc}"

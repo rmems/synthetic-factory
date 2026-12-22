@@ -86,13 +86,21 @@ def _policy_row(policy: Mapping[str, Any], digest: str) -> dict[str, Any]:
     return result
 
 
+def historical_policy() -> Mapping[str, Any]:
+    return _load_sealed(HISTORICAL_PATH, HISTORICAL_SHA256)
+
+
+def historical_row(policy: Mapping[str, Any]) -> dict[str, Any]:
+    return _policy_row(policy, HISTORICAL_SHA256)
+
+
 def registry_policy_id(raw: Mapping[str, Any], *, allow_historical: bool = False) -> str:
     """Use the archived authority only for a registry already verified by digest."""
     if not allow_historical:
         validate_registry_row(raw)
         return POLICY["policy_id"]
-    policy = _load_sealed(HISTORICAL_PATH, HISTORICAL_SHA256)
-    expected = _policy_row(policy, HISTORICAL_SHA256)
+    policy = historical_policy()
+    expected = historical_row(policy)
     if raw.get("identity_authoritative") is not True or dict(raw) != expected:
         raise SourcePolicyError("code-repair row differs from archived policy")
     return policy["policy_id"]

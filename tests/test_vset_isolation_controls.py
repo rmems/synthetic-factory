@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import io
 import sys
 import tempfile
 import unittest
@@ -50,6 +51,42 @@ class ProbeTests(unittest.TestCase):
         launch.assert_not_called()
         self.assertEqual(evidence["status_supported"], "unbound")
         self.assertIn("memory.max", evidence["reason"])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux cgroup v2")
+    def test_only_dedicated_unified_scopes_are_accepted(self) -> None:
+        with mock.patch.object(Path, "read_text", return_value="0::/user.slice/run-job.scope") as read:
+            scope = isolated.limits._current_scope()
+            self.assertEqual(scope, Path("/sys/fs/cgroup/user.slice/run-job.scope"))
+            for entry in ("1:cpu:/run-job.scope", "0::/../run-a.scope", "0::/user.slice"):
+                read.return_value = entry
+                with self.subTest(entry=entry), self.assertRaises(RuntimeError):
+                    isolated.limits._current_scope()
+
+    def test_invalid_launcher_commands_are_rejected(self) -> None:
+        for args in (None, [], [1], ["bwrap"], ["/usr/bin/other"]):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                isolated.limits._bubblewrap_command(args)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux resource limits")
+    def test_launch_closes_input_before_exec(self) -> None:
+        import resource
+
+        events = mock.Mock()
+        with (
+            mock.patch.object(isolated.limits, "_current_scope", return_value=Path("/scope")),
+            mock.patch.object(isolated.limits, "_check_scope") as check,
+            mock.patch.object(resource, "setrlimit") as limit,
+            mock.patch.object(sys, "stdin", io.StringIO('["/usr/bin/bwrap", "--unshare-all"]')),
+            mock.patch.object(isolated.os, "dup2", events.redirect),
+            mock.patch.object(isolated.os, "execv", events.execute),
+        ):
+            isolated.limits._launch()
+        check.assert_called_once_with(Path("/scope"))
+        limit.assert_has_calls([mock.call(resource.RLIMIT_CPU, (30, 30)), mock.call(resource.RLIMIT_CORE, (0, 0))])
+        self.assertEqual(events.mock_calls, [
+            mock.call.redirect(mock.ANY, 0),
+            mock.call.execute("/usr/bin/bwrap", ["/usr/bin/bwrap", "--unshare-all"]),
+        ])
 
     def test_scope_missing_or_ignoring_a_limit_cannot_exec(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

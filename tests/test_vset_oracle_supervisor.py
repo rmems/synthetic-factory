@@ -82,6 +82,14 @@ class WorkerProtocolTests(unittest.TestCase):
         )
         return self._run(suite, source)
 
+    def test_fixture_exit_becomes_a_grading_error(self) -> None:
+        suite = (
+            "import unittest\nclass T(unittest.TestCase):\n"
+            "    @classmethod\n    def setUpClass(cls): raise SystemExit(0)\n"
+            "    def test_ok(self): pass\n"
+        )
+        self.assertEqual(self._run(suite)["reference"]["errors"], 1)
+
     def test_caught_protocol_failure_cannot_pass(self) -> None:
         self.assertFalse(issubclass(values.BadWorkerReply, TypeError))
         for expected in ("TypeError", "Exception"):

@@ -64,11 +64,34 @@ class BoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp)
             _write_pack(pack, (
-                "import os, unittest\nos.write(1, b'diagnostic')\n"
+                "import os, stat, unittest\nos.write(1, b'diagnostic')\n"
+                "assert stat.S_ISCHR(os.fstat(0).st_mode)\n"
                 "class T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n"
             ))
             result = isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
         self.assertTrue(result["reference"]["ok"])
+
+    def test_request_limits_apply_before_serialization(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(isolated, "MAX_PACK_BYTES", 8),
+            mock.patch.object(isolated, "MAX_PACK_ENTRIES", 2),
+            mock.patch.object(isolated.json, "JSONEncoder") as encode,
+        ):
+            root = Path(tmp)
+            for payload in ({"key": "a" * 9}, {"key": [1, 2, 3]}):
+                with self.assertRaisesRegex(VSetValidationError, "intake limit"):
+                    isolated._write_job(root, payload)
+            encode.assert_not_called()
+
+    def test_generator_and_encoded_size_have_independent_limits(self) -> None:
+        with mock.patch.object(isolated, "MAX_PACK_ENTRIES", 2):
+            with self.assertRaisesRegex(VSetValidationError, "intake limit"):
+                isolated._bounded_tests(str(i) for i in range(3))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(isolated, "MAX_PACK_BYTES", 12):
+            with self.assertRaisesRegex(VSetValidationError, "intake limit"):
+                isolated._write_job(Path(tmp), {"k": "ééé"})
+            self.assertLessEqual((Path(tmp) / "oracle-job.json").stat().st_size, 12)
 
     def test_staging_below_home_is_refused_before_launch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -244,6 +267,45 @@ class SupervisorTests(unittest.TestCase):
             ):
                 isolated._run_confined(["oracle"], Path.cwd(), 1)
             process.kill.assert_called_once_with()
+
+    def test_probe_reports_process_and_startup_failures(self) -> None:
+        # Exercise the uncached probe without invalidating the host capability result.
+        probe = isolated._probe_error.__wrapped__
+        with mock.patch.object(isolated, "_run_confined") as run:
+            run.return_value = SimpleNamespace(returncode=7, stderr="  no   scope  ")
+            self.assertEqual(probe(), "no scope")
+            run.return_value.stderr = ""
+            self.assertEqual(probe(), "probe exited 7")
+            run.side_effect = OSError("cannot launch")
+            self.assertEqual(probe(), "cannot launch")
+        with mock.patch.object(isolated, "_boundary") as boundary:
+            boundary.return_value.confine.side_effect = OSError("cannot mount")
+            with self.assertRaisesRegex(VSetValidationError, "cannot prepare"):
+                isolated._spawn_confined([], Path.cwd())
+
+    def test_job_stages_trusted_runtime_and_serializes_the_exact_request(self) -> None:
+        def inspect_job(argv, root, timeout):
+            self.assertEqual(argv[-1], str(root / "pipelines/vset_oracle_worker_guard.py"))
+            self.assertEqual(timeout, isolated.DEFAULT_TIMEOUT_S)
+            self.assertTrue((root / "config/FACTORY-REGISTRY.json").is_file())
+            self.assertTrue((root / "schemas").is_dir())
+            self.assertEqual((root / "pack/tests/probe.py").read_text(), "pass")
+            request = json.loads((root / "oracle-job.json").read_text())
+            self.assertEqual(request, {
+                "pack": "pack", "reference_tests": ["tests/probe.py"],
+                "patch": None, "hidden_suite": None,
+            })
+            return SimpleNamespace(returncode=0, stderr="", stdout='{"ok":true,"execution":{"n":1}}')
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(isolated, "_boundary"),
+            mock.patch.object(isolated, "_probe_error", return_value=None),
+            mock.patch.object(isolated, "_run_confined", side_effect=inspect_job),
+        ):
+            _write_pack(Path(tmp), "pass")
+            report = isolated.run_oracle_isolated(Path(tmp), reference_tests=iter(["tests/probe.py"]))
+        self.assertEqual(report, {"n": 1})
 
     def test_staging_errors_preserve_cause(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

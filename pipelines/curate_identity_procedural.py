@@ -81,13 +81,16 @@ def _require_training_policy(original: Any, row: Any, mapping: dict[str, Any]):
 
 def curate_code_repair(original: Any, row: Any, mapping: dict[str, Any]):
     if __package__:
-        from .code_repair.admission import natural_eligibility
+        from .code_repair.admission import natural_eligibility, replay_eligibility
+        from .curate_parity_policy import historical_registry_digest
         from .code_repair.source_policy import SourcePolicyError
     else:
-        from code_repair.admission import natural_eligibility
+        from code_repair.admission import natural_eligibility, replay_eligibility
+        from curate_parity_policy import historical_registry_digest
         from code_repair.source_policy import SourcePolicyError
     try:
-        eligible, reasons = natural_eligibility(original, row)
+        evaluate = replay_eligibility if historical_registry_digest(mapping) else natural_eligibility
+        eligible, reasons = evaluate(original, row)
     except SourcePolicyError as exc:
         return _materialize.exclude(
             mapping, "identity.code_repair_invalid", details=[str(exc)]
@@ -110,12 +113,16 @@ def _oracle_validation_row(row, mapping):
         return row
     archived = replay_registry_for(mapping).by_path_id.get("oracle-grounded")
     current = default_registry().by_path_id["oracle-grounded"]
-    if row == archived and row._replace(
-        procedural_policy_sha256=current.procedural_policy_sha256,
-        catalog_sha256=current.catalog_sha256,
-    ) == current:
+    if row == archived and _same_oracle_route(row, current):
         return current
     return row
+
+
+def _same_oracle_route(row, current) -> bool:
+    return row._replace(
+        procedural_policy_sha256=current.procedural_policy_sha256,
+        catalog_sha256=current.catalog_sha256,
+    ) == current
 
 
 def curate_oracle(original: Any, row: Any, mapping: dict[str, Any]):

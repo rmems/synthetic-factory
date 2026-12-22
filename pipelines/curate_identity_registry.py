@@ -153,8 +153,9 @@ def _registry_rows(payload: Mapping[str, Any]) -> tuple[str, list[Any]]:
 
 
 def _parse_loaded_registry_row(
-    raw_row: Any, index: int, schema_version: str, *, allow_historical: bool
+    raw_row: Any, index: int, schema_version: str, *, archive_rules=None
 ) -> FactoryRow:
+    allow_historical = archive_rules is not None
     if (
         schema_version == REGISTRY_SCHEMA_VERSION
         and _rows.parity_policy().claims_parity_route(raw_row)
@@ -163,9 +164,9 @@ def _parse_loaded_registry_row(
     if _is_procedural_row(raw_row, schema_version):
         return _parse_procedural_row(raw_row, index, allow_historical=allow_historical)
     if _is_model_channel_row(raw_row, schema_version):
-        return _parse_model_channel_row(raw_row, index, allow_historical=allow_historical)
+        return _parse_model_channel_row(raw_row, index, allow_historical=allow_historical, archive_rules=archive_rules)
     row_payload = _registry_row_for_validation(raw_row, index, schema_version)
-    return _parse_factory_row(row_payload, index)
+    return _parse_factory_row(row_payload, index, archive_rules=archive_rules)
 
 
 def _record_registry_row(by_path_id: dict[str, FactoryRow], row: FactoryRow) -> None:
@@ -174,14 +175,15 @@ def _record_registry_row(by_path_id: dict[str, FactoryRow], row: FactoryRow) -> 
     by_path_id[row.path_id] = row
 
 
-def _rights_policy_digest(registry_sha256: str) -> str:
+def _registry_policy(registry_sha256: str, historical: bool):
     if TYPE_CHECKING or __package__:
-        from .rights_policy import registry_rights_digest
+        from .rights_policy import archived_rules, registry_rights_digest
     else:
-        from rights_policy import registry_rights_digest
+        from rights_policy import archived_rules, registry_rights_digest
 
     try:
-        return registry_rights_digest(registry_sha256)
+        digest = registry_rights_digest(registry_sha256)
+        return digest, archived_rules(registry_sha256, digest) if historical else None
     except (OSError, ValueError) as exc:
         raise IdentityCurationError(f"invalid archived rights policy: {exc}") from exc
 
@@ -196,13 +198,14 @@ def load_registry(
     registry_sha256 = _identity_checks.sha256_bytes(raw_bytes)
     # A caller-supplied expected digest alone cannot authorize historical rows.
     historical = allow_historical and registry_sha256 in _rows.parity_policy().REGISTRY_HISTORY
+    policy_digest, archive_rules = _registry_policy(registry_sha256, historical)
     schema_version, factories = _registry_rows(payload)
     by_path_id: dict[str, FactoryRow] = {}
     for index, raw_row in enumerate(factories):
         _record_registry_row(
             by_path_id,
             _parse_loaded_registry_row(
-                raw_row, index, schema_version, allow_historical=historical
+                raw_row, index, schema_version, archive_rules=archive_rules
             ),
         )
     return FactoryRegistry(
@@ -210,7 +213,7 @@ def load_registry(
         sha256=registry_sha256,
         raw_bytes=raw_bytes,
         by_path_id=by_path_id,
-        rights_policy_sha256=_rights_policy_digest(registry_sha256),
+        rights_policy_sha256=policy_digest,
     )
 
 

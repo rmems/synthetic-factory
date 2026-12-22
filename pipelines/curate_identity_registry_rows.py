@@ -248,7 +248,10 @@ def _require_reviewed_provider_channel(
 def _require_reviewed_authorization(
     raw: Mapping[str, Any], expected_assignment: tuple[str, str, str], index: int
 ) -> None:
-    authorization = RIGHTS_AUTHORIZATIONS.get(expected_assignment)
+    _check_authorization(raw, RIGHTS_AUTHORIZATIONS.get(expected_assignment), index)
+
+
+def _check_authorization(raw: Mapping, authorization, index: int) -> None:
     if authorization is None:
         raise IdentityCurationError(
             f"factories[{index}] rights fields are not authorized by loaded policy"
@@ -303,7 +306,17 @@ def _hosted_factory_row(raw: Mapping[str, Any], identity: tuple[str, str]) -> Fa
     )
 
 
-def _parse_factory_row(raw: Any, index: int) -> FactoryRow:
+def _validate_row_rights(raw, identity, index, archive_rules) -> None:
+    if archive_rules is not None:
+        # The sealed registry authenticates this generator assignment.
+        route = (raw["provider"], raw["channel"], raw["rights_profile_id"])
+        _check_authorization(raw, archive_rules.get(route), index)
+        return
+    _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)
+    _require_reviewed_rights(raw, identity, index)
+
+
+def _parse_factory_row(raw: Any, index: int, *, archive_rules=None) -> FactoryRow:
     if not isinstance(raw, Mapping):
         raise IdentityCurationError(f"factories[{index}] must be an object")
     missing = [key for key in _REQUIRED_ROW_FIELDS if key not in raw]
@@ -311,8 +324,7 @@ def _parse_factory_row(raw: Any, index: int) -> FactoryRow:
         raise IdentityCurationError(f"factories[{index}] missing fields: {missing}")
     _apply_field_rules(raw, _PATH_RULES, index)
     identity = _generator_identity(raw, index)
-    _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)
-    _require_reviewed_rights(raw, identity, index)
+    _validate_row_rights(raw, identity, index, archive_rules)
     _apply_field_rules(raw, _SHAPE_RULES, index)
     kinds = frozenset(raw["record_kinds"])
     _require_kind_contracts(raw, kinds, index)
@@ -487,13 +499,12 @@ def _validated_model_channel_row(
 
 
 def _parse_model_channel_row(
-    raw: Any, index: int, *, allow_historical: bool = False
+    raw: Any, index: int, *, allow_historical: bool = False, archive_rules=None
 ) -> FactoryRow:
     raw = _validated_model_channel_row(raw, index, allow_historical=allow_historical)
     _apply_field_rules(raw, _PATH_RULES, index)
     identity = _generator_identity(raw, index)
-    _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)
-    _require_reviewed_rights(raw, identity, index)
+    _validate_row_rights(raw, identity, index, archive_rules)
     _apply_field_rules(raw, _SHAPE_RULES, index)
     kinds = frozenset(raw["record_kinds"])
     _require_kind_contracts(raw, kinds, index)

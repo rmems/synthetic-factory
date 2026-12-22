@@ -220,7 +220,7 @@ def registry_rights_digest(registry_digest: str) -> str:
     return RIGHTS_POLICY_SHA256
 
 
-def archived_authorization(registry_digest: str, policy_digest: str, route) -> RightsAuthorization:
+def archived_rules(registry_digest: str, policy_digest: str) -> MappingProxyType:
     """Evaluate the authenticated historical route without consulting live rules."""
     raw = _archived_bytes(registry_digest)
     if sha256_digest(raw) != policy_digest:
@@ -228,7 +228,11 @@ def archived_authorization(registry_digest: str, policy_digest: str, route) -> R
     document = parse_strict_json_bytes(raw)
     if not isinstance(document, dict):
         raise policy_error(_POLICY_LABEL, "archived rights policy must be an object")
-    authorization = _compile_authorizations(document).get(route)
+    return _compile_authorizations(document)
+
+
+def archived_authorization(registry_digest: str, policy_digest: str, route) -> RightsAuthorization:
+    authorization = archived_rules(registry_digest, policy_digest).get(route)
     if authorization is None:
         raise policy_error(_POLICY_LABEL, "route missing from archived rights policy")
     return authorization
