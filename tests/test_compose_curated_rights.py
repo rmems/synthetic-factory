@@ -76,7 +76,7 @@ def _replay_source():
 
 
 def _appending(*stages):
-    def compose(_record, out, _coordinates):
+    def compose(_record, out, _coordinates, *, registry=None):
         out.extend(stages)
     return compose
 

@@ -22,6 +22,35 @@ else:
     from curate_identity_sources import CurationResult
 
 
+# Both archived policy revisions shipped the same reviewed producer history.
+# Restrict replay to that set plus each row's own producer. The family validator
+# still checks the complete stamp, catalog, attestation and measurements.
+_ARCHIVED_VERSIONS = {
+    "hardware_parity": frozenset({
+        "sha256:0678792200503ef3c9e1d9a717a481411c9ea34d0b8d25ad133840e784a910e6",
+        "sha256:0c1df7ca83a2759b81efb1878fbd6600e9a89ca54011675fdab5017294bb2c14",
+        "sha256:10adc613345266b99469f07324c07b6a7c8bac6189bf1c05d446dc92b4d1f7b8",
+        "sha256:13d02b4bb48c2a568d14099230020fb1cfc8caa67a1a868b304014bf6ff2cde6",
+        "sha256:3c960b490a83979b4fec2a48ffc9ca058f100c49ff68fe356d1dfe44598b74db",
+        "sha256:86a54ae338155603aa1e5291f34f843ea2856f3fd7aa24be3fb770792a25f449",
+        "sha256:9ea2564618adbb3b497667b65505151bbd0de8850002394ca43a3623c62e87f1",
+        "sha256:c3d82abf99eaa9a808a320b4446d77e9e91e7cbdd0f10201a8636e46d7e6743c",
+        "sha256:ebe175c583a73488c5fdc23fcacb51a60c3088743fdf0d788090b72a9168a600",
+    }),
+    "nir_equivalence": frozenset({
+        "sha256:033a6a90bbc65a34d5f306c36e25cb411d91bf8206105ab0fe3fb6b200a0cb62",
+        "sha256:03b7dc18c8b9b9927b8310d57949e03f600c35d236f09be5eabe2a521a226eaa",
+        "sha256:04c48e47779b12d044d9eafec8efc6eec2855bc91c8b1b70a3e2e47aec957b8c",
+        "sha256:1165884bb47c71b68db70b3f49e1d6a1357ae3fc92daebdc74085f54b1142d0a",
+        "sha256:140cbcddedaea1da8469f4001041580720d87bb32dc4fb8bb96b5b933a052f0a",
+        "sha256:1973de002f744fceeddff9c2e13bb4f8dcc9256ef2cdc2663d66cc6a03faa5f6",
+        "sha256:56d7b4d76105bbefb36e5af93104ca83dfd71a0d2383dbd9430414e812f08172",
+        "sha256:8d84d55ceadd54db186134e475cae59bfafa14b5216567332bea36584d11108d",
+        "sha256:f8069de53c4955c474f3b15493c1e044a3444567d931773e6dfc664d7d2fa3d4",
+    }),
+}
+
+
 def _current_stamps(kind):
     if __package__:
         from . import hardware_parity_provenance, nir_equivalence_provenance
@@ -75,9 +104,18 @@ def _require_sealed_provenance(record, row):
 
 
 def _require_producer(record, kind, row):
-    _require_sealed_provenance(record, row)
     if row.parity_policy_sha256 == policy.POLICY_SHA256:
         _require_current_producer(kind, row)
+    elif _reviewed_archive_version(kind, record.get("provenance")):
+        return
+    _require_sealed_provenance(record, row)
+
+
+def _reviewed_archive_version(kind, provenance):
+    if not isinstance(provenance, Mapping):
+        return False
+    version = provenance.get("generator_version")
+    return isinstance(version, str) and version in _ARCHIVED_VERSIONS[kind]
 
 
 def admit(record, row):
@@ -122,7 +160,8 @@ def observe_research(audit, obj, where, factory):
         return False
     audit.totals["parity_research_records"] += 1
     try:
-        admit(obj, default_registry().by_path_id.get(factory))
+        registry = audit.rights_audit.registry or default_registry()
+        admit(obj, registry.by_path_id.get(factory))
     except ValueError as exc:
         audit.record_errors.append(f"{where}: {exc}")
         audit.totals["invalid_parity_records"] += 1

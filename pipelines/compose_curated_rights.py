@@ -134,11 +134,12 @@ def _only_stage(stages: list[dict[str, Any]]) -> dict[str, Any]:
     return stage
 
 
-def _replayed_identity_stage(source) -> dict:
+def _replayed_identity_stage(source, registry=None) -> dict:
     stages: list[dict[str, Any]] = []
     _compose_identity_stage_with_source(
         source.record, stages,
         SourceCoordinates(source.source_path, source.source_line, source.source_sha256),
+        registry=registry,
     )
     identity = _only_stage(stages)
     if identity["action"] != ACTION_RETAINED:
@@ -148,9 +149,9 @@ def _replayed_identity_stage(source) -> dict:
     return expected
 
 
-def replay_composed_identity(mapping: Mapping[str, Any]) -> Mapping[str, Any]:
+def replay_composed_identity(mapping: Mapping[str, Any], *, registry=None) -> Mapping[str, Any]:
     """Reproduce identity plus compose's declared preference/deferred-repair evidence."""
-    expected = _replayed_identity_stage(_verified_composed_source(mapping))
+    expected = _replayed_identity_stage(_verified_composed_source(mapping), registry)
     if sha256_json(mapping) != sha256_json(expected):
         raise ValueError("composed identity proof does not match source replay")
     return expected[ENVELOPE_FIELD]

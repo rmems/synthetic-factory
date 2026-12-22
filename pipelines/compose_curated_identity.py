@@ -148,6 +148,7 @@ def _compose_identity_stage_with_source(
     record: Any,
     stages: list[dict[str, Any]],
     source: SourceCoordinates,
+    *, registry=None,
 ) -> "ComposeDecision | tuple[dict[str, Any], Any]":
     """Run identity, retaining explicit evidence for any deferred repair."""
 
@@ -160,9 +161,9 @@ def _compose_identity_stage_with_source(
             source_sha256=source.sha256,
             source_json=(source.source_json if curate_identity.classify_kind(record)
                          in curate_identity.PRESERVED_KINDS else None),
-        )
+        ), registry=registry,
     )
-    result, deferred_lane = _deferred_lane_repair_with_source(record, result, source)
+    result, deferred_lane = _deferred_lane_repair_with_source(record, result, source, registry=registry)
     reasons, detail = _identity_stage_evidence(
         result, deferred_lane, source_side_kinds, mixed_families
     )

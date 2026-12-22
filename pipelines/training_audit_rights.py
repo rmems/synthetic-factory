@@ -21,7 +21,7 @@ if __package__:
 
     _assert_direct_sibling("training_audit_rights")
     from .curate_identity_json import sha256_json
-    from .curate_identity_registry import default_registry
+    from .curate_identity_registry import FactoryRegistry, replay_registry_for
     from .curate_parity_policy import historical_registry_digest
     from .rights_mapping import RightsPolicyError
     from .rights_record import (
@@ -50,7 +50,7 @@ elif not TYPE_CHECKING:
         "training_audit_rights"
     )
     from curate_identity_json import sha256_json
-    from curate_identity_registry import default_registry
+    from curate_identity_registry import FactoryRegistry, replay_registry_for
     from curate_parity_policy import historical_registry_digest
     from rights_mapping import RightsPolicyError
     from rights_record import (
@@ -101,7 +101,7 @@ def _replay_envelope(mapping: Mapping, registry, *, composed: bool):
         from compose_curated_rights import replay_composed_identity
         from curate_identity import replay_identity_mapping
     if composed:
-        return replay_composed_identity(mapping)
+        return replay_composed_identity(mapping, registry=registry)
     replay = replay_identity_mapping(mapping, registry)
     return replay.mapping.get(ENVELOPE_FIELD)
 
@@ -148,17 +148,21 @@ def _entry_defect(entry: Mapping, registry) -> str | None:
     return None if exportable else "research"
 
 
-def _blockers_for_entries(entries: Sequence[Mapping[str, Any]], registry) -> list[str]:
+def _entry_audit(
+    entries: Sequence[Mapping[str, Any]], registry: FactoryRegistry
+) -> tuple[list[str], FactoryRegistry | None]:
     counts = Counter(_entry_defect(entry, registry) for entry in _retained_entries(entries))
     render = {
         _DEFECT_MISSING: missing_envelope_blocker,
         _DEFECT_INVALID: invalid_envelope_blocker,
         "research": research_only_blocker,
     }
-    return [formatter(counts[kind]) for kind, formatter in render.items() if counts[kind]]
+    blockers = [formatter(counts[kind]) for kind, formatter in render.items() if counts[kind]]
+    authenticated = not counts[_DEFECT_INVALID] and not counts[_DEFECT_MISSING]
+    return blockers, registry if authenticated else None
 
 
-def _identity_tree_blockers(path: Path, payload: bytes, files: Mapping[str, bytes]) -> list[str]:
+def _identity_tree_audit(path: Path, payload: bytes, files: Mapping[str, bytes]) -> RightsAudit:
     # Import at use time: identity attaches rights while constructing its mappings.
     if __package__:
         from .curate_identity import validate_identity_tree
@@ -171,10 +175,18 @@ def _identity_tree_blockers(path: Path, payload: bytes, files: Mapping[str, byte
         expected_manifest_digest=hashlib.sha256(payload).hexdigest(),
     )
     _require_identity_coverage(entries, files)
-    if pinned is None:
-        return _blockers_for_entries(entries, default_registry())
-    # Historical identity is replay evidence only. It cannot grant training rights.
-    return _blockers_for_entries(entries, verified) or [research_only_blocker(len(entries))]
+    blockers, authority = _entry_audit(entries, verified)
+    if pinned is not None and not blockers:
+        blockers.append(research_only_blocker(len(_retained_entries(entries))))
+    return RightsAudit(tuple(blockers), hashlib.sha256(payload).hexdigest(), registry=authority)
+
+
+def _compose_registry(entries) -> FactoryRegistry:
+    details = [_identity_detail(entry) for entry in _retained_entries(entries)]
+    pins = {historical_registry_digest(detail) for detail in details}
+    if len(pins) > 1:
+        raise RightsPolicyError("composed entries have mixed registry pins")
+    return replay_registry_for(details[0] if details else {})
 
 
 @dataclass(frozen=True)
@@ -185,6 +197,7 @@ class RightsAudit:
     manifest_sha256: str | None = None
     source_run: Path | None = None
     compose_sha256: str | None = None
+    registry: FactoryRegistry | None = None
 
 
 def _captured_manifest_audit(run_dir: Path, path: Path, files, composed: bool) -> RightsAudit:
@@ -195,11 +208,10 @@ def _captured_manifest_audit(run_dir: Path, path: Path, files, composed: bool) -
         entries = _load_jsonl_objects(payload)
         records = _record_payloads(run_dir) if files is None else files
         _require_compose_coverage(entries, records, source_run)
-        blockers = _blockers_for_entries(entries, default_registry())
-        return RightsAudit(tuple(blockers), digest, source_run, compose_digest)
+        blockers, registry = _entry_audit(entries, _compose_registry(entries))
+        return RightsAudit(tuple(blockers), digest, source_run, compose_digest, registry)
     records = _record_payloads(run_dir) if files is None else files
-    blockers = _identity_tree_blockers(path, payload, records)
-    return RightsAudit(tuple(blockers), digest)
+    return _identity_tree_audit(path, payload, records)
 
 
 def capture_rights_audit(run_dir: Path, files: Mapping[str, bytes] | None = None) -> RightsAudit:

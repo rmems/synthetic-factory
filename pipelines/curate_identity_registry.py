@@ -242,6 +242,19 @@ def default_registry() -> FactoryRegistry:
     return _bind_default_registry(load_registry(FACTORY_REGISTRY_PATH))
 
 
+def replay_registry_for(detail) -> FactoryRegistry:
+    """Select only an independently pinned snapshot, never a caller-supplied path."""
+    policy = _rows.parity_policy()
+    pin = policy.historical_registry_digest(detail)
+    if pin is None:
+        return default_registry()
+    folder = policy.POLICY_PATH.parent / "parity-history" / policy.REGISTRY_HISTORY[pin]
+    registry = load_historical_registry(folder / "FACTORY-REGISTRY.json")
+    if registry.sha256 != pin:
+        raise ValueError("historical registry differs from sealed bytes")
+    return registry
+
+
 def load_historical_registry(path: Path) -> FactoryRegistry:
     """Load one explicitly preserved registry snapshot for replay, never live admission."""
 

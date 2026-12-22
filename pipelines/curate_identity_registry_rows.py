@@ -447,24 +447,16 @@ def _registry_row_for_validation(
 
 
 def _parse_procedural_row(raw: Any, index: int, *, allow_historical: bool = False) -> FactoryRow:
-    try:
-        return _parse_code_repair_procedural_row(raw, index)
-    except IdentityCurationError:
-        return _parse_oracle_procedural_row(raw, index, allow_historical=allow_historical)
+    if raw.get("record_kinds") == ["code_repair"]:
+        return _parse_code_repair_procedural_row(raw, index, allow_historical=allow_historical)
+    return _parse_oracle_procedural_row(raw, index, allow_historical=allow_historical)
 
 
-def _procedural_row(policy: Any, raw: Any, index: int, *, allow_historical: bool = False) -> FactoryRow:
-    try:
-        if allow_historical:
-            policy.validate_registry_row(raw, allow_historical=True)
-        else:
-            policy.validate_registry_row(raw)
-    except policy.SourcePolicyError as exc:
-        raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
+def _procedural_factory(raw: Mapping[str, Any], policy_id: str) -> FactoryRow:
     return FactoryRow(
         path_id=raw["path_id"], payload_factory=raw["payload_factory"],
         generator=raw["generator"], generator_version=raw["generator_version"],
-        provider=None, channel=None, rights_profile_id=policy.POLICY["policy_id"],
+        provider=None, channel=None, rights_profile_id=policy_id,
         intended_use=raw["intended_use"], project_training_policy=raw["project_training_policy"],
         record_kinds=frozenset(raw["record_kinds"]), identity_authoritative=True,
         publication_target=None, training_ready_policy=raw["training_ready_policy"],
@@ -535,14 +527,26 @@ def _parse_model_channel_row(
     )
 
 
-def _parse_code_repair_procedural_row(raw: Any, index: int) -> FactoryRow:
-    return _procedural_row(_source_policy(), raw, index)
+def _parse_code_repair_procedural_row(
+    raw: Mapping[str, Any], index: int, *, allow_historical: bool = False
+) -> FactoryRow:
+    policy = _source_policy()
+    try:
+        profile = policy.registry_policy_id(raw, allow_historical=allow_historical)
+    except policy.SourcePolicyError as exc:
+        raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
+    return _procedural_factory(raw, profile)
 
 
 def _parse_oracle_procedural_row(
-    raw: Any, index: int, *, allow_historical: bool = False
+    raw: Mapping[str, Any], index: int, *, allow_historical: bool = False
 ) -> FactoryRow:
-    return _procedural_row(_oracle_source_policy(), raw, index, allow_historical=allow_historical)
+    policy = _oracle_source_policy()
+    try:
+        policy.validate_registry_row(raw, allow_historical=allow_historical)
+    except policy.SourcePolicyError as exc:
+        raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
+    return _procedural_factory(raw, policy.POLICY["policy_id"])
 
 
 # Public sibling interface: curate_identity_registry consumes these names while

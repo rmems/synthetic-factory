@@ -43,7 +43,7 @@ class DeferredLaneRepair:
     repair: Callable[[Mapping[str, Any]], dict[str, Any] | None]
 
 
-def identity_retry_with_source(repaired: dict[str, Any] | None, source: SourceCoordinates):
+def identity_retry_with_source(repaired: dict[str, Any] | None, source: SourceCoordinates, *, registry=None):
     """Revalidate identity against a downstream lane's repaired copy."""
 
     if repaired is None:
@@ -54,7 +54,7 @@ def identity_retry_with_source(repaired: dict[str, Any] | None, source: SourceCo
             source_path=source.path,
             source_line=source.line,
             source_sha256=source.sha256,
-        )
+        ), registry=registry,
     )
     if retry.action == "retained" and isinstance(retry.record, dict):
         return retry
@@ -97,6 +97,7 @@ def deferred_lane_repair_with_source(
     record: Any,
     identity_result: Any,
     source: SourceCoordinates,
+    *, registry=None,
 ) -> tuple[Any, str | None]:
     """Let the owning downstream lane repair a narrowly refused invariant."""
 
@@ -126,7 +127,7 @@ def deferred_lane_repair_with_source(
         record,
         identity_result,
         lanes,
-        lambda repaired: identity_retry_with_source(repaired, source),
+        lambda repaired: identity_retry_with_source(repaired, source, registry=registry),
     )
 
 

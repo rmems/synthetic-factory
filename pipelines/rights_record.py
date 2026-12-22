@@ -21,6 +21,7 @@ if __package__:
     from .rights_classifier import (
         RightsRoute,
         RightsVerification,
+        archived_decision,
         classify_rights,
         verify_rights_envelope,
     )
@@ -31,7 +32,7 @@ if __package__:
         policy_error,
         sha256_digest,
     )
-    from .rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
+    from .rights_policy import RIGHTS_POLICY_SHA256, archived_registry
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_record"
@@ -39,6 +40,7 @@ elif not TYPE_CHECKING:
     from rights_classifier import (
         RightsRoute,
         RightsVerification,
+        archived_decision,
         classify_rights,
         verify_rights_envelope,
     )
@@ -49,7 +51,7 @@ elif not TYPE_CHECKING:
         policy_error,
         sha256_digest,
     )
-    from rights_policy import RIGHTS_POLICY_SHA256, require_archived_verdict
+    from rights_policy import RIGHTS_POLICY_SHA256, archived_registry
 
 
 LANE_RESEARCH = "research"
@@ -167,6 +169,9 @@ def training_export_blockers(envelope: object) -> tuple[bool, tuple[str, ...]]:
         return False, (f"{BLOCKER_PREFIX} envelope must be an object",)
     checks = (_verdict_blockers, _require_reviewed_evidence, _binding_blockers, _eligibility_blockers)
     blockers = tuple(blocker for check in checks for blocker in check(envelope))
+    registry = envelope.get("factory_registry_sha256")
+    if isinstance(registry, str) and archived_registry(registry):
+        blockers += (f"{BLOCKER_PREFIX} archived authority is research-only",)
     return not blockers, blockers
 
 
@@ -214,19 +219,14 @@ def hosted_envelope(context: RecordRights) -> dict[str, Any]:
     row = context.row
     if row.provider is None or row.channel is None:
         raise policy_error(_WHERE, "hosted row is missing provider/channel")
-    decision = classify_rights(
-        RightsRoute(row.provider, row.channel, row.rights_profile_id),
-        source_sha256=prefixed_sha256(context.source_sha256),
-        factory_registry_sha256=prefixed_sha256(context.factory_registry_sha256),
-    )
-    payload = decision.to_public_payload()
-    if context.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
-        require_archived_verdict(
-            decision.bindings.factory_registry_sha256.removeprefix("sha256:"),
-            context.rights_policy_sha256, decision.route, decision.authorization,
-        )
-        payload["rights_policy_sha256"] = context.rights_policy_sha256
-    return {**payload, "authority": AUTHORITY_HOSTED}
+    route = RightsRoute(row.provider, row.channel, row.rights_profile_id)
+    source = prefixed_sha256(context.source_sha256)
+    registry = prefixed_sha256(context.factory_registry_sha256)
+    if archived_registry(registry) or context.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+        decision = archived_decision(route, source, registry, context.rights_policy_sha256)
+    else:
+        decision = classify_rights(route, source_sha256=source, factory_registry_sha256=registry)
+    return {**decision.to_public_payload(), "authority": AUTHORITY_HOSTED}
 
 
 def procedural_envelope(context: RecordRights) -> dict[str, Any]:
@@ -364,7 +364,9 @@ def _verify_hosted_envelope(envelope: Mapping, evidence: BoundRights) -> dict[st
         raise policy_error(_WHERE, "hosted envelope requires a reviewed hosted row")
     if envelope.get("authority") not in {None, AUTHORITY_HOSTED}:
         raise policy_error(_WHERE, "hosted envelope authority drifted")
-    if evidence.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+    if archived_registry(bytes_digest(evidence.factory_registry_bytes)) or (
+        evidence.rights_policy_sha256 != RIGHTS_POLICY_SHA256
+    ):
         return _verify_archived_hosted(envelope, evidence)
     verified = verify_rights_envelope(
         _public_hosted_payload(envelope),
