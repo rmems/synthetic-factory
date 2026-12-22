@@ -145,13 +145,18 @@ def _stage_member(root: Path, dest: Path, path: Path, info: os.stat_result) -> N
     target.chmod(_staged_mode(info.st_mode))
 
 
-def copy_bounded_pack(pack_dir: Path, destination: Path) -> None:
-    """Copy only preflighted snapshot members, with a byte budget fixed before opening."""
-    members = list(_included_members(pack_dir))
+def copy_bounded_pack(pack_dir: Path, destination: Path, *, metadata: Path | None = None) -> None:
+    """Stage snapshot and optional operator-only metadata under one intake budget."""
+    inventory = _pack_inventory(pack_dir)
     destination.mkdir()
     destination.chmod(0o755)
-    for path, info in members:
-        _stage_member(pack_dir, destination, path, info)
+    if metadata is not None:
+        metadata.mkdir()
+    for path, info in sorted(inventory.items()):
+        if not limits.snapshot_excluded(path.parts, directory=stat.S_ISDIR(info.st_mode)):
+            _stage_member(pack_dir, destination, path, info)
+        elif metadata is not None and path.parts[0] in {"PACK.json", "tasks"}:
+            _stage_member(pack_dir, metadata, path, info)
 
 
 def _staged_mode(mode: int) -> int:

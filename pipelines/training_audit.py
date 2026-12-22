@@ -18,8 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
+from typing import TYPE_CHECKING
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -30,12 +31,12 @@ if __package__:
     from . import distillation_audit as _distillation_audit
     from . import strict_jsonl as _strict_jsonl
     from . import tag_jsonutil as _tag_jsonutil
+    from . import training_audit_completion as _completion
     from . import training_audit_observe as _observe
     from . import training_audit_record as _record_audit
     from . import training_audit_report as _report
-    from . import training_audit_snapshot as _snapshot
     from . import training_audit_rights as _rights_audit
-    from . import training_audit_completion as _completion
+    from . import training_audit_snapshot as _snapshot
     from . import validate_run as _validate_run
     from .exact_json import (
         parse_finite_json_float as _parse_exact_json_float,
@@ -43,19 +44,19 @@ if __package__:
     from .round_txn import TransactionError
     from .training_audit_bridge import event_stream_status as _event_stream_status
     from .training_audit_mill import index_mill_quarantine
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)("training_audit")
     import census as _census
     import check_records as _check_records
     import distillation_audit as _distillation_audit
     import strict_jsonl as _strict_jsonl
     import tag_jsonutil as _tag_jsonutil
+    import training_audit_completion as _completion
     import training_audit_observe as _observe
     import training_audit_record as _record_audit
     import training_audit_report as _report
-    import training_audit_snapshot as _snapshot
     import training_audit_rights as _rights_audit
-    import training_audit_completion as _completion
+    import training_audit_snapshot as _snapshot
     import validate_run as _validate_run
     from exact_json import (
         parse_finite_json_float as _parse_exact_json_float,
@@ -323,6 +324,7 @@ def audit_run(
     *,
     snapshot: Mapping[str, bytes] | None = None,
     completion_source: Path | None = None,
+    parity_proofs: Mapping[str, dict] | None = None,
 ):
     """Audit one immutable byte snapshot.
 
@@ -341,6 +343,7 @@ def audit_run(
     )
     audit = _CorpusAudit(run_dir, mill_findings, mill_mix)
     audit.rights_audit = rights_audit
+    audit.parity_proofs = parity_proofs or {}
     audit.completion_source = completion_source or rights_audit.source_run
     for relative, payload in files:
         audit.observe_file(relative, payload)

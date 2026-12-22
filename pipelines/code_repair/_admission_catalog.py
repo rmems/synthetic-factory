@@ -6,6 +6,7 @@ import hashlib
 from collections.abc import Mapping
 from dataclasses import replace
 from functools import cache
+from pathlib import Path
 from typing import Any
 
 from . import _admission_evidence as evidence
@@ -49,14 +50,14 @@ def _immutable_catalog(loaded: cat.Catalog) -> cat.Catalog:
 @cache
 def catalog_snapshot() -> cat.Catalog:
     """Parse and structurally validate the independently pinned catalog once."""
-    return _snapshot(sp.POLICY)
+    return _snapshot(sp.POLICY, sp.ROOT / sp.POLICY["catalog_relative_path"])
 
 
-def _snapshot(policy: Mapping) -> cat.Catalog:
+def _snapshot(policy: Mapping, root: Path) -> cat.Catalog:
     from .catalog_check import catalog_structure_findings
 
     try:
-        loaded = cat.load_catalog(sp.ROOT / policy["catalog_relative_path"])
+        loaded = cat.load_catalog(root)
     except ValueError as exc:
         raise sp.SourcePolicyError(f"PROCEDURAL_CATALOG_INVALID: {exc}") from exc
     if not _pins_match(loaded, policy):
@@ -70,11 +71,10 @@ def _snapshot(policy: Mapping) -> cat.Catalog:
 def verify_catalog_bytes() -> None:
     """Recheck every sealed file on every admission request."""
 
-    _verify_bytes(sp.POLICY)
+    _verify_bytes(sp.POLICY, sp.ROOT / sp.POLICY["catalog_relative_path"])
 
 
-def _verify_bytes(policy: Mapping) -> None:
-    root = sp.ROOT / policy["catalog_relative_path"]
+def _verify_bytes(policy: Mapping, root: Path) -> None:
     pins = {
         cat.CATALOG_FILENAME: policy["catalog_sha256"],
         cat.PROGRAMS_FILENAME: policy["programs_sha256"],
@@ -102,9 +102,10 @@ def copy_catalog(snapshot: cat.Catalog) -> cat.Catalog:
 
 
 def archived_catalog(policy: Mapping) -> cat.Catalog:
-    """Verify the installed catalog against the archived byte pins on every replay."""
-    _verify_bytes(policy)
-    return copy_catalog(_snapshot(policy))
+    """Replay only the catalog preserved with the reviewed historical policy."""
+    root = sp.HISTORICAL_PATH.parent / policy["catalog_sha256"]
+    _verify_bytes(policy, root)
+    return copy_catalog(_snapshot(policy, root))
 
 
 def load_trusted_catalog(row: Any = None) -> cat.Catalog:

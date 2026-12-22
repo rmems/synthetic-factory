@@ -36,25 +36,25 @@ import copy
 import io
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_gate_gates")
     from . import check_records as _check_records
-    from . import curate_gate_bindings as _bindings
     from . import curate_gate_contract as _contract
     from . import curate_gate_digest as _digest
     from . import curate_gate_factory_label as _factory_label
-    from . import curate_gate_identity_mapping as _identity_mapping
-    from . import curate_gate_reward as _reward
-    from . import curate_gate_reward_sidecars as _reward_sidecars
     from . import training_audit
     from . import validate_run as _validate_run
-else:
+    from .curate_gate_bindings import _output_evidence_gate
+    from .curate_gate_identity_mapping import _identity_mapping_gate
+    from .curate_gate_reward import _reward_ontology_gate
+    from .curate_gate_reward_sidecars import _reward_sidecar_gate
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_gate_gates"
     )
@@ -62,15 +62,15 @@ else:
     if str(_PIPELINES) not in sys.path:
         sys.path.insert(0, str(_PIPELINES))
     import check_records as _check_records
-    import curate_gate_bindings as _bindings
     import curate_gate_contract as _contract
     import curate_gate_digest as _digest
     import curate_gate_factory_label as _factory_label
-    import curate_gate_identity_mapping as _identity_mapping
-    import curate_gate_reward as _reward
-    import curate_gate_reward_sidecars as _reward_sidecars
     import training_audit
     import validate_run as _validate_run
+    from curate_gate_bindings import _output_evidence_gate
+    from curate_gate_identity_mapping import _identity_mapping_gate
+    from curate_gate_reward import _reward_ontology_gate
+    from curate_gate_reward_sidecars import _reward_sidecar_gate
 
 GateError = _contract.GateError
 TOOL_NAME = _contract.TOOL_NAME
@@ -79,14 +79,10 @@ MANIFEST_SCHEMA = _contract.MANIFEST_SCHEMA
 
 jsonl_paths = _digest.jsonl_paths
 record_sha256 = _digest.record_sha256
-_output_evidence_gate = _bindings._output_evidence_gate
-_identity_mapping_gate = _identity_mapping._identity_mapping_gate
-_reward_ontology_gate = _reward._reward_ontology_gate
-_reward_sidecar_gate = _reward_sidecars._reward_sidecar_gate
 
 if __package__:
     from .curate_gate_rights import evaluate_rights
-else:
+elif not TYPE_CHECKING:
     from curate_gate_rights import evaluate_rights
 
 
@@ -122,7 +118,7 @@ def _run_tool(main: Callable[[list[str]], object], argv: list[str]) -> tuple[int
             code = _exit_code(main(list(argv)), stderr)
     except SystemExit as exc:  # NOSONAR S5754 - a CLI's exit request is the gate's exit code here
         code = _exit_code(exc.code, stderr)
-    except Exception:  # a validator crash must still fail closed
+    except Exception:  # noqa: BLE001 - report every validator crash as a failed gate
         code = 1
         traceback.print_exc(file=stderr)
     return code, stderr.getvalue()
@@ -183,7 +179,17 @@ def _completion_source(inputs: GateInputs) -> Path | None:
     return None
 
 
-def _tool_gates(cleaned: Path, log: _GateLog, completion_source: Path | None) -> dict[str, Any]:
+def _parity_proofs(inputs: GateInputs, log: _GateLog) -> dict[str, dict]:
+    if not all(log.gates[key]["passed"] for key in ("output_evidence", "identity_mappings")):
+        return {}
+    return {
+        entry["output_hash"]: entry["identity_detail"]
+        for entry in inputs.lane_manifests["identity_mappings"]
+        if entry.get("record_kind") in ("hardware_parity", "nir_equivalence")
+    }
+
+
+def _tool_gates(cleaned: Path, log: _GateLog, inputs: GateInputs) -> dict[str, Any]:
     code, err = _run_tool(_validate_run.main, [str(cleaned)])
     log.gates["structural_validator"] = {
         "tool": "validate_run.py",
@@ -204,7 +210,9 @@ def _tool_gates(cleaned: Path, log: _GateLog, completion_source: Path | None) ->
     if code:
         log.blockers.append(f"RECORD_INVARIANTS_FAILED:exit {code}")
 
-    report = training_audit.audit_run(cleaned, completion_source=completion_source)
+    report = training_audit.audit_run(
+        cleaned, completion_source=_completion_source(inputs), parity_proofs=_parity_proofs(inputs, log)
+    )
     log.gates["training_audit"] = {
         "tool": "training_audit.py --strict",
         "passed": bool(report["training_ready"]),
@@ -310,7 +318,7 @@ def run_gates(cleaned: Path, *, inputs: GateInputs) -> dict[str, Any]:
 
     log = _GateLog({}, [])
     normalized_bindings = _evidence_gates(cleaned, inputs, log)
-    report = _tool_gates(cleaned, log, _completion_source(inputs))
+    report = _tool_gates(cleaned, log, inputs)
     _audit_gates(report, log)
     _factory_label_gate(cleaned, log)
     _rights_gate(inputs.lane_manifests.get("identity_mappings") or [], log, inputs.prepared_lanes)

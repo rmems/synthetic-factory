@@ -8,19 +8,20 @@ from __future__ import annotations
 
 import sys
 from importlib import import_module
+from typing import TYPE_CHECKING
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_record")
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_record"
     )
 
 if __package__:
     from .vset_oracle_rebuild import live_collaborator, value_runtime
-else:
+elif not TYPE_CHECKING:
     from vset_oracle_rebuild import live_collaborator, value_runtime
 
 
@@ -120,6 +121,13 @@ def _object_record(value: object) -> dict[str, object] | None:
     if not fields:
         return None
     return {"record": fields}
+
+
+def diagnostic_text(reply: dict[str, object], key: str) -> str:
+    value = reply.get(key)
+    if not isinstance(value, str):
+        raise value_runtime().BadWorkerReply("invalid worker diagnostic text")
+    return value
 
 
 def receive(client: object, proc: object, ops: tuple[object, object, object, object]) -> object:

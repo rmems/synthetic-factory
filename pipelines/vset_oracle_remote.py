@@ -17,11 +17,10 @@ import shutil
 import signal
 import subprocess  # nosec B404
 import sys
-import tempfile
 import types
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -37,7 +36,7 @@ if __package__:  # pragma: no cover - package-child import path
         VSetValidationError,
     )
     from .vset_oracle_codec import encode as _encode
-    from .vset_oracle_layout import bind_suite_package
+    from .vset_oracle_layout import bind_suite_package, materialize_suite
     from .vset_oracle_status import OracleResult, suite_cleanups
     from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
@@ -56,7 +55,7 @@ elif not TYPE_CHECKING:
         VSetValidationError,
     )
     from vset_oracle_codec import encode as _encode
-    from vset_oracle_layout import bind_suite_package
+    from vset_oracle_layout import bind_suite_package, materialize_suite
     from vset_oracle_status import OracleResult, suite_cleanups
     from vset_oracle_status import case_status as _case_status
     from vset_oracle_status import status as _whole_status
@@ -88,8 +87,8 @@ class _Client:
             self.protocol_failed = True
             raise
 
-    def do_import(self, name: str) -> object:
-        return self.exchange({"op": "import", "name": name})
+    def do_import(self, name: str) -> values.RemoteObject:
+        return cast(values.RemoteObject, self.exchange({"op": "import", "name": name}))
 
     def get(self, oid: int, attr: str) -> object:
         return self.exchange({"op": "get", "oid": oid, "attr": attr})
@@ -177,7 +176,7 @@ class _Finder:
         if root not in self._src:
             return None
         _ = (path, target)
-        return importlib.util.spec_from_loader(fullname, _RemoteLoader(self._client, fullname))
+        return importlib.machinery.ModuleSpec(fullname, _RemoteLoader(self._client, fullname))
 
 
 def _worker_argv(work: Path) -> list[str]:
@@ -386,9 +385,7 @@ def _load_saved(spec: dict[str, str], name: str, folder: Path) -> types.ModuleTy
     name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
-    module_spec = importlib.util.spec_from_loader(name, loader, origin=origin)
-    if module_spec is None:
-        raise EOFError("cannot load suite")
+    module_spec = importlib.machinery.ModuleSpec(name, loader, origin=origin)
     module = importlib.util.module_from_spec(module_spec)
     bind_suite_package(module, folder)
     module.__file__ = origin
@@ -462,20 +459,12 @@ def _execute(
     return statuses, buffer.getvalue()[-4000:]
 
 
-def _materialize(sources: dict[str, str]) -> tempfile.TemporaryDirectory[str]:
-    temp = tempfile.TemporaryDirectory(prefix="vset-suite-")
-    root = Path(temp.name)
-    for name, text in sources.items():
-        (root / name).write_text(text, encoding="utf-8")
-    return temp
-
-
 def _stems(sources: dict[str, str]) -> set[str]:
     return {Path(name).stem for name in sources}
 
 
-def _hide_shadowed(names: frozenset[str]) -> dict[str, object]:
-    saved: dict[str, object] = {}
+def _hide_shadowed(names: frozenset[str]) -> dict[str, types.ModuleType]:
+    saved: dict[str, types.ModuleType] = {}
     for key in list(sys.modules):
         root = key.split(".", 1)[0]
         if root not in names:
@@ -484,7 +473,7 @@ def _hide_shadowed(names: frozenset[str]) -> dict[str, object]:
     return saved
 
 
-def _restore_shadowed(saved: dict[str, object]) -> None:
+def _restore_shadowed(saved: dict[str, types.ModuleType]) -> None:
     sys.modules.update(saved)
 
 
@@ -497,7 +486,7 @@ def _grade_open(
     sources, src_names = bundle
     before = set(sys.modules)
     hidden = _hide_shadowed(src_names)
-    temp = _materialize(sources)
+    temp = materialize_suite(spec, sources)
     folder = temp.name
     client = _Client(proc)
     local = _stems(sources) | {_suite_name(spec, cases) + "__siblings"}

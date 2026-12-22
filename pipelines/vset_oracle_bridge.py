@@ -18,7 +18,7 @@ import sys
 import types
 import unittest.mock
 from collections.abc import Callable
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -28,9 +28,10 @@ if __package__:  # pragma: no cover - package-child import path
     from . import vset_oracle_values as values
     from .vset_oracle_codec import encode as _encode
     from .vset_oracle_rebuild import exception_chain as _exception_chain
+    from .vset_oracle_record import diagnostic_text as _diagnostic_text
     from .vset_oracle_record import live_collaborator as _live_collaborator
     from .vset_oracle_record import receive as _receive_replies
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_bridge"
     )
@@ -38,6 +39,7 @@ else:
     import vset_oracle_values as values
     from vset_oracle_codec import encode as _encode
     from vset_oracle_rebuild import exception_chain as _exception_chain
+    from vset_oracle_record import diagnostic_text as _diagnostic_text
     from vset_oracle_record import live_collaborator as _live_collaborator
     from vset_oracle_record import receive as _receive_replies
 
@@ -162,12 +164,12 @@ def exchange(client: object, payload: dict[str, object]) -> object:
 def _relay(reply: dict[str, object]) -> bool:
     kind = reply.get("kind")
     if kind == "stdout":
-        sys.stdout.write(str(reply.get("text", "")))
+        sys.stdout.write(_diagnostic_text(reply, "text"))
         return True
     if kind == "log":
-        logging.getLogger(str(reply.get("name", ""))).log(
-            int(reply.get("level", 0)),  # type: ignore[arg-type]
-            str(reply.get("msg", "")),
+        logging.getLogger(_diagnostic_text(reply, "name")).log(
+            _integer(reply.get("level"), values.BadWorkerReply("invalid worker log level")),
+            _diagnostic_text(reply, "msg"),
         )
         return True
     return False

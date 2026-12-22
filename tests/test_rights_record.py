@@ -118,7 +118,7 @@ class RightsRecordTests(unittest.TestCase):
         with self.assertRaises(RightsPolicyError):
             verify_bound_envelope(envelope, evidence)
 
-    def test_bound_verification_preserves_historical_policy_digest(self):
+    def test_bound_verification_rejects_historical_policy_with_live_registry(self):
         historical = "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be"
         envelope = self._procedural(eligible=True)
         envelope["rights_policy_sha256"] = historical
@@ -129,7 +129,8 @@ class RightsRecordTests(unittest.TestCase):
             eligible=True,
             rights_policy_sha256=historical,
         )
-        self.assertEqual(verify_bound_envelope(envelope, evidence), envelope)
+        with self.assertRaisesRegex(RightsPolicyError, "bound factory registry"):
+            verify_bound_envelope(envelope, evidence)
 
     def test_record_rights_rejects_a_malformed_policy_digest(self):
         with self.assertRaises(RightsPolicyError):

@@ -73,6 +73,23 @@ def _worker_files() -> list[Path]:
     return [Path("/usr/bin/unshare"), seccomp_library()]
 
 
+def _read_only_file(path: Path, target: Path) -> tuple[str, str, str]:
+    return "--ro-bind", str(path.resolve(strict=True)), str(target)
+
+
+def _python_aliases(dependencies: set[Path]) -> list[str]:
+    """Expose cache-only libpython sonames beside the runtime's libc."""
+    libc = next((path for path in dependencies if path.name == "libc.so.6"), None)
+    if libc is None:
+        return []
+    aliases: list[str] = []
+    for library in sorted(dependencies):
+        target = libc.with_name(library.name)
+        if library.name.startswith("libpython") and target not in dependencies:
+            aliases.extend(_read_only_file(library, target))
+    return aliases
+
+
 @functools.lru_cache(maxsize=2)
 def runtime_mounts(worker: bool) -> tuple[str, ...]:
     """Mount individual executable files and stdlib modules, never a prefix."""
@@ -81,13 +98,15 @@ def runtime_mounts(worker: bool) -> tuple[str, ...]:
     binaries.append(Path(sys.executable).resolve(strict=True))
     if worker:
         binaries.extend(_worker_files())
-    paths = set(modules).union(binaries, _dependencies(binaries))
+    dependencies = _dependencies(binaries)
+    paths = set(modules).union(binaries, dependencies)
     args: list[str] = []
     for path in sorted(paths):
-        args.extend(("--ro-bind", str(path.resolve(strict=True)), str(path)))
+        args.extend(_read_only_file(path, path))
+    args.extend(_python_aliases(dependencies))
     if worker:
         # The empty root has no host ld.so.cache. Give the bootstrap a fixed alias.
-        args.extend(("--ro-bind", str(seccomp_library().resolve(strict=True)), "/libseccomp.so.2"))
+        args.extend(_read_only_file(seccomp_library(), Path("/libseccomp.so.2")))
     return tuple(args)
 
 

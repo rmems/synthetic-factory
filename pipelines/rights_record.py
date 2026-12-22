@@ -32,7 +32,7 @@ if __package__:
         policy_error,
         sha256_digest,
     )
-    from .rights_policy import RIGHTS_POLICY_SHA256, archived_registry
+    from .rights_policy import RIGHTS_POLICY_SHA256, archived_registry, registry_rights_digest
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_record"
@@ -51,7 +51,7 @@ elif not TYPE_CHECKING:
         policy_error,
         sha256_digest,
     )
-    from rights_policy import RIGHTS_POLICY_SHA256, archived_registry
+    from rights_policy import RIGHTS_POLICY_SHA256, archived_registry, registry_rights_digest
 
 
 LANE_RESEARCH = "research"
@@ -212,9 +212,13 @@ class BoundRights:
     rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def record_rights(self) -> RecordRights:
+        registry = bytes_digest(self.factory_registry_bytes)
+        policy = registry_rights_digest(registry.removeprefix("sha256:"))
+        if policy != prefixed_sha256(self.rights_policy_sha256):
+            raise policy_error(_WHERE, "rights policy does not match the bound factory registry")
         return RecordRights(
-            self.row, bytes_digest(self.source_bytes), bytes_digest(self.factory_registry_bytes),
-            self.eligible, self.ineligibility_reasons, self.rights_policy_sha256,
+            self.row, bytes_digest(self.source_bytes), registry,
+            self.eligible, self.ineligibility_reasons, policy,
         )
 
 

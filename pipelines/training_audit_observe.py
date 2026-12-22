@@ -16,6 +16,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 if __package__:
     # Import-twin helpers join the package import lock; import-order tests cover this edge.
@@ -24,7 +25,7 @@ if __package__:
     _assert_direct_sibling("training_audit_observe")
     from .rights_policy import archived_registry
     from .training_audit_axes import AuditAxes
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "training_audit_observe"
     )
@@ -52,6 +53,7 @@ class CorpusAudit(AuditAxes):
         self.mill_findings_by_ref = mill_findings_by_ref
         self.mill_mix = mill_mix
         self.rights_audit = self.api._rights_audit.RightsAudit(())
+        self.parity_proofs = {}
         self.completion_source = None
         self._init_corpus_counters()
         self._init_identity_axes()

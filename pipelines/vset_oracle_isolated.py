@@ -126,18 +126,23 @@ def os_boundary_available() -> bool:
 
 
 @functools.lru_cache(maxsize=1)
-def _probe_error() -> str | None:
+def _probe_boundary() -> None:
     """Exercise the real host limits, mount view and nested worker restrictions."""
+    with tempfile.TemporaryDirectory(prefix="vset-probe-") as tmp:
+        root = Path(tmp).resolve()
+        guard = root / "vset_oracle_worker_guard.py"
+        shutil.copyfile(Path(__file__).with_name(guard.name), guard)
+        result = _run_confined(
+            [sys.executable, "-I", "-S", "-B", str(guard), "--probe"], root, 10,
+        )
+        if result.returncode:
+            raise RuntimeError(_bounded_error(result.stderr) or f"probe exited {result.returncode}")
+
+
+def _probe_error() -> str | None:
+    # Cache only a successful probe. Transient launch failures are retryable.
     try:
-        with tempfile.TemporaryDirectory(prefix="vset-probe-") as tmp:
-            root = Path(tmp).resolve()
-            guard = root / "vset_oracle_worker_guard.py"
-            shutil.copyfile(Path(__file__).with_name(guard.name), guard)
-            result = _run_confined(
-                [sys.executable, "-I", "-S", "-B", str(guard), "--probe"], root, 10,
-            )
-            if result.returncode:
-                return _bounded_error(result.stderr) or f"probe exited {result.returncode}"
+        _probe_boundary()
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         return _bounded_error(str(exc))
     return None

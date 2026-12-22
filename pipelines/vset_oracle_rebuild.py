@@ -57,11 +57,9 @@ def rebuild_namedtuple(client: object, payload: dict[str, object]) -> tuple[obje
     fields = _named_fields(payload.get("fields"))
     name = str(payload.get("name") or "Record")
     key = (name, fields)
-    cls: type | None = _NAMED.get(key)
-    if cls is None:
-        cls = namedtuple(name, fields)  # type: ignore[misc]
-        _NAMED[key] = cls
-    return cls(*_named_items(client, payload))
+    if key not in _NAMED:
+        _NAMED[key] = namedtuple(name, fields)  # type: ignore[misc]
+    return _NAMED[key](*_named_items(client, payload))
 
 
 def live_collaborator(value: object) -> bool:

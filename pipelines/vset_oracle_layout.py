@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -17,6 +18,20 @@ else:
         "vset_oracle_layout"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+
+
+def materialize_suite(spec: dict[str, str], sources: dict[str, str]) -> tempfile.TemporaryDirectory[str]:
+    """Give collection and grading fresh copies of the same pristine suite inputs."""
+    temp = tempfile.TemporaryDirectory(prefix="vset-suite-")
+    root = Path(temp.name)
+    if "path" in spec:
+        # Only adjacent pinned data files belong here. Never copy candidate imports.
+        for item in Path(spec["path"]).parent.iterdir():
+            if item.is_file() and item.suffix not in {".py", ".pyc", ".so", ".pyd"}:
+                shutil.copy2(item, root / item.name)
+    for name, text in sources.items():
+        (root / name).write_text(text, encoding="utf-8")
+    return temp
 
 
 def bind_suite_package(module: types.ModuleType, folder: Path) -> str:

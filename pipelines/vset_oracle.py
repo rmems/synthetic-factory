@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping, cast
+from typing import TYPE_CHECKING, Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -15,12 +16,12 @@ if __package__:  # pragma: no cover - package-child import path
         ERR_ORACLE_PACK_BINDING,
         VSetValidationError,
         _mapping_or_empty,
-)
-    from .vset_oracle_exec import run_oracle
+    )
     from .vset_oracle_check import _execution_match_errors, _oracle_path_list_error
+    from .vset_oracle_exec import run_oracle
     from .vset_patch import pre_patches, record_patch
     from .vset_record import validate_record
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle"
     )
@@ -28,9 +29,9 @@ else:
         ERR_ORACLE_PACK_BINDING,
         VSetValidationError,
         _mapping_or_empty,
-)
-    from vset_oracle_exec import run_oracle
+    )
     from vset_oracle_check import _execution_match_errors, _oracle_path_list_error
+    from vset_oracle_exec import run_oracle
     from vset_patch import pre_patches, record_patch
     from vset_record import validate_record
 
@@ -158,8 +159,20 @@ def _pack_id_errors(
     return errors
 
 
+def _executed_suite_errors(
+    manifest: Mapping[str, Any], oracle: Mapping[str, Any]
+) -> list[VSetValidationError]:
+    # The binder runs both halves, including for a provisional input record.
+    declared = _mapping_or_empty(manifest.get("oracle"))
+    return [
+        VSetValidationError(ERR_ORACLE_PACK_BINDING, f"oracle.{field} does not match the pack task manifest")
+        for field in ("reference_tests", "hidden_tests")
+        if not declared.get(field) or oracle.get(field) != declared[field]
+    ]
+
+
 def _pack_binding_errors(
-    record: Mapping[str, Any], pack_dir: Path
+    record: Mapping[str, Any], pack_dir: Path, *, bind_suites: bool = False
 ) -> list[VSetValidationError]:
     pack_meta, load_error = _load_pack_manifest(pack_dir)
     if load_error is not None:
@@ -168,9 +181,12 @@ def _pack_binding_errors(
     env = _mapping_or_empty(record.get("environment"))
     oracle = cast(dict[str, Any], _mapping_or_empty(record.get("oracle")))
     errors = _pack_id_errors(pack_id, env, oracle)
-    if isinstance(pack_id, str) or (pack_dir / "tasks").is_dir():
+    has_metadata = isinstance(pack_id, str) or (pack_dir / "tasks").is_dir()
+    if bind_suites or has_metadata:
         manifest = _task_manifest(pack_dir, env.get("task_id"))
         errors.extend(_task_binding_errors(record, manifest, dict(oracle)))
+        if bind_suites and not errors:
+            errors.extend(_executed_suite_errors(_mapping_or_empty(manifest), oracle))
     return errors
 
 

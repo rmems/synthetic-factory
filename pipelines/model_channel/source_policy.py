@@ -37,10 +37,12 @@ class SourcePolicyError(ValueError):
     """A model-channel authority differs from the reviewed source policy."""
 
 
-def load_policy(
-    path: Path = POLICY_PATH, expected_sha256: str = POLICY_SHA256
-) -> Mapping[str, Any]:
-    """Read exact trusted bytes; alternate paths have no independent authority."""
+def load_policy(path: Path = POLICY_PATH) -> Mapping[str, Any]:
+    """Read exact trusted bytes. Alternate paths have no independent authority."""
+    return _load_sealed(path, POLICY_SHA256)
+
+
+def _load_sealed(path: Path, expected_sha256: str) -> Mapping[str, Any]:
     try:
         raw = path.read_bytes()
         value = load_strict_json(raw.decode("utf-8"))
@@ -69,7 +71,7 @@ def historical_policy(policy_sha256: str) -> Mapping[str, Any]:
     if policy_sha256 not in HISTORICAL_POLICY_SHA256S:
         raise SourcePolicyError("unreviewed historical model-channel policy")
     path = HISTORY_ROOT / policy_sha256 / POLICY_PATH.name
-    return load_policy(path, policy_sha256)
+    return _load_sealed(path, policy_sha256)
 
 
 def _catalog_rows(policy: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:

@@ -4,6 +4,7 @@ Every case runs offline: snapshots and policy copies live in temporary directori
 and the one HTTPS case replaces the response reader so no socket is opened.
 """
 
+import inspect
 import json
 import re
 import tempfile
@@ -126,6 +127,9 @@ class ModelChannelFileBoundaries(unittest.TestCase):
         with self.assertRaises(policy.SourcePolicyError) as caught:
             policy.load_policy(path)
         return str(caught.exception)
+
+    def test_public_policy_loader_does_not_accept_a_caller_supplied_pin(self):
+        self.assertEqual(list(inspect.signature(policy.load_policy).parameters), ["path"])
 
     def test_snapshot_shape_refusals(self):
         cases = (

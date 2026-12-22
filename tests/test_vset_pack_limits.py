@@ -26,6 +26,23 @@ class PackLimits(unittest.TestCase):
         self.pack.mkdir()
         self.stage = root / "stage"
 
+    def test_task_manifests_share_the_intake_budget_but_stay_outside_the_worker(self) -> None:
+        metadata = self.stage.with_name("metadata")
+        (self.pack / "PACK.json").write_text("{}")
+        (self.pack / "tasks").mkdir()
+        (self.pack / "tasks/task.json").write_text("{}")
+        (self.pack / "source.py").write_text("pass")
+        with (
+            mock.patch.object(packs, "MAX_PACK_BYTES", 7),
+            self.assertRaisesRegex(packs.VSetValidationError, "byte limit"),
+        ):
+            intake.copy_bounded_pack(self.pack, self.stage, metadata=metadata)
+        self.assertFalse(metadata.exists())
+        intake.copy_bounded_pack(self.pack, self.stage, metadata=metadata)
+        self.assertEqual({path.name for path in self.stage.iterdir()}, {"source.py"})
+        self.assertEqual((metadata / "tasks/task.json").read_text(), "{}")
+        self.assertEqual((metadata / "PACK.json").read_text(), "{}")
+
     def test_excess_bytes_refused_before_hash_or_staging(self) -> None:
         (self.pack / "a").write_bytes(b"123")
         (self.pack / "b").write_bytes(b"456")
