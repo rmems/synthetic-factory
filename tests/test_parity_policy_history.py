@@ -346,6 +346,24 @@ class HistoricalParityPolicyTests(unittest.TestCase):
             with self.assertRaises(policy.ParityPolicyError):
                 parity.admit(record, identity.default_registry().by_path_id[factory])
 
+    def test_nonparity_replay_keeps_the_sealed_registry(self):
+        for cases in published_cases():
+            registry = cases[0]["mapping"]["registry"]
+            detail = {"registry": registry, "simulator_authority": {"basis": "reviewed_producer_replay"}}
+            self.assertEqual(parity_replay.replay_registry(detail).sha256, registry["sha256"])
+
+    def test_archive_exclusions_retain_family_validation_detail(self):
+        for cases in published_cases():
+            record = copy.deepcopy(cases[0]["record"])
+            del record["provenance"]
+            registry = parity_replay.replay_registry(cases[0]["mapping"])
+            row = registry.by_path_id[record["meta"]["factory"]]
+            with self.assertRaises(policy.ParityPolicyError) as expected:
+                parity._require_record_validation(record)
+            with self.assertRaises(policy.ParityPolicyError) as actual:
+                parity.admit(record, row)
+            self.assertEqual(str(actual.exception), str(expected.exception))
+
     def test_historical_replay_still_rejects_bad_provenance_and_measurements(self):
         for cases in published_cases():
             for case in cases:

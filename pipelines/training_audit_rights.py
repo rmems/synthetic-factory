@@ -171,7 +171,7 @@ def _identity_tree_audit(path: Path, payload: bytes, files: Mapping[str, bytes])
     entries = _load_identity_manifest(payload)
     pinned = historical_registry_digest(entries[0])
     verified = validate_identity_tree(
-        path.parent, expected_registry_digest=pinned,
+        path.parent, expected_registry_digest=replay_registry_for(entries[0]).sha256,
         expected_manifest_digest=hashlib.sha256(payload).hexdigest(),
     )
     _require_identity_coverage(entries, files)

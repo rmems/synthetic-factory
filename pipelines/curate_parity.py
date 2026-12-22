@@ -123,8 +123,13 @@ def admit(record, row):
     policy.require_row(row, kind)
     _require_payload_factory(record, row)
     reject_training_ready_true(record)
-    _require_producer(record, kind, row)
-    _require_record_validation(record)
+    # Archived exclusions include the original family validator's exact diagnostics.
+    if row.parity_policy_sha256 == policy.POLICY_SHA256:
+        _require_producer(record, kind, row)
+        _require_record_validation(record)
+    else:
+        _require_record_validation(record)
+        _require_producer(record, kind, row)
     return {"policy_sha256": row.parity_policy_sha256, "catalog_id": row.catalog_id,
             "catalog_sha256": row.catalog_sha256, "generator_version": row.generator_version,
             "source_type": "frontier_session", "intended_use": "research_only",

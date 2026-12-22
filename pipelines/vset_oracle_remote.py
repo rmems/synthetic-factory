@@ -38,7 +38,7 @@ if __package__:  # pragma: no cover - package-child import path
     )
     from .vset_oracle_codec import encode as _encode
     from .vset_oracle_layout import bind_suite_package
-    from .vset_oracle_status import case_status as _case_status
+    from .vset_oracle_status import OracleResult, case_status as _case_status
     from .vset_oracle_status import status as _whole_status
     from .vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
 elif not TYPE_CHECKING:
@@ -56,7 +56,7 @@ elif not TYPE_CHECKING:
     )
     from vset_oracle_codec import encode as _encode
     from vset_oracle_layout import bind_suite_package
-    from vset_oracle_status import case_status as _case_status
+    from vset_oracle_status import OracleResult, case_status as _case_status
     from vset_oracle_status import status as _whole_status
     from vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
 
@@ -375,8 +375,12 @@ class _FrozenLoader(importlib.abc.ExecutionLoader):
         return self._origin
 
 
-def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.ModuleType:
-    name = spec["module"].replace(".", "_") + suffix
+def _suite_name(spec: dict[str, str], cases: list[tuple[str, str]]) -> str:
+    suffix = "__" + "__".join(name for case in cases for name in case)
+    return spec["module"].replace(".", "_") + suffix
+
+
+def _load_saved(spec: dict[str, str], name: str, folder: Path) -> types.ModuleType:
     name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
@@ -396,7 +400,7 @@ def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.Module
 def _run_cases(module: types.ModuleType, cases: list[tuple[str, str]]) -> list[str]:
     tests = [getattr(module, class_name)(method_name) for class_name, method_name in cases]
     suite = unittest.TestSuite(tests)
-    result = unittest.TestResult()
+    result = OracleResult()
     suite.run(result)
     return [_case_status(result, test) for test in tests]
 
@@ -413,15 +417,15 @@ class _BoundedCapture(io.StringIO):
 
 
 def _load_module_as_test(
-    spec: dict[str, str], suffix: str, folder: Path
+    spec: dict[str, str], name: str, folder: Path
 ) -> tuple[types.ModuleType | None, str]:
     loaded: list[types.ModuleType] = []
 
     def import_module() -> None:
-        loaded.append(_load_saved(spec, suffix, folder))
+        loaded.append(_load_saved(spec, name, folder))
 
     result = unittest.TestResult()
-    unittest.TestSuite([unittest.FunctionTestCase(import_module)]).run(result)
+    unittest.FunctionTestCase(import_module).run(result)
     if loaded:
         return loaded[0], ""
     outcomes = result.errors + result.failures
@@ -432,14 +436,14 @@ def _load_module_as_test(
 def _execute(
     spec: dict[str, str], cases: list[tuple[str, str]], folder: Path
 ) -> tuple[list[str], str]:
-    suffix = "__" + "__".join(name for case in cases for name in case)
+    name = _suite_name(spec, cases)
     buffer = _BoundedCapture()
     previous_out = sys.stdout
     previous_err = sys.stderr
     sys.stdout = buffer
     sys.stderr = buffer
     try:
-        module, import_error = _load_module_as_test(spec, suffix, folder)
+        module, import_error = _load_module_as_test(spec, name, folder)
         if module is None:
             return ["ERROR"] * len(cases), (buffer.getvalue() + import_error)[-4000:]
         try:
@@ -494,7 +498,8 @@ def _grade_open(
     temp = _materialize(sources)
     folder = temp.name
     client = _Client(proc)
-    finder = _Finder(client, _stems(sources), src_names)
+    local = _stems(sources) | {_suite_name(spec, cases) + "__siblings"}
+    finder = _Finder(client, local, src_names)
     sys.meta_path.insert(0, finder)
     _push_path(folder)
     seen = _during_pause(lambda: pathguard.grade_view(folder))

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from pipelines import vset_oracle_isolated as isolated
+from pipelines import vset_oracle_job as job
 from pipelines.vset_constants import VSetValidationError
 
 _PIPELINES = Path(__file__).resolve().parents[1] / "pipelines"
@@ -74,23 +75,25 @@ class BoundaryTests(unittest.TestCase):
     def test_request_limits_apply_before_serialization(self) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(isolated, "MAX_PACK_BYTES", 8),
-            mock.patch.object(isolated, "MAX_PACK_ENTRIES", 2),
-            mock.patch.object(isolated.json, "JSONEncoder") as encode,
+            mock.patch.object(job, "MAX_PACK_BYTES", 8),
+            mock.patch.object(job, "MAX_PACK_ENTRIES", 2),
+            mock.patch.object(job.json, "JSONEncoder") as encode,
         ):
             root = Path(tmp)
             for payload in ({"key": "a" * 9}, {"key": [1, 2, 3]}):
                 with self.assertRaisesRegex(VSetValidationError, "intake limit"):
-                    isolated._write_job(root, payload)
+                    job.write_job(root, payload)
             encode.assert_not_called()
 
     def test_generator_and_encoded_size_have_independent_limits(self) -> None:
-        with mock.patch.object(isolated, "MAX_PACK_ENTRIES", 2):
+        with (
+            mock.patch.object(job, "MAX_PACK_ENTRIES", 2),
+            self.assertRaisesRegex(VSetValidationError, "intake limit"),
+        ):
+            job.bounded_tests(str(i) for i in range(3))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(job, "MAX_PACK_BYTES", 12):
             with self.assertRaisesRegex(VSetValidationError, "intake limit"):
-                isolated._bounded_tests(str(i) for i in range(3))
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(isolated, "MAX_PACK_BYTES", 12):
-            with self.assertRaisesRegex(VSetValidationError, "intake limit"):
-                isolated._write_job(Path(tmp), {"k": "ééé"})
+                job.write_job(Path(tmp), {"k": "ééé"})
             self.assertLessEqual((Path(tmp) / "oracle-job.json").stat().st_size, 12)
 
     def test_staging_below_home_is_refused_before_launch(self) -> None:

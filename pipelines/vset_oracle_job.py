@@ -7,25 +7,87 @@ grader and never written here.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_job")
+    from .vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        MAX_PACK_BYTES,
+        MAX_PACK_ENTRIES,
+        VSetValidationError,
+    )
     from .vset_oracle_exec import run_oracle
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_job"
+    )
+    from vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        MAX_PACK_BYTES,
+        MAX_PACK_ENTRIES,
+        VSetValidationError,
     )
     from vset_oracle_exec import run_oracle
 
 
 _RESULT_FD = 1
+
+
+def _request_limit() -> VSetValidationError:
+    return VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "oracle request exceeds intake limit")
+
+
+def bounded_tests(tests: Iterable[str]) -> list[str]:
+    items = list(itertools.islice(tests, MAX_PACK_ENTRIES + 1))
+    if len(items) > MAX_PACK_ENTRIES:
+        raise _request_limit()
+    return items
+
+
+def _queue_request_items(pending: list[Any], value: dict | list | tuple) -> None:
+    if len(value) > MAX_PACK_ENTRIES:
+        raise _request_limit()
+    pending.extend(value)
+    if isinstance(value, dict):
+        pending.extend(value.values())
+
+
+def _check_request(payload: Mapping[str, Any]) -> None:
+    """Bound aggregate entries and string sizes before JSON escaping or sorting."""
+    pending: list[Any] = [payload]
+    remaining = MAX_PACK_BYTES
+    entries = MAX_PACK_ENTRIES * 4
+    while pending:
+        value = pending.pop()
+        entries -= 1
+        if isinstance(value, str):
+            remaining -= len(value)
+        elif isinstance(value, (dict, list, tuple)):
+            _queue_request_items(pending, value)
+        if min(remaining, entries - len(pending)) < 0:
+            raise _request_limit()
+
+
+def write_job(root: Path, payload: Mapping[str, Any]) -> None:
+    _check_request(payload)
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True)
+    remaining = MAX_PACK_BYTES
+    with (root / "oracle-job.json").open("xb") as stream:
+        for chunk in encoder.iterencode(payload):
+            data = chunk.encode()
+            remaining -= len(data)
+            if remaining < 0:
+                raise _request_limit()
+            stream.write(data)
 
 
 def _emit(payload: dict[str, Any]) -> None:

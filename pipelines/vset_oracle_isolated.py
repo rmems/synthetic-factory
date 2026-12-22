@@ -13,7 +13,6 @@ user manager, Landlock ABI >= 3, libseccomp.so.2 and nested user namespaces.
 from __future__ import annotations
 
 import functools
-import itertools
 import json
 import os
 import shutil
@@ -30,12 +29,11 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_isolated")
+    from . import vset_oracle_job as job
     from . import vset_oracle_limits as limits
     from .code_repair import sandbox as os_sandbox
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
-        MAX_PACK_BYTES,
-        MAX_PACK_ENTRIES,
         VSetValidationError,
     )
     from .vset_oracle_boundary import BOUNDARY_IDENTITY
@@ -44,12 +42,11 @@ elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_isolated"
     )
+    import vset_oracle_job as job
     import vset_oracle_limits as limits
     from code_repair import sandbox as os_sandbox
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
-        MAX_PACK_BYTES,
-        MAX_PACK_ENTRIES,
         VSetValidationError,
     )
     from vset_oracle_boundary import BOUNDARY_IDENTITY
@@ -150,54 +147,6 @@ def boundary_environment() -> dict[str, str]:
     """Return the exact environment passed to the confined oracle job."""
 
     return dict(_CHILD_ENV)
-
-
-def _request_limit() -> VSetValidationError:
-    return VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "oracle request exceeds intake limit")
-
-
-def _bounded_tests(tests: Iterable[str]) -> list[str]:
-    items = list(itertools.islice(tests, MAX_PACK_ENTRIES + 1))
-    if len(items) > MAX_PACK_ENTRIES:
-        raise _request_limit()
-    return items
-
-
-def _queue_request_items(pending: list[Any], value: dict | list | tuple) -> None:
-    if len(value) > MAX_PACK_ENTRIES:
-        raise _request_limit()
-    pending.extend(value)
-    if isinstance(value, dict):
-        pending.extend(value.values())
-
-
-def _check_request(payload: Mapping[str, Any]) -> None:
-    """Bound aggregate entries and string sizes before JSON escaping or sorting."""
-    pending: list[Any] = [payload]
-    remaining = MAX_PACK_BYTES
-    entries = MAX_PACK_ENTRIES * 4
-    while pending:
-        value = pending.pop()
-        entries -= 1
-        if isinstance(value, str):
-            remaining -= len(value)
-        elif isinstance(value, (dict, list, tuple)):
-            _queue_request_items(pending, value)
-        if min(remaining, entries - len(pending)) < 0:
-            raise _request_limit()
-
-
-def _write_job(root: Path, payload: Mapping[str, Any]) -> None:
-    _check_request(payload)
-    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True)
-    remaining = MAX_PACK_BYTES
-    with (root / "oracle-job.json").open("xb") as stream:
-        for chunk in encoder.iterencode(payload):
-            data = chunk.encode()
-            remaining -= len(data)
-            if remaining < 0:
-                raise _request_limit()
-            stream.write(data)
 
 
 def _bounded_error(text: str, limit: int = 500) -> str:
@@ -429,10 +378,10 @@ def run_oracle_isolated(
         payload = {
             "pack": "pack",
             "patch": patch,
-            "reference_tests": _bounded_tests(reference_tests),
+            "reference_tests": job.bounded_tests(reference_tests),
             "hidden_suite": hidden_suite,
         }
-        _write_job(root, payload)
+        job.write_job(root, payload)
         guard = runtime / "vset_oracle_worker_guard.py"
         argv = [sys.executable, "-I", "-S", "-B", str(guard)]
         completed = _run_confined(argv, root, DEFAULT_TIMEOUT_S)

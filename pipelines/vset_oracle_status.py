@@ -20,6 +20,18 @@ else:
     )
 
 
+class OracleResult(unittest.TestResult):
+    """Keep explicit successes so a suite stop cannot manufacture passing cases."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.successes: set[int] = set()
+
+    def addSuccess(self, test: unittest.TestCase) -> None:
+        super().addSuccess(test)
+        self.successes.add(id(test))
+
+
 def _problem_status(result: unittest.TestResult) -> str:
     if result.errors:
         return "ERROR"
@@ -123,6 +135,8 @@ def case_status(result: unittest.TestResult, test: unittest.case.TestCase) -> st
     pending = _unrun_failure(result)
     if pending:
         return pending
+    if isinstance(result, OracleResult) and id(test) not in result.successes:
+        return "ERROR"
     return "ok"
 
 

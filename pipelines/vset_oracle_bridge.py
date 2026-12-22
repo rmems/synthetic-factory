@@ -9,12 +9,14 @@ those values back, and it still cannot report a pass.
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib.machinery
 import json
 import logging
 import sys
 import types
 import unittest.mock
+from collections.abc import Callable
 from typing import Protocol, cast
 
 if __package__:  # pragma: no cover - package-child import path
@@ -98,17 +100,13 @@ def _invalid_span() -> EOFError:
 
 
 def _span_int(count: object) -> int:
-    if isinstance(count, bool):
-        raise _invalid_span()
-    if not isinstance(count, int):
+    if type(count) is not int:
         raise _invalid_span()
     return count
 
 
 def _span_bounds(count: int) -> int:
-    if count < 1:
-        raise _invalid_span()
-    if count > _SPAN_MAX:
+    if not 1 <= count <= _SPAN_MAX:
         raise _invalid_span()
     return count
 
@@ -182,8 +180,9 @@ def _receive(client: object, proc: object) -> object:
 
 
 def _answer(client: object, message: dict[str, object]) -> dict[str, object]:
+    invoke = _callback_request(client, message)
     try:
-        encoded = _encode(_invoke(client, message))
+        result = invoke()
     except Exception as exc:  # noqa: BLE001 - transport arbitrary callback errors to the child
         return {
             "cb_result": True,
@@ -193,20 +192,20 @@ def _answer(client: object, message: dict[str, object]) -> dict[str, object]:
             "args": [_encode(arg) for arg in exc.args],
             "message": str(exc),
         }
-    return {"cb_result": True, "ok": True, "value": encoded}
+    return {"cb_result": True, "ok": True, "value": _encode(result)}
 
 
 def _positional(client: object, message: dict[str, object]) -> list[object]:
     args = message.get("args")
     if not isinstance(args, list):
-        return []
+        raise values.BadWorkerReply("invalid callback arguments")
     return [values.interpret(client, item) for item in args]
 
 
 def _named(client: object, message: dict[str, object]) -> dict[str, object]:
     kwargs = message.get("kwargs")
     if not isinstance(kwargs, dict):
-        return {}
+        raise values.BadWorkerReply("invalid callback keywords")
     return {str(key): values.interpret(client, item) for key, item in kwargs.items()}
 
 
@@ -230,11 +229,7 @@ _PROTOCOL = {
 def _closed_name(name: str) -> bool:
     if name in _PROTOCOL:
         return False
-    if name.startswith("_"):
-        return True
-    if name.startswith("assert_"):
-        return True
-    return name in _MOCK_SETTINGS
+    return name.startswith(("_", "assert_")) or name in _MOCK_SETTINGS
 
 
 def _read_collaborator(target: object, name: str) -> object:
@@ -255,17 +250,30 @@ def _write_collaborator(target: object, name: str, value: object) -> None:
     setattr(target, name, value)
 
 
-def _invoke(client: object, message: dict[str, object]) -> object:
-    target = values.take_callback(int(message["cb"]))  # type: ignore[arg-type]
+def _callback_target(message: dict[str, object]) -> object:
+    key = message.get("cb")
+    if type(key) is not int:
+        raise values.BadWorkerReply("invalid callback key")
+    try:
+        return values.take_callback(key)
+    except KeyError as exc:
+        raise values.BadWorkerReply("unknown callback key") from exc
+
+
+def _callback_request(client: object, message: dict[str, object]) -> Callable[[], object]:
+    target = _callback_target(message)
     op = message.get("op")
+    if op == "call" and callable(target):
+        return functools.partial(target, *_positional(client, message), **_named(client, message))
+    attr = message.get("attr")
+    if not isinstance(attr, str):
+        raise values.BadWorkerReply("invalid callback attribute")
     if op == "get":
-        return _read_collaborator(target, str(message.get("attr")))
+        return functools.partial(_read_collaborator, target, attr)
     if op == "set":
-        _write_collaborator(target, str(message.get("attr")), values.interpret(client, message.get("value")))
-        return None
-    if op != "call":
-        raise TypeError("oracle callback is not readable")
-    return target(*_positional(client, message), **_named(client, message))
+        value = values.interpret(client, message.get("value"))
+        return functools.partial(_write_collaborator, target, attr, value)
+    raise values.BadWorkerReply("invalid callback operation")
 
 
 def install_patches(client: object) -> tuple[shape.PatchMethods, shape.PatchMethods]:

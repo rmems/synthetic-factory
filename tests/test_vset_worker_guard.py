@@ -143,12 +143,15 @@ class WorkerBootstrapTests(unittest.TestCase):
             mock.patch.object(os, "geteuid", return_value=65534) as uid,
             mock.patch.object(os, "getegid", return_value=65534),
             mock.patch.object(guard, "_landlock") as lock,
+            mock.patch.object(guard.ctypes.util, "dllist", return_value=["/opt/lib/libpython3.so"]),
             mock.patch.object(os, "execv", side_effect=SystemExit) as execute,
             mock.patch.object(sys, "argv", ["guard", "unexpected"]),
         ):
             with self.assertRaises(SystemExit):
                 guard._start_grader()
             self.assertIn("/proc/1/cmdline", lock.call_args.args[2])
+            self.assertIn("/opt/lib/libpython3.so", lock.call_args.args[2])
+            self.assertNotIn("/opt/lib", lock.call_args.args[2])
             self.assertEqual(execute.call_args.args[1][-1], "oracle-job.json")
             sys.argv[1] = "--probe"
             with self.assertRaises(SystemExit):

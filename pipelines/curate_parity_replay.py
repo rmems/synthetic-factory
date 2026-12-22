@@ -10,6 +10,7 @@ if __package__:
 
     _assert_direct_sibling("curate_parity_replay")
     from . import curate_identity
+    from .curate_identity_registry import replay_registry_for
     from . import curate_parity_policy as policy
     from .curate_gate_contract import GateError
     from .curate_gate_digest import record_sha256
@@ -19,6 +20,7 @@ else:
         "curate_parity_replay"
     )
     import curate_identity
+    from curate_identity_registry import replay_registry_for
     import curate_parity_policy as policy
     from curate_gate_contract import GateError
     from curate_gate_digest import record_sha256
@@ -45,7 +47,7 @@ def _check_detail_replay(detail, record):
 def _replay_registry(detail):
     authority = detail.get("parity_authority")
     if authority is None:
-        return curate_identity.default_registry()
+        return replay_registry_for(detail)
     if not isinstance(authority, Mapping):
         raise GateError("native parity mapping has no policy authority")
     selected = authority.get("policy_sha256")

@@ -149,7 +149,7 @@ def _compose_identity_stage_with_source(
     stages: list[dict[str, Any]],
     source: SourceCoordinates,
     *, registry=None,
-) -> "ComposeDecision | tuple[dict[str, Any], Any]":
+) -> ComposeDecision | tuple[dict[str, Any], Any]:
     """Run identity, retaining explicit evidence for any deferred repair."""
 
     source_side_kinds, mixed_families = _source_preference_shape(record)

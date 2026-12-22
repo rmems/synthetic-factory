@@ -24,6 +24,15 @@ class RightsManifestRefusal(unittest.TestCase):
         identity.write_run(root / "source", self.destination)
         self.manifest = self.destination / "IDENTITY-MANIFEST.json"
 
+    def test_audit_never_accepts_a_self_pinned_sidecar(self):
+        with patch.object(identity, "validate_identity_tree", wraps=identity.validate_identity_tree) as check:
+            audit = training_audit_rights.capture_rights_audit(self.destination)
+        self.assertEqual(check.call_args.kwargs["expected_registry_digest"], identity.default_registry().sha256)
+        self.assertIsNotNone(audit.registry)
+        sidecar = self.destination / "FACTORY-REGISTRY.json"
+        sidecar.write_bytes(sidecar.read_bytes() + b" ")
+        self.assertIsNone(training_audit_rights.capture_rights_audit(self.destination).registry)
+
     def test_malformed_manifest_cannot_erase_rights_blockers(self):
         for document in ([], {}, None, [None], ["ignored"], [{"action": "excluded"}]):
             with self.subTest(document=document):

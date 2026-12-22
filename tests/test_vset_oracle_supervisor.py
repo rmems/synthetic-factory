@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from pipelines import vset_oracle_bridge as bridge
 from pipelines import vset_oracle_job as job
 from pipelines import vset_oracle_values as values
 from pipelines.code_repair import runtime_mounts, sandbox
@@ -81,6 +82,40 @@ class WorkerProtocolTests(unittest.TestCase):
             "    def test_call(self):\n        " + assertion.replace("\n", "\n        ") + "\n"
         )
         return self._run(suite, source)
+
+    def test_invalid_callback_payload_is_not_an_application_exception(self) -> None:
+        message = {"cb": values.remember_callback(len), "op": "call", "args": [], "kwargs": {}}
+        for defect in ({"args": [{}]}, {"kwargs": []}, {"args": None}, {"cb": None}, {"cb": -1}):
+            with self.subTest(defect=defect), self.assertRaises(values.BadWorkerReply):
+                bridge._answer(None, {**message, **defect})
+        self.assertEqual(bridge._answer(None, message)["type"], "TypeError")
+
+    def test_bad_scalar_constructors_are_protocol_errors(self) -> None:
+        for payload in ({"kind": "fraction", "n": 1, "d": 0}, {"kind": "decimal", "data": "invalid"}):
+            with self.subTest(payload=payload), self.assertRaises(values.BadWorkerReply):
+                values.interpret(None, payload)
+
+    def test_module_cleanup_waits_for_the_suite(self) -> None:
+        suite = """import unittest
+items = [1]
+unittest.addModuleCleanup(items.clear)
+class T(unittest.TestCase):
+    def test_fixture(self):
+        self.assertEqual(items, [1])
+"""
+        self.assertTrue(self._run(suite)["reference"]["ok"])
+
+    def test_early_stop_cannot_credit_unstarted_cases(self) -> None:
+        suite = """import unittest
+class T(unittest.TestCase):
+    def test_a(self):
+        self._outcome.result.stop()
+    def test_b(self):
+        self.fail("unreachable")
+"""
+        report = self._run(suite)["reference"]
+        self.assertEqual([row["status"] for row in report["tests"]], ["ok", "ERROR"])
+        self.assertFalse(report["ok"])
 
     def test_fixture_exit_becomes_a_grading_error(self) -> None:
         suite = (

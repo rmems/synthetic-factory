@@ -21,6 +21,7 @@ class RelativeSuiteTests(unittest.TestCase):
         before = set(sys.modules)
         report = reference_report("relative.py", {
             "tests/__init__.py": "",
+            "src/vset_oracle_tests_relative__RelativeTests__test_answer__siblings/helper.py": "ANSWER = 0",
             "tests/helper.py": "ANSWER = 42\n",
             "tests/relative.py": SUITE,
         })

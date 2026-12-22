@@ -649,7 +649,7 @@ def interpret(client: object, payload: object) -> object:
         raise BadWorkerReply(_BAD_WORKER_REPLY)
     try:
         decoded = handler(client, payload)
-    except (KeyError, IndexError, TypeError, ValueError, OverflowError, RecursionError) as exc:
+    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, RecursionError) as exc:
         raise BadWorkerReply(_BAD_WORKER_REPLY) from exc
     # Application exceptions are raised only after the reply decoded successfully.
     if handler is _error:
