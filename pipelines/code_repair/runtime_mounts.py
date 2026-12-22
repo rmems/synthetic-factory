@@ -27,7 +27,10 @@ def _module_paths(stdlib: Path) -> list[Path]:
 
 
 def _extensions() -> list[Path]:
-    dynamic = Path(sysconfig.get_config_var("DESTSHARED")).resolve(strict=True)
+    # Relocated CPython builds can retain their build-time DESTSHARED value.
+    loaded = getattr(sys.modules.get("_ctypes"), "__file__", None)
+    directory = Path(loaded).parent if loaded else Path(sysconfig.get_config_var("DESTSHARED"))
+    dynamic = directory.resolve(strict=True)
     return [
         item for item in dynamic.glob("*.so")
         if item.name.partition(".")[0] in sys.stdlib_module_names and not item.is_symlink()

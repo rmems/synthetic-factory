@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.code_repair_admission_test_support import (
-    REAL_CATALOG, build_generated_admission_evidence, restamp,
+    REAL_CATALOG, audit_archived_repair, build_generated_admission_evidence, restamp,
 )
 from tests.training_audit_test_helpers import thalamic
 from tests.test_curate_identity import identity as ci
@@ -47,15 +47,9 @@ class ProceduralIntegrationTests(unittest.TestCase):
             replay = ci.replay_identity_mapping(before.mapping, registry)
             self.assertEqual(replay.mapping, before.mapping)
             self.assertFalse(rights_record.training_export_blockers(replay.mapping["rights"])[0])
-            with tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                (root / "FACTORY-REGISTRY.json").write_bytes(registry.raw_bytes)
-                (root / "IDENTITY-MANIFEST.json").write_text(ci.canonical_json([replay.mapping]))
-                (root / path).parent.mkdir(parents=True)
-                (root / path).write_text(ci.canonical_json(replay.record) + "\n")
-                report = audit_run(root)
-                self.assertEqual(report["code_repair"]["evidence_only_records"], 1)
-                self.assertEqual(report["code_repair"]["invalid_records"], 0)
+            report = audit_archived_repair(registry, replay)
+            self.assertEqual(report["code_repair"]["evidence_only_records"], 1)
+            self.assertEqual(report["code_repair"]["invalid_records"], 0)
             with self.assertRaises(source_policy.SourcePolicyError):
                 admission.natural_eligibility(self.records[0], self.row)
 

@@ -181,6 +181,18 @@ def bad(): os.write(1, b'{"kind":"list","items":null}\\n')
 
 
 class RuntimeMountTests(unittest.TestCase):
+    def test_relocated_extensions_follow_the_loaded_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            extension = root / "_ctypes.so"
+            extension.touch()
+            (root / "unrelated.so").touch()
+            with (
+                mock.patch.object(sys.modules["_ctypes"], "__file__", str(extension), create=True),
+                mock.patch.object(runtime_mounts.sysconfig, "get_config_var", return_value="/missing/build"),
+            ):
+                self.assertEqual(runtime_mounts._extensions(), [extension.resolve()])
+
     def test_loader_selected_library_does_not_require_multiarch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             library = Path(tmp) / "lib64" / "libseccomp.so.2"

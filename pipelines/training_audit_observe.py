@@ -329,24 +329,28 @@ class CorpusAudit(AuditAxes):
             from code_repair.source_policy import SourcePolicyError as error_type
         return (replay_eligibility if archived else natural_eligibility), error_type, obj["id"]
 
-    def _observe_admitted(self, route):
-        """Shared accounting once a registry admission lane is chosen."""
+    def _admission_registry(self, lane):
         if __package__:
             from .curate_identity import default_registry
         else:
             from curate_identity import default_registry
+        authority = self.rights_audit.registry
+        archived = authority is not None and archived_registry(authority.sha256)
+        registry = authority if archived and lane == "code_repair" else default_registry()
+        return registry, archived
+
+    def _observe_admitted(self, route):
+        """Shared accounting once a registry admission lane is chosen."""
         ledger, reason_counts = (
             (self.oracle, self.oracle_reasons)
             if route.lane == "oracle"
             else (self.code_repair, self.code_repair_reasons)
         )
-        authority = self.rights_audit.registry
-        archived = authority is not None and archived_registry(authority.sha256)
+        registry, archived = self._admission_registry(route.lane)
         eligibility_of, error_type, checked_id = self._admission_lane(route.lane, route.obj, archived=archived)
         self.kinds[route.lane] += 1
         route.bucket["by_kind"][route.lane] += 1
         ledger["records"] += 1
-        registry = authority if archived and route.lane == "code_repair" else default_registry()
         row = registry.by_path_id.get(route.factory)
         try:
             eligible, reasons = eligibility_of(route.obj, row)

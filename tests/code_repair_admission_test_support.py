@@ -19,6 +19,20 @@ PROCEDURAL_FACTORY = "python-function-repair-factory"
 RAW_RUN = Path("outputs/raw/2099-01-01")
 
 
+def audit_archived_repair(registry, replay):
+    """Audit one sealed repair mapping as a complete identity tree."""
+    from training_audit import audit_run
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "FACTORY-REGISTRY.json").write_bytes(registry.raw_bytes)
+        (root / "IDENTITY-MANIFEST.json").write_text(ci.canonical_json([replay.mapping]))
+        output = root / replay.mapping["source"]["path"]
+        output.parent.mkdir(parents=True)
+        output.write_text(ci.canonical_json(replay.record) + "\n")
+        return audit_run(root)
+
+
 def restamp(record):
     """Recompute the envelope digest after a deliberate test mutation."""
     record["provenance"]["record_sha256"] = envelope.record_digest(record)

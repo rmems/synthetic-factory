@@ -3,22 +3,24 @@
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 from ._contract import bind_import_twin
 
 __all__ = ["is_count", "is_identifier", "is_int", "is_text"]
 
 
-def is_text(value: object) -> bool:
+def is_text(value: object) -> TypeGuard[str]:
     return isinstance(value, str)
 
 
-def is_int(value: object) -> bool:
+def is_int(value: object) -> TypeGuard[int]:
     """A genuine integer: ``bool`` is excluded."""
 
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def is_count(value: object) -> bool:
+def is_count(value: object) -> TypeGuard[int]:
     return is_int(value) and value >= 0
 
 
