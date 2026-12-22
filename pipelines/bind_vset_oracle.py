@@ -28,15 +28,15 @@ if __package__:  # pragma: no cover - package-child import path
         snapshot_excluded,
     )
     from .vset_manifest_entry_oracle import is_invalid_or_impossible
+    from .vset_oracle import _pack_binding_errors
     from .vset_oracle_isolated import (
         BOUNDARY_IDENTITY,
-        _copy_pack,
         _reject_pack_symlinks,
         boundary_environment,
         run_oracle_isolated,
     )
     from .vset_oracle_remote import child_environment
-    from .vset_pack_io import pack_snapshot_hash
+    from .vset_pack_io import copy_bounded_pack as _copy_pack, pack_snapshot_hash
     from .vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from .vset_record import validate_record
 elif not TYPE_CHECKING:
@@ -49,15 +49,15 @@ elif not TYPE_CHECKING:
         snapshot_excluded,
     )
     from vset_manifest_entry_oracle import is_invalid_or_impossible
+    from vset_oracle import _pack_binding_errors
     from vset_oracle_isolated import (
         BOUNDARY_IDENTITY,
-        _copy_pack,
         _reject_pack_symlinks,
         boundary_environment,
         run_oracle_isolated,
     )
     from vset_oracle_remote import child_environment
-    from vset_pack_io import pack_snapshot_hash
+    from vset_pack_io import copy_bounded_pack as _copy_pack, pack_snapshot_hash
     from vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from vset_record import validate_record
 
@@ -277,7 +277,8 @@ def _binding_context(
     for role in ("task_author", "solver"):
         _role_identity(record_map, role)
     source, snapshot = _require_pack(pack_dir, env)
-    _copy_pack(source, pack)
+    metadata = pack.with_name("metadata")
+    _copy_pack(source, pack, metadata=metadata)
     _require(pack_snapshot_hash(pack) == snapshot, "copied pack snapshot mismatch")
     _validate_snapshot(record_map, pack, snapshot)
     reference, hidden = _require_declared_suites(oracle)
@@ -291,6 +292,9 @@ def _binding_context(
     for state in [*initial, patch]:
         patch_writes(pack, state, protected=declared)
     pre_patch = initial[0] if initial else None
+    errors = _pack_binding_errors(record_map, metadata)
+    if errors:
+        raise _Unbound(str(errors[0]), pack_snapshot_hash=snapshot)
     return _BindingContext(reference, hidden, pack, snapshot, patch, pre_patch)
 
 
@@ -412,11 +416,11 @@ def bind_vset_oracle(
 
     base: dict[str, Any] = {"schema_version": "oracle_bind_v1", "status_supported": "unbound"}
     if isinstance(oracle_actor, Mapping):
-        base["oracle_actor"] = dict(oracle_actor)
+        base["oracle_actor"] = {key: _actor_token(oracle_actor, key) for key in ("model", "version", "run_id")}
     try:
         with tempfile.TemporaryDirectory(prefix="vset-bind-snapshot-") as tmp:
             context = _binding_context(record, pack_dir, oracle_actor, Path(tmp) / "pack")
-            base.update(pack_snapshot_hash=context.snapshot, oracle_actor=dict(oracle_actor))
+            base["pack_snapshot_hash"] = context.snapshot
             evidence = _execute_binding(context)
             status, reason = _transition_status(evidence)
     except _Unbound as refusal:

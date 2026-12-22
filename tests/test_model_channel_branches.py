@@ -127,6 +127,11 @@ class ModelChannelFileBoundaries(unittest.TestCase):
             policy.load_policy(path)
         return str(caught.exception)
 
+    def test_public_policy_loader_does_not_accept_a_caller_supplied_pin(self):
+        path = _write(self.root, "policy.json", b"{}")
+        with self.assertRaises(TypeError):
+            policy.load_policy(path, expected_sha256="0" * 64)
+
     def test_snapshot_shape_refusals(self):
         cases = (
             (b"{", "distillable snapshot unreadable or invalid: "),

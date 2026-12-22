@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -15,7 +16,7 @@ if __package__:
     from .curate_gate_contract import GateError
     from .curate_gate_digest import record_sha256
     from .exact_json_compare import same_exact_json
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_parity_replay"
     )
@@ -42,6 +43,15 @@ def _check_detail_replay(detail, record):
     if curate_identity.canonical_json(replayed.record) != curate_identity.canonical_json(record):
         raise GateError("native parity source or retained envelope differs from replay")
     return detail
+
+
+def observation_registry(detail, record):
+    """Bind the integrated audit to this output only, never to its whole lane."""
+    try:
+        _check_detail_replay(detail, record)
+    except GateError as exc:
+        raise ValueError(str(exc)) from exc
+    return _replay_registry(detail)
 
 
 def _replay_registry(detail):

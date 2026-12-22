@@ -38,7 +38,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple, Sequence
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -54,7 +54,7 @@ if __package__:
     from . import curate_gate_reward_sidecars as _reward_sidecars
     from . import training_audit
     from . import validate_run as _validate_run
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_gate_gates"
     )
@@ -86,7 +86,7 @@ _reward_sidecar_gate = _reward_sidecars._reward_sidecar_gate
 
 if __package__:
     from .curate_gate_rights import evaluate_rights
-else:
+elif not TYPE_CHECKING:
     from curate_gate_rights import evaluate_rights
 
 
@@ -183,7 +183,17 @@ def _completion_source(inputs: GateInputs) -> Path | None:
     return None
 
 
-def _tool_gates(cleaned: Path, log: _GateLog, completion_source: Path | None) -> dict[str, Any]:
+def _parity_proofs(inputs: GateInputs, log: _GateLog) -> dict[str, dict]:
+    if not all(log.gates[key]["passed"] for key in ("output_evidence", "identity_mappings")):
+        return {}
+    return {
+        entry["output_hash"]: entry["identity_detail"]
+        for entry in inputs.lane_manifests["identity_mappings"]
+        if entry.get("record_kind") in ("hardware_parity", "nir_equivalence")
+    }
+
+
+def _tool_gates(cleaned: Path, log: _GateLog, inputs: GateInputs) -> dict[str, Any]:
     code, err = _run_tool(_validate_run.main, [str(cleaned)])
     log.gates["structural_validator"] = {
         "tool": "validate_run.py",
@@ -204,7 +214,9 @@ def _tool_gates(cleaned: Path, log: _GateLog, completion_source: Path | None) ->
     if code:
         log.blockers.append(f"RECORD_INVARIANTS_FAILED:exit {code}")
 
-    report = training_audit.audit_run(cleaned, completion_source=completion_source)
+    report = training_audit.audit_run(
+        cleaned, completion_source=_completion_source(inputs), parity_proofs=_parity_proofs(inputs, log)
+    )
     log.gates["training_audit"] = {
         "tool": "training_audit.py --strict",
         "passed": bool(report["training_ready"]),
@@ -310,7 +322,7 @@ def run_gates(cleaned: Path, *, inputs: GateInputs) -> dict[str, Any]:
 
     log = _GateLog({}, [])
     normalized_bindings = _evidence_gates(cleaned, inputs, log)
-    report = _tool_gates(cleaned, log, _completion_source(inputs))
+    report = _tool_gates(cleaned, log, inputs)
     _audit_gates(report, log)
     _factory_label_gate(cleaned, log)
     _rights_gate(inputs.lane_manifests.get("identity_mappings") or [], log, inputs.prepared_lanes)

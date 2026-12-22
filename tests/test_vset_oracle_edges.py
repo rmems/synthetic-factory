@@ -263,8 +263,6 @@ class EdgeTests(unittest.TestCase):
         )
         self.assertIn("trace", report["captured_output"])
         with self.assertRaises(vset.VSetValidationError):
-            grade._spec_for("missing", [{"module": "other"}])
-        with self.assertRaises(vset.VSetValidationError):
             grade._class_and_method("mod", "mod")
         with self.assertRaises(vset.VSetValidationError):
             grade._class_and_method("mod.", "mod")

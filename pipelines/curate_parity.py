@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import sys
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -13,7 +14,7 @@ if __package__:
     from .curate_identity_materialize import exclude
     from .curate_identity_registry import default_registry
     from .curate_identity_sources import CurationResult
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)("curate_parity")
     import curate_parity_policy as policy
     from curate_identity_json import reject_training_ready_true, sha256_json
@@ -103,11 +104,16 @@ def _require_sealed_provenance(record, row):
         raise policy.ParityPolicyError("parity producer differs from sealed policy")
 
 
-def _require_producer(record, kind, row):
-    if row.parity_policy_sha256 == policy.POLICY_SHA256:
-        _require_current_producer(kind, row)
-    elif _reviewed_archive_version(kind, record.get("provenance")):
+def _require_archive_producer(record, kind, row):
+    provenance = record.get("provenance")
+    if _reviewed_archive_version(kind, provenance):
         return
+    if isinstance(provenance, Mapping) and provenance.get("generator_version") != row.generator_version:
+        # The original family diagnostic is part of the sealed exclusion mapping.
+        family = "hardware" if kind == "hardware_parity" else "NIR"
+        raise policy.ParityPolicyError(
+            f"native parity: provenance identity does not match the {family} validator [ENVELOPE_MALFORMED]"
+        )
     _require_sealed_provenance(record, row)
 
 
@@ -125,11 +131,12 @@ def admit(record, row):
     reject_training_ready_true(record)
     # Archived exclusions include the original family validator's exact diagnostics.
     if row.parity_policy_sha256 == policy.POLICY_SHA256:
-        _require_producer(record, kind, row)
+        _require_current_producer(kind, row)
+        _require_sealed_provenance(record, row)
         _require_record_validation(record)
     else:
         _require_record_validation(record)
-        _require_producer(record, kind, row)
+        _require_archive_producer(record, kind, row)
     return {"policy_sha256": row.parity_policy_sha256, "catalog_id": row.catalog_id,
             "catalog_sha256": row.catalog_sha256, "generator_version": row.generator_version,
             "source_type": "frontier_session", "intended_use": "research_only",
@@ -159,13 +166,25 @@ def _claims_research_record(record, factory):
     return isinstance(kind, str) and kind in policy.KINDS
 
 
+def _observation_registry(audit, obj):
+    if audit.rights_audit.registry is not None:
+        return audit.rights_audit.registry
+    if audit.parity_proofs and (detail := audit.parity_proofs.get(sha256_json(obj))):
+        if __package__:
+            from .curate_parity_replay import observation_registry
+        else:
+            from curate_parity_replay import observation_registry
+        return observation_registry(detail, obj)
+    return default_registry()
+
+
 def observe_research(audit, obj, where, factory):
     """Account validated native evidence without adding any eligible records."""
     if not _claims_research_record(obj, factory):
         return False
     audit.totals["parity_research_records"] += 1
     try:
-        registry = audit.rights_audit.registry or default_registry()
+        registry = _observation_registry(audit, obj)
         admit(obj, registry.by_path_id.get(factory))
     except ValueError as exc:
         audit.record_errors.append(f"{where}: {exc}")

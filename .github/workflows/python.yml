@@ -141,6 +141,18 @@ jobs:
       - name: Install coverage.py
         run: python -m pip install --only-binary ':all:' "coverage==$(just --evaluate coverage_version)"
 
+      - name: Require a live VSET binder transition
+        if: matrix.shard == 0
+        env:
+          PYTHONPATH: tests:pipelines:.
+          VSET_REQUIRE_LIVE_BINDER: "1"
+        run: |
+          uid=$(id -u)
+          sudo systemctl start "user@$uid.service"
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          python -m unittest test_bind_vset_oracle.VSetOracleBinderTests.test_patch_proves_f2p_and_p2p_pre_and_post
+
       - name: Run unittest shard with branch coverage
         run: just ci-shard ${{ matrix.shard }}
 

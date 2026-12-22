@@ -203,7 +203,7 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
     """Grade every declared test id in its own child interpreter."""
 
     modules: list[dict[str, str]] = []
-    expected: list[str] = []
+    expected: dict[str, list[str]] = {}
     sources: dict[str, dict[str, str]] = {}
     seen_modules: set[str] = set()
     for relative in relatives:
@@ -218,7 +218,7 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
         if folder not in sources:
             sources[folder] = _frozen_folder(folder)
         modules.append(spec)
-        expected.extend(ids)
+        expected[name] = ids
     routed = _routed_names(pack_dir, work)
     present = _src_names(work)
     graded_tree_hash = _tree_hash(work)
@@ -239,12 +239,12 @@ def _stage_label(index: int, pre_state: Any) -> str:
     return f"pre_patch_{index}"
 
 
-def _one_fail_stage(work: Path, pack_dir: Path, job: tuple[Any, ...]) -> dict[str, Any]:
+def _one_fail_stage(pack_dir: Path, job: tuple[Any, ...]) -> dict[str, Any]:
     hidden_list, protected, index, pre_state = job
     # Baselines and the final patch each replace the pristine state independently.
     with tempfile.TemporaryDirectory(prefix="vset-baseline-") as tmp:
         baseline = Path(tmp) / "pack"
-        shutil.copytree(work, baseline)
+        shutil.copytree(pack_dir, baseline)
         if pre_state is not None:
             apply_patch(baseline, pre_state, protected=protected)
         stage = _run_modules(baseline, pack_dir, hidden_list)
@@ -256,7 +256,6 @@ def _one_fail_stage(work: Path, pack_dir: Path, job: tuple[Any, ...]) -> dict[st
 
 
 def _fail_first_reports(
-    work: Path,
     pack_dir: Path,
     plan: Mapping[str, Any],
     protected: list[str],
@@ -266,7 +265,7 @@ def _fail_first_reports(
         (hidden_list, protected, index, pre_state)
         for index, pre_state in enumerate(plan.get("fail_first") or ())
     )
-    return [_one_fail_stage(work, pack_dir, job) for job in jobs]
+    return [_one_fail_stage(pack_dir, job) for job in jobs]
 
 
 def _copy_pack(pack_dir: Path, work: Path) -> None:
@@ -293,7 +292,9 @@ def _oracle_report(
 ) -> dict[str, Any]:
     protected = job["protected"]
     patch = job["patch"]
-    stages = _fail_first_reports(work, pack_dir, job["plan"], protected)
+    # Finish and release all baseline copies before materializing the final tree.
+    stages = _fail_first_reports(pack_dir, job["plan"], protected)
+    shutil.copytree(pack_dir, work)
     if patch is not None:
         apply_patch(work, patch, protected=protected)
     patched_tree_hash = _tree_hash(work)
@@ -348,7 +349,7 @@ def run_oracle(
         with tempfile.TemporaryDirectory(prefix="vset-oracle-") as tmp:
             snapshot = Path(tmp) / "pristine"
             _copy_pack(pack_dir, snapshot)
-            work = shutil.copytree(snapshot, Path(tmp) / "pack")
+            work = Path(tmp) / "pack"
             _freeze_without_bytecode(snapshot)
             seen = pathguard.snapshot()
             previous = pathguard.bind_baseline(seen)

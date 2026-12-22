@@ -19,7 +19,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -43,7 +43,7 @@ if __package__:
     from .round_txn import TransactionError
     from .training_audit_bridge import event_stream_status as _event_stream_status
     from .training_audit_mill import index_mill_quarantine
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)("training_audit")
     import census as _census
     import check_records as _check_records
@@ -323,6 +323,7 @@ def audit_run(
     *,
     snapshot: Mapping[str, bytes] | None = None,
     completion_source: Path | None = None,
+    parity_proofs: Mapping[str, dict] | None = None,
 ):
     """Audit one immutable byte snapshot.
 
@@ -341,6 +342,7 @@ def audit_run(
     )
     audit = _CorpusAudit(run_dir, mill_findings, mill_mix)
     audit.rights_audit = rights_audit
+    audit.parity_proofs = parity_proofs or {}
     audit.completion_source = completion_source or rights_audit.source_run
     for relative, payload in files:
         audit.observe_file(relative, payload)

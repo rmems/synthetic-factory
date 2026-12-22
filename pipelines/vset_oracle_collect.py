@@ -7,11 +7,15 @@ source walk, the suite is not evidence.
 
 from __future__ import annotations
 
+import importlib.abc
+import importlib.machinery
 import importlib.util
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -20,7 +24,7 @@ if __package__:  # pragma: no cover - package-child import path
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
     from .vset_oracle_layout import bind_suite_package
     from .vset_oracle_status import suite_cleanups
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_collect"
     )
@@ -45,7 +49,7 @@ class _Stub:
         return _Stub()
 
 
-class _StubLoader:
+class _StubLoader(importlib.abc.Loader):
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:
         _ = (self, spec)
 
@@ -76,7 +80,7 @@ class _StubFinder:
             return None
         if root in self._local:
             return None
-        return importlib.util.spec_from_loader(fullname, self._loader)
+        return importlib.machinery.ModuleSpec(fullname, self._loader)
 
 
 def _walk(suite: unittest.TestSuite, found: list[str]) -> None:
@@ -137,16 +141,21 @@ def _restore_collection(folder: str, finder: _StubFinder, before: set[str]) -> N
     _drop_new(before)
 
 
-def _write_sources(sources: dict[str, str]) -> tempfile.TemporaryDirectory[str]:
+def _write_sources(spec: dict[str, str], sources: dict[str, str]) -> tempfile.TemporaryDirectory[str]:
     temp = tempfile.TemporaryDirectory(prefix="vset-collect-")
     root = Path(temp.name)
+    if "path" in spec:
+        # Only adjacent pinned data files belong here. Never copy candidate imports.
+        for item in Path(spec["path"]).parent.iterdir():
+            if item.is_file() and item.suffix not in {".py", ".pyc", ".so", ".pyd"}:
+                shutil.copy2(item, root / item.name)
     for name, text in sources.items():
         (root / name).write_text(text, encoding="utf-8")
     return temp
 
 
 def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
-    temp = _write_sources(sources)
+    temp = _write_sources(spec, sources)
     folder = temp.name
     before = set(sys.modules)
     local = {Path(name).stem for name in sources} | {spec["module"].replace(".", "_") + "__siblings"}
@@ -168,22 +177,17 @@ def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
         temp.cleanup()
 
 
-def _declared(spec: dict[str, str], expected: list[str]) -> set[str]:
-    prefix = spec["module"] + "."
-    return {item for item in expected if item.startswith(prefix)}
-
-
 def require_match(
-    spec: dict[str, str], expected: list[str], sources: dict[str, str]
+    spec: dict[str, str], expected: list[str], sources: dict[str, str], *, require_tests: bool = True
 ) -> None:
     """Refuse a suite whose source walk and unittest collection disagree."""
 
     collected = _collect(spec, sources)
-    if expected and not collected:
+    if require_tests and not collected:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"declared test module {spec['relative']} has no tests"
         )
-    if collected == _declared(spec, expected):
+    if collected == set(expected):
         return
     raise VSetValidationError(
         ERR_ORACLE_EXECUTION_MISMATCH,

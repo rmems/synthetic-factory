@@ -83,6 +83,30 @@ class WorkerProtocolTests(unittest.TestCase):
         )
         return self._run(suite, source)
 
+    def test_malformed_diagnostics_are_protocol_failures(self) -> None:
+        log = {"kind": "log", "level": 10, "name": "test", "msg": "hello"}
+        for message in ({"kind": "stdout"}, {**log, "name": []}, {**log, "level": "invalid"},
+                        {**log, "msg": None}, {**log, "level": True}):
+            with self.subTest(message=message), self.assertRaises(values.BadWorkerReply):
+                bridge._relay(message)
+
+    def test_overlapping_module_names_collect_their_own_tests_with_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "tests/expected.txt").write_text("pinned")
+            files = ["tests/test_math.py", "tests/test_math.extra.py"]
+            for name in files:
+                (pack / name).write_text(
+                    "import unittest\nfrom pathlib import Path\n"
+                    "data = Path(__file__).with_name('expected.txt').read_text()\n"
+                    "class T(unittest.TestCase):\n    def test_ok(self): self.assertEqual(data, 'pinned')\n"
+                )
+            result = job.run_oracle(pack, reference_tests=files)["reference"]
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(len(result["tests"]), 2)
+
     def test_invalid_callback_payload_is_not_an_application_exception(self) -> None:
         message = {"cb": values.remember_callback(len), "op": "call", "args": [], "kwargs": {}}
         for defect in ({"args": [{}]}, {"kwargs": []}, {"args": None}, {"cb": None}, {"cb": -1}):
@@ -181,6 +205,17 @@ def bad(): os.write(1, b'{"kind":"list","items":null}\\n')
 
 
 class RuntimeMountTests(unittest.TestCase):
+    def test_cache_only_python_library_gets_a_loader_searchable_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "libpython3.15.so.1.0"
+            library.touch()
+            libc = Path("/lib64/libc.so.6")
+            self.assertEqual(runtime_mounts._python_aliases({library, libc}), [
+                "--ro-bind", str(library.resolve()), str(libc.with_name(library.name)),
+            ])
+            self.assertEqual(runtime_mounts._python_aliases({library}), [])
+            self.assertEqual(runtime_mounts._python_aliases({libc, libc.with_name(library.name)}), [])
+
     def test_relocated_extensions_follow_the_loaded_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

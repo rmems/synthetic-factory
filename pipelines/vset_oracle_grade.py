@@ -96,15 +96,6 @@ def _suite_report(
     return report
 
 
-def _spec_for(test_id: str, modules: list[dict[str, str]]) -> dict[str, str]:
-    for item in modules:
-        if test_id.startswith(item["module"] + "."):
-            return item
-    raise VSetValidationError(
-        ERR_ORACLE_EXECUTION_MISMATCH, f"oracle runner failed: unknown test {test_id}"
-    )
-
-
 def _bad_test_id(test_id: str) -> VSetValidationError:
     return VSetValidationError(
         ERR_ORACLE_EXECUTION_MISMATCH, f"oracle runner failed: bad test id {test_id}"
@@ -126,24 +117,6 @@ def _class_and_method(test_id: str, module_name: str) -> tuple[str, str]:
     return class_name, method_name
 
 
-def _bucket(grouped: dict[str, list[str]], order: list[str], key: str) -> list[str]:
-    if key not in grouped:
-        order.append(key)
-        grouped[key] = []
-    return grouped[key]
-
-
-def _group_ids(
-    modules: list[dict[str, str]], expected: list[str]
-) -> tuple[list[str], dict[str, list[str]]]:
-    grouped: dict[str, list[str]] = {}
-    order: list[str] = []
-    for test_id in expected:
-        spec = _spec_for(test_id, modules)
-        _bucket(grouped, order, spec["module"]).append(test_id)
-    return order, grouped
-
-
 def _record_group(
     rows: list[dict[str, str]], ids: list[str], statuses: list[str]
 ) -> None:
@@ -156,7 +129,7 @@ def _record_group(
 def grade_suite(
     work: Path,
     modules: list[dict[str, str]],
-    expected: list[str],
+    declared: dict[str, list[str]],
     bundle: tuple[dict[str, dict[str, str]], frozenset[str]],
 ) -> dict[str, Any]:
     """Run every declared id here and build the suite report."""
@@ -165,12 +138,15 @@ def grade_suite(
     present = src_names(work)
     rows: list[dict[str, str]] = []
     captured: list[str] = []
+    expected = [test_id for ids in declared.values() for test_id in ids]
     for spec in modules:
-        _require_match(spec, expected, sources[spec["folder"]])
-    order, grouped = _group_ids(modules, expected)
-    for key in order:
-        ids = grouped[key]
-        spec = _spec_for(ids[0], modules)
+        _require_match(
+            spec, declared[spec["module"]], sources[spec["folder"]], require_tests=bool(expected)
+        )
+    for spec in modules:
+        ids = declared[spec["module"]]
+        if not ids:
+            continue
         cases = [_class_and_method(test_id, spec["module"]) for test_id in ids]
         with tempfile.TemporaryDirectory(prefix="vset-module-") as tmp:
             scratch = shutil.copytree(work, Path(tmp) / "work", symlinks=True)

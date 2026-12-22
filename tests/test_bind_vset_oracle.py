@@ -87,6 +87,27 @@ class VSetOracleBinderTests(unittest.TestCase):
             binder._require_patch({}, PACK, set(), "snapshot")
         self.assertEqual(caught.exception.fields["pack_snapshot_hash"], "snapshot")
 
+    def test_unknown_task_id_is_refused_before_grading(self) -> None:
+        record = self.record()
+        record["environment"]["task_id"] = "undeclared-task"
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            evidence = self.bind(record)
+        execute.assert_not_called()
+        self.assertEqual(evidence["status_supported"], "unbound")
+        self.assertIn("not declared", evidence["reason"])
+
+    def test_evidence_keeps_only_normalized_identity_tokens(self) -> None:
+        actor = {"model": " Oracle ", "version": " V1", "run_id": "Run 5", "other": "ignore"}
+        expected = {"model": "oracle", "version": "v1", "run_id": "run5"}
+        with (
+            mock.patch.object(binder, "_execute_binding", return_value={}) as execute,
+            mock.patch.object(binder, "_transition_status", return_value=("provisional", None)),
+        ):
+            for record in (self.record(), None):
+                evidence = bind_vset_oracle(record, PACK, oracle_actor=actor)
+                self.assertEqual(evidence["oracle_actor"], expected)
+            execute.assert_called_once()
+
     def test_non_object_actor_is_not_echoed(self) -> None:
         result = bind_vset_oracle(self.record(), PACK, oracle_actor=None)
         self.assertEqual(result["status_supported"], "unbound")
@@ -100,7 +121,10 @@ class VSetOracleBinderTests(unittest.TestCase):
     def bind(record: dict, pack=PACK):
         return bind_vset_oracle(record, pack, oracle_actor=ACTOR)
 
-    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
+    @unittest.skipUnless(
+        os.environ.get("VSET_REQUIRE_LIVE_BINDER") == "1" or isolated.os_boundary_available(),
+        "bwrap OS boundary unavailable",
+    )
     def test_patch_proves_f2p_and_p2p_pre_and_post(self) -> None:
         record, pack = self.record(), PACK
         evidence = self.bind(record, pack)

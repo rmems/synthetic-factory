@@ -272,8 +272,9 @@ class SupervisorTests(unittest.TestCase):
             process.kill.assert_called_once_with()
 
     def test_probe_reports_process_and_startup_failures(self) -> None:
-        # Exercise the uncached probe without invalidating the host capability result.
-        probe = isolated._probe_error.__wrapped__
+        isolated._probe_boundary.cache_clear()
+        self.addCleanup(isolated._probe_boundary.cache_clear)
+        probe = isolated._probe_error
         with mock.patch.object(isolated, "_run_confined") as run:
             run.return_value = SimpleNamespace(returncode=7, stderr="  no   scope  ")
             self.assertEqual(probe(), "no scope")
@@ -281,6 +282,12 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(probe(), "probe exited 7")
             run.side_effect = OSError("cannot launch")
             self.assertEqual(probe(), "cannot launch")
+            run.side_effect = None
+            run.return_value = SimpleNamespace(returncode=0)
+            self.assertIsNone(probe())
+            run.reset_mock()
+            self.assertIsNone(probe())
+            run.assert_not_called()
         with mock.patch.object(isolated, "_boundary") as boundary:
             boundary.return_value.confine.side_effect = OSError("cannot mount")
             with self.assertRaisesRegex(VSetValidationError, "cannot prepare"):
