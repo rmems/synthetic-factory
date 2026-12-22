@@ -28,8 +28,9 @@ if __package__:  # pragma: no cover - package-child import path
     from . import vset_oracle_values as values
     from .vset_oracle_codec import encode as _encode
     from .vset_oracle_rebuild import exception_chain as _exception_chain
+    from .vset_oracle_record import diagnostic_text as _diagnostic_text
     from .vset_oracle_record import live_collaborator as _live_collaborator
-    from .vset_oracle_record import diagnostic_text as _diagnostic_text, receive as _receive_replies
+    from .vset_oracle_record import receive as _receive_replies
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_bridge"
@@ -38,8 +39,9 @@ elif not TYPE_CHECKING:
     import vset_oracle_values as values
     from vset_oracle_codec import encode as _encode
     from vset_oracle_rebuild import exception_chain as _exception_chain
+    from vset_oracle_record import diagnostic_text as _diagnostic_text
     from vset_oracle_record import live_collaborator as _live_collaborator
-    from vset_oracle_record import diagnostic_text as _diagnostic_text, receive as _receive_replies
+    from vset_oracle_record import receive as _receive_replies
 
 _REPLY_LIMIT = 1_000_000
 _SPAN_MAX = 256

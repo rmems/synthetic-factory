@@ -104,7 +104,8 @@ jobs:
 
   shard:
     name: unittest shard ${{ matrix.shard }}
-    runs-on: ubuntu-latest
+    # The live binder needs nested worker namespaces, denied by the 26.04 image.
+    runs-on: ${{ matrix.shard == 0 && 'ubuntu-24.04' || 'ubuntu-latest' }}
     # Four parallel runners keep the full suite within the hosted-runner budget.
     timeout-minutes: 25
     strategy:

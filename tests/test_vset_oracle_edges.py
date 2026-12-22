@@ -289,7 +289,8 @@ class EdgeTests(unittest.TestCase):
             )
             work = work / "stage"
             work.mkdir()
-            suite = oracle_exec.load_tests(work, pack, "tests/edge.py")
+            with unittest.mock.patch.dict(sys.modules):
+                suite = oracle_exec.load_tests(work, pack, "tests/edge.py")
             self.assertEqual(suite.countTestCases(), 1)
             with self.assertRaises(vset.VSetValidationError):
                 oracle_exec.load_tests(work, pack, "tests/missing.py")

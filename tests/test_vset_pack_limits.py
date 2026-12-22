@@ -32,9 +32,11 @@ class PackLimits(unittest.TestCase):
         (self.pack / "tasks").mkdir()
         (self.pack / "tasks/task.json").write_text("{}")
         (self.pack / "source.py").write_text("pass")
-        with mock.patch.object(packs, "MAX_PACK_BYTES", 7):
-            with self.assertRaisesRegex(packs.VSetValidationError, "byte limit"):
-                intake.copy_bounded_pack(self.pack, self.stage, metadata=metadata)
+        with (
+            mock.patch.object(packs, "MAX_PACK_BYTES", 7),
+            self.assertRaisesRegex(packs.VSetValidationError, "byte limit"),
+        ):
+            intake.copy_bounded_pack(self.pack, self.stage, metadata=metadata)
         self.assertFalse(metadata.exists())
         intake.copy_bounded_pack(self.pack, self.stage, metadata=metadata)
         self.assertEqual({path.name for path in self.stage.iterdir()}, {"source.py"})

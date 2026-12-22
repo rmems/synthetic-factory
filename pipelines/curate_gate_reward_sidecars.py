@@ -25,8 +25,9 @@ raised, so one bad sidecar does not hide the rest of the corpus.
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -38,7 +39,7 @@ if __package__:
     from . import curate_gate_paths as _paths
     from . import curate_gate_records as _records
     from . import curate_gate_reward as _reward
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_gate_reward_sidecars"
     )
@@ -297,10 +298,10 @@ def _link_sidecars(
             continue
         where = f"{relative}:{line}"
         sidecar_id = annotation.get("source_sidecar_id")
-        sidecar = index.sidecars.get(sidecar_id)
-        if sidecar is None:
+        if not isinstance(sidecar_id, str) or sidecar_id not in index.sidecars:
             missing.append(where)
             continue
+        sidecar = index.sidecars[sidecar_id]
         try:
             _authenticate_link(
                 _RecordLink(record, annotation, sidecar, sidecar_id, (relative, line)),

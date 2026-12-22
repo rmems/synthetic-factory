@@ -87,6 +87,17 @@ class VSetOracleBinderTests(unittest.TestCase):
             binder._require_patch({}, PACK, set(), "snapshot")
         self.assertEqual(caught.exception.fields["pack_snapshot_hash"], "snapshot")
 
+    def test_provisional_input_must_run_the_selected_tasks_suites(self) -> None:
+        for field in ("reference_tests", "hidden_tests"):
+            record = load_record(ACCEPT / "provisional.json")
+            record["oracle"]["hidden_tests"] = ["tests/hidden_sub.py"]
+            record["oracle"][field] = ["tests/hidden_none.py"]
+            with self.subTest(field=field), mock.patch.object(binder, "_execute_binding") as execute:
+                evidence = self.bind(record)
+                execute.assert_not_called()
+                self.assertEqual(evidence["status_supported"], "unbound")
+                self.assertIn(f"oracle.{field} does not match", evidence["reason"])
+
     def test_unknown_task_id_is_refused_before_grading(self) -> None:
         record = self.record()
         record["environment"]["task_id"] = "undeclared-task"

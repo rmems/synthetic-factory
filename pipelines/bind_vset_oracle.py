@@ -36,7 +36,8 @@ if __package__:  # pragma: no cover - package-child import path
         run_oracle_isolated,
     )
     from .vset_oracle_remote import child_environment
-    from .vset_pack_io import copy_bounded_pack as _copy_pack, pack_snapshot_hash
+    from .vset_pack_io import copy_bounded_pack as _copy_pack
+    from .vset_pack_io import pack_snapshot_hash
     from .vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from .vset_record import validate_record
 elif not TYPE_CHECKING:
@@ -57,7 +58,8 @@ elif not TYPE_CHECKING:
         run_oracle_isolated,
     )
     from vset_oracle_remote import child_environment
-    from vset_pack_io import copy_bounded_pack as _copy_pack, pack_snapshot_hash
+    from vset_pack_io import copy_bounded_pack as _copy_pack
+    from vset_pack_io import pack_snapshot_hash
     from vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from vset_record import validate_record
 
@@ -292,7 +294,7 @@ def _binding_context(
     for state in [*initial, patch]:
         patch_writes(pack, state, protected=declared)
     pre_patch = initial[0] if initial else None
-    errors = _pack_binding_errors(record_map, metadata)
+    errors = _pack_binding_errors(record_map, metadata, bind_suites=True)
     if errors:
         raise _Unbound(str(errors[0]), pack_snapshot_hash=snapshot)
     return _BindingContext(reference, hidden, pack, snapshot, patch, pre_patch)

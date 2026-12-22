@@ -18,8 +18,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -30,12 +31,12 @@ if __package__:
     from . import distillation_audit as _distillation_audit
     from . import strict_jsonl as _strict_jsonl
     from . import tag_jsonutil as _tag_jsonutil
+    from . import training_audit_completion as _completion
     from . import training_audit_observe as _observe
     from . import training_audit_record as _record_audit
     from . import training_audit_report as _report
-    from . import training_audit_snapshot as _snapshot
     from . import training_audit_rights as _rights_audit
-    from . import training_audit_completion as _completion
+    from . import training_audit_snapshot as _snapshot
     from . import validate_run as _validate_run
     from .exact_json import (
         parse_finite_json_float as _parse_exact_json_float,
@@ -50,12 +51,12 @@ elif not TYPE_CHECKING:
     import distillation_audit as _distillation_audit
     import strict_jsonl as _strict_jsonl
     import tag_jsonutil as _tag_jsonutil
+    import training_audit_completion as _completion
     import training_audit_observe as _observe
     import training_audit_record as _record_audit
     import training_audit_report as _report
-    import training_audit_snapshot as _snapshot
     import training_audit_rights as _rights_audit
-    import training_audit_completion as _completion
+    import training_audit_snapshot as _snapshot
     import validate_run as _validate_run
     from exact_json import (
         parse_finite_json_float as _parse_exact_json_float,
