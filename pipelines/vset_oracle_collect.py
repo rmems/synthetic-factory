@@ -10,9 +10,7 @@ from __future__ import annotations
 import importlib.abc
 import importlib.machinery
 import importlib.util
-import shutil
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,14 +20,14 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("vset_oracle_collect")
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from .vset_oracle_layout import bind_suite_package
+    from .vset_oracle_layout import bind_suite_package, materialize_suite
     from .vset_oracle_status import suite_cleanups
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_collect"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from vset_oracle_layout import bind_suite_package
+    from vset_oracle_layout import bind_suite_package, materialize_suite
     from vset_oracle_status import suite_cleanups
 
 
@@ -141,21 +139,8 @@ def _restore_collection(folder: str, finder: _StubFinder, before: set[str]) -> N
     _drop_new(before)
 
 
-def _write_sources(spec: dict[str, str], sources: dict[str, str]) -> tempfile.TemporaryDirectory[str]:
-    temp = tempfile.TemporaryDirectory(prefix="vset-collect-")
-    root = Path(temp.name)
-    if "path" in spec:
-        # Only adjacent pinned data files belong here. Never copy candidate imports.
-        for item in Path(spec["path"]).parent.iterdir():
-            if item.is_file() and item.suffix not in {".py", ".pyc", ".so", ".pyd"}:
-                shutil.copy2(item, root / item.name)
-    for name, text in sources.items():
-        (root / name).write_text(text, encoding="utf-8")
-    return temp
-
-
 def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
-    temp = _write_sources(spec, sources)
+    temp = materialize_suite(spec, sources)
     folder = temp.name
     before = set(sys.modules)
     local = {Path(name).stem for name in sources} | {spec["module"].replace(".", "_") + "__siblings"}

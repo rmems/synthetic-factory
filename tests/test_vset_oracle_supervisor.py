@@ -96,12 +96,17 @@ class WorkerProtocolTests(unittest.TestCase):
             (pack / "src").mkdir()
             (pack / "tests").mkdir()
             (pack / "tests/expected.txt").write_text("pinned")
+            (pack / "tests/helper.py").write_text(
+                "from pathlib import Path\n"
+                "expected = Path(__file__).with_name('expected.txt').read_text()\n"
+            )
             files = ["tests/test_math.py", "tests/test_math.extra.py"]
             for name in files:
                 (pack / name).write_text(
-                    "import unittest\nfrom pathlib import Path\n"
+                    "import unittest\nfrom pathlib import Path\nfrom .helper import expected\n"
                     "data = Path(__file__).with_name('expected.txt').read_text()\n"
-                    "class T(unittest.TestCase):\n    def test_ok(self): self.assertEqual(data, 'pinned')\n"
+                    "class T(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(data, 'pinned')\n"
+                    "        self.assertEqual(expected, 'pinned')\n"
                 )
             result = job.run_oracle(pack, reference_tests=files)["reference"]
             self.assertTrue(result["ok"], result)

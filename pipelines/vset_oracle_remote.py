@@ -17,7 +17,6 @@ import shutil
 import signal
 import subprocess  # nosec B404
 import sys
-import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -37,7 +36,7 @@ if __package__:  # pragma: no cover - package-child import path
         VSetValidationError,
     )
     from .vset_oracle_codec import encode as _encode
-    from .vset_oracle_layout import bind_suite_package
+    from .vset_oracle_layout import bind_suite_package, materialize_suite
     from .vset_oracle_status import OracleResult, suite_cleanups
     from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
@@ -56,7 +55,7 @@ elif not TYPE_CHECKING:
         VSetValidationError,
     )
     from vset_oracle_codec import encode as _encode
-    from vset_oracle_layout import bind_suite_package
+    from vset_oracle_layout import bind_suite_package, materialize_suite
     from vset_oracle_status import OracleResult, suite_cleanups
     from vset_oracle_status import case_status as _case_status
     from vset_oracle_status import status as _whole_status
@@ -460,14 +459,6 @@ def _execute(
     return statuses, buffer.getvalue()[-4000:]
 
 
-def _materialize(sources: dict[str, str]) -> tempfile.TemporaryDirectory[str]:
-    temp = tempfile.TemporaryDirectory(prefix="vset-suite-")
-    root = Path(temp.name)
-    for name, text in sources.items():
-        (root / name).write_text(text, encoding="utf-8")
-    return temp
-
-
 def _stems(sources: dict[str, str]) -> set[str]:
     return {Path(name).stem for name in sources}
 
@@ -495,7 +486,7 @@ def _grade_open(
     sources, src_names = bundle
     before = set(sys.modules)
     hidden = _hide_shadowed(src_names)
-    temp = _materialize(sources)
+    temp = materialize_suite(spec, sources)
     folder = temp.name
     client = _Client(proc)
     local = _stems(sources) | {_suite_name(spec, cases) + "__siblings"}
