@@ -89,6 +89,12 @@ class WorkerProtocolTests(unittest.TestCase):
             with self.subTest(defect=defect), self.assertRaises(values.BadWorkerReply):
                 bridge._answer(None, {**message, **defect})
         self.assertEqual(bridge._answer(None, message)["type"], "TypeError")
+        message["cb"] = values.remember_callback(object())
+        self.assertEqual(bridge._answer(None, message)["type"], "TypeError")
+        error = {"kind": "error", "type": "TypeError", "args": [], "attrs": {}}
+        for value in (error, {"kind": "list", "items": [error]}):
+            with self.subTest(value=value), self.assertRaises(values.BadWorkerReply):
+                bridge._answer(None, {**message, "args": [value]})
 
     def test_bad_scalar_constructors_are_protocol_errors(self) -> None:
         for payload in ({"kind": "fraction", "n": 1, "d": 0}, {"kind": "decimal", "data": "invalid"}):
@@ -97,8 +103,13 @@ class WorkerProtocolTests(unittest.TestCase):
 
     def test_module_cleanup_waits_for_the_suite(self) -> None:
         suite = """import unittest
+from pathlib import Path
 items = [1]
-unittest.addModuleCleanup(items.clear)
+def cleanup():
+    if not Path(__file__).is_file():
+        raise RuntimeError("cleanup ran after the suite was removed")
+    items.clear()
+unittest.addModuleCleanup(cleanup)
 class T(unittest.TestCase):
     def test_fixture(self):
         self.assertEqual(items, [1])

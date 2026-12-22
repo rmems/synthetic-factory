@@ -146,13 +146,13 @@ def receive(client: object, proc: object, ops: tuple[object, object, object, obj
     while True:
         reply = read_reply(stdout)  # type: ignore[operator]
         if not isinstance(reply, dict):
-            return _values().interpret(client, reply)
+            return _values().interpret_response(client, reply)
         if relay(reply):  # type: ignore[operator]
             continue
         if reply.get("kind") == "callback":
             send(proc, answer(client, reply))  # type: ignore[operator]
             continue
-        return _values().interpret(client, reply)
+        return _values().interpret_response(client, reply)
 
 
 def data_record(value: object) -> dict[str, object] | None:

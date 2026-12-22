@@ -14,7 +14,7 @@ import operator
 import sys
 import uuid
 from collections import ChainMap, Counter, OrderedDict, UserDict, UserList, defaultdict, deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
@@ -630,7 +630,7 @@ _KINDS = {
     "value": _value, "synced": _synced, "notimplemented": _notimplemented,
     "list": _list, "tuple": _tuple, "dict": _dict, "set": _set,
     "frozenset": _frozenset, "bytes": _bytes, "class": _class, "obj": _wrap,
-    "exc_type": _exc_type, "error": _error, "decimal": _decimal,
+    "exc_type": _exc_type, "decimal": _decimal,
     "fraction": _fraction, "datetime": _datetime, "date": _date, "cb": _callback,
     "complex": _complex, "range": _range, "slice": _slice, "timedelta": _timedelta,
     "time": _time, "path": _path, "counter": _counter, "ordered": _ordered,
@@ -639,12 +639,23 @@ _KINDS = {
     "default": _default, "namedtuple": _rebuild_namedtuple,
     "state": _compare_state, "alias": _alias,
 }
+_RESPONSES = {**_KINDS, "error": _error}
 
 
 def interpret(client: object, payload: object) -> object:
+    """Only values are valid inside containers, states and callback arguments."""
+    return _decode(client, payload, _KINDS)
+
+
+def interpret_response(client: object, payload: object) -> object:
+    """Only a final worker response may raise a decoded application exception."""
+    return _decode(client, payload, _RESPONSES)
+
+
+def _decode(client: object, payload: object, handlers: Mapping[str, Any]) -> object:
     if not isinstance(payload, dict):
         raise BadWorkerReply(_BAD_WORKER_REPLY)
-    handler = _KINDS.get(str(payload.get("kind")))
+    handler = handlers.get(str(payload.get("kind")))
     if handler is None:
         raise BadWorkerReply(_BAD_WORKER_REPLY)
     try:

@@ -22,11 +22,13 @@ if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling  # pylint: disable=cyclic-import
 
     _assert_direct_sibling("training_audit_observe")
+    from .rights_policy import archived_registry
     from .training_audit_axes import AuditAxes
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "training_audit_observe"
     )
+    from rights_policy import archived_registry
     from training_audit_axes import AuditAxes
 
 
@@ -351,6 +353,10 @@ class CorpusAudit(AuditAxes):
             return
         self._observe_identity(route.obj, checked_id, route.where)
         self._observe_duplicate(route.obj, route.where)
+        authority = self.rights_audit.registry
+        if authority is not None and archived_registry(authority.sha256):
+            eligible = False
+            reasons = (*reasons, "archived authority is research-only")
         if not eligible:
             ledger["evidence_only_records"] += 1
             reason_counts.update(reasons)

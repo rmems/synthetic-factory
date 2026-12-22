@@ -38,7 +38,8 @@ if __package__:  # pragma: no cover - package-child import path
     )
     from .vset_oracle_codec import encode as _encode
     from .vset_oracle_layout import bind_suite_package
-    from .vset_oracle_status import OracleResult, case_status as _case_status
+    from .vset_oracle_status import OracleResult, suite_cleanups
+    from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
     from .vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
 elif not TYPE_CHECKING:
@@ -56,7 +57,8 @@ elif not TYPE_CHECKING:
     )
     from vset_oracle_codec import encode as _encode
     from vset_oracle_layout import bind_suite_package
-    from vset_oracle_status import OracleResult, case_status as _case_status
+    from vset_oracle_status import OracleResult, suite_cleanups
+    from vset_oracle_status import case_status as _case_status
     from vset_oracle_status import status as _whole_status
     from vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
 
@@ -509,8 +511,9 @@ def _grade_open(
     previous_bytecode = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        hooks = bridge.install_patches(client)
-        statuses, text = _execute(spec, cases, Path(folder))
+        with suite_cleanups():
+            hooks = bridge.install_patches(client)
+            statuses, text = _execute(spec, cases, Path(folder))
         if client.protocol_failed:
             return ["ERROR"] * len(cases), "invalid oracle worker reply"
         return statuses, text

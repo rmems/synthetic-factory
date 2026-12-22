@@ -138,19 +138,25 @@ class WorkerBootstrapTests(unittest.TestCase):
                 guard._landlock(1, 1, set())
         close.assert_called_once_with(42)
 
+    def test_guard_inherits_library_destinations_only(self) -> None:
+        mounts = ("--ro-bind", "/host/libffi.so", "/opt/libffi.so.8", "--ro-bind", "/x", "/y")
+        command = ["python", "/root/vset_oracle_worker_guard.py", "--probe"]
+        with mock.patch.object(isolated.os_sandbox, "runtime_mounts", return_value=mounts):
+            self.assertEqual(isolated._guard_command(command), [*command, "/opt/libffi.so.8"])
+
     def test_grader_selects_fixed_job_or_worker_probe(self) -> None:
         with (
             mock.patch.object(os, "geteuid", return_value=65534) as uid,
             mock.patch.object(os, "getegid", return_value=65534),
             mock.patch.object(guard, "_landlock") as lock,
-            mock.patch.object(guard.ctypes.util, "dllist", return_value=["/opt/lib/libpython3.so"]),
             mock.patch.object(os, "execv", side_effect=SystemExit) as execute,
-            mock.patch.object(sys, "argv", ["guard", "unexpected"]),
+            mock.patch.object(sys, "argv", ["guard", "unexpected", "/opt/lib/libpython3.so", "/opt/private/libffi.so.8"]),
         ):
             with self.assertRaises(SystemExit):
                 guard._start_grader()
             self.assertIn("/proc/1/cmdline", lock.call_args.args[2])
             self.assertIn("/opt/lib/libpython3.so", lock.call_args.args[2])
+            self.assertIn("/opt/private/libffi.so.8", lock.call_args.args[2])
             self.assertNotIn("/opt/lib", lock.call_args.args[2])
             self.assertEqual(execute.call_args.args[1][-1], "oracle-job.json")
             sys.argv[1] = "--probe"

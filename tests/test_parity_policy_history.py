@@ -107,6 +107,16 @@ class HistoricalParityPolicyTests(unittest.TestCase):
         self.assertEqual(result.mapping["rights_lane"], "training")
         self.assertFalse(rights_record.training_export_blockers(result.mapping["rights"])[0])
         self.assertEqual(identity.replay_identity_mapping(result.mapping, registry).mapping, result.mapping)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "FACTORY-REGISTRY.json").write_bytes(registry.raw_bytes)
+            (root / "IDENTITY-MANIFEST.json").write_text(json.dumps([result.mapping]))
+            output = root / SOURCE_PATH
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(identity.canonical_json(record) + "\n")
+            report = training_audit.audit_run(root)
+            self.assertEqual(report["totals"]["eligible_records"], 0)
+            self.assertEqual(report["oracle"]["evidence_only_records"], 1)
         record["candidate_prediction"] = {"wrong": True}
         changed = identity.curate_record(identity.SourceRecord(record, SOURCE_PATH, 1), registry=registry)
         self.assertEqual(changed.action, "exclude")

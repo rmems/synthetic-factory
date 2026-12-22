@@ -246,12 +246,21 @@ def _await_oracle(process: subprocess.Popen[bytes], timeout_s: float) -> None:
         ) from exc
 
 
+def _guard_command(argv: list[str]) -> list[str]:
+    if not any(arg.endswith("/vset_oracle_worker_guard.py") for arg in argv):
+        return argv
+    # Each bind triple ends in its exact in-sandbox destination.
+    mounts = os_sandbox.runtime_mounts(True)
+    libraries = [path for path in mounts[2::3] if ".so" in Path(path).name]
+    return [*argv, *libraries]
+
+
 def _spawn_confined(
     argv: list[str], root: Path
 ) -> subprocess.Popen[bytes]:
     isolation = _boundary()
     try:
-        confined = isolation.confine(argv, root, dict(_CHILD_ENV), oracle=True)
+        confined = isolation.confine(_guard_command(argv), root, dict(_CHILD_ENV), oracle=True)
     except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot prepare isolated oracle: {exc}"

@@ -199,6 +199,12 @@ class VSetOracleBinderTests(unittest.TestCase):
         self.assertEqual(record["oracle"]["status"], "validated")
 
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
+    def test_recovery_proves_the_wrong_exception_was_repaired(self) -> None:
+        result = self.bind(load_record(ACCEPT / "failure-recovery-validated.json"))
+        self.assertEqual(result["status_supported"], "provisional", result)
+        self.assertGreater(result["fail_to_pass"]["before"]["failures"], 0)
+
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_review_remediation_baseline_uses_initial_patch(self) -> None:
         record = load_record(ACCEPT / "review-remediation-validated.json")
         record["payload"]["initial_patch"] = copy.deepcopy(record["payload"]["revised_patch"])

@@ -9,7 +9,6 @@ This file is copied from the factory, never from the candidate pack.
 from __future__ import annotations
 
 import ctypes
-import ctypes.util
 import errno
 import os
 import struct
@@ -139,14 +138,11 @@ def _start_grader() -> None:
     if (os.geteuid(), os.getegid()) != (65534, 65534):
         raise OSError("oracle namespace was not established")
     allowed = {os.getcwd(), os.path.join(os.sep, "tmp"), "/dev", sys.executable, _UNSHARE, "/proc/1/cmdline"}
-    # The trusted interpreter may load libpython from a private installation.
-    # Grant only the mounted library file, never its containing directory.
-    for path in ctypes.util.dllist():
-        if os.path.isabs(path) and os.path.basename(path).startswith("libpython"):
-            allowed.add(path)
+    # The supervisor appends the exact shared objects from its read-only mounts.
+    allowed.update(path for path in sys.argv[1:] if os.path.isabs(path))
     _landlock(_READ_FILE, _READ_FILE, _runtime_dirs() | allowed)
     # Both exec paths use fixed programs and arguments built by the grader.
-    if sys.argv[1:] == ["--probe"]:
+    if sys.argv[1:2] == ["--probe"]:
         os.execv(_UNSHARE, worker_command("", os.getcwd(), -1))  # nosec B606
     job = Path(__file__).with_name("vset_oracle_job.py")
     grader = [sys.executable, "-S", "-B", str(job), "oracle-job.json"]

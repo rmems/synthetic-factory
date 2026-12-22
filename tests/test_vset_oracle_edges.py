@@ -232,7 +232,7 @@ class EdgeTests(unittest.TestCase):
         empty = values.exc_from(client, {"oid": 3, "name": "Empty", "bases": ["nope"]})
         self.assertTrue(issubclass(empty, Exception))
         with self.assertRaises(Exception) as caught:
-            values.interpret(
+            values.interpret_response(
                 client,
                 {
                     "kind": "error",

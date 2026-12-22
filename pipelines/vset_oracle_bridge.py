@@ -13,6 +13,7 @@ import functools
 import importlib.machinery
 import json
 import logging
+import operator
 import sys
 import types
 import unittest.mock
@@ -99,10 +100,10 @@ def _invalid_span() -> EOFError:
     return values.BadWorkerReply("oracle worker reply is too large")
 
 
-def _span_int(count: object) -> int:
-    if type(count) is not int:
-        raise _invalid_span()
-    return count
+def _integer(value: object, error: EOFError) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise error
+    return value
 
 
 def _span_bounds(count: int) -> int:
@@ -112,17 +113,14 @@ def _span_bounds(count: int) -> int:
 
 
 def _span_count(count: object) -> int:
-    return _span_bounds(_span_int(count))
+    return _span_bounds(_integer(count, _invalid_span()))
 
 
 def _span_piece(stdout: object) -> str:
-    piece = _read_line(stdout)
-    if not isinstance(piece, dict):
-        raise _invalid_span()
-    data = piece.get("data")
-    if not isinstance(data, str):
-        raise _invalid_span()
-    return data
+    match _read_line(stdout):
+        case {"data": str(data)}:
+            return data
+    raise _invalid_span()
 
 
 def _join_span(stdout: object, count: object) -> object:
@@ -251,9 +249,7 @@ def _write_collaborator(target: object, name: str, value: object) -> None:
 
 
 def _callback_target(message: dict[str, object]) -> object:
-    key = message.get("cb")
-    if type(key) is not int:
-        raise values.BadWorkerReply("invalid callback key")
+    key = _integer(message.get("cb"), values.BadWorkerReply("invalid callback key"))
     try:
         return values.take_callback(key)
     except KeyError as exc:
@@ -263,8 +259,10 @@ def _callback_target(message: dict[str, object]) -> object:
 def _callback_request(client: object, message: dict[str, object]) -> Callable[[], object]:
     target = _callback_target(message)
     op = message.get("op")
-    if op == "call" and callable(target):
-        return functools.partial(target, *_positional(client, message), **_named(client, message))
+    if op == "call":
+        args = _positional(client, message)
+        kwargs = _named(client, message)
+        return functools.partial(operator.call, cast(Callable[..., object], target), *args, **kwargs)
     attr = message.get("attr")
     if not isinstance(attr, str):
         raise values.BadWorkerReply("invalid callback attribute")

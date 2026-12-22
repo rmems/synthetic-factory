@@ -69,6 +69,7 @@ class PackLimits(unittest.TestCase):
             self.assertEqual(len(set(variants)), 3)
         _copy_pack(self.pack, self.stage)
         self.assertTrue((self.stage / "empty").is_dir())
+        self.assertEqual(self.stage.stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.stage / "helper").stat().st_mode & 0o111, 0o111)
         self.assertEqual(executable[0], oracle_exec._tree_hash(self.stage))
 

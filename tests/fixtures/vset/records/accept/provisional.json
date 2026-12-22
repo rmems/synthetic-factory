@@ -36,7 +36,7 @@
     ]
   },
   "environment": {
-    "repo_snapshot_hash": "sha256:fabb47bf3a1658df6e563e222d5f111c7581e329e2a45e560b563b2234a53d27",
+    "repo_snapshot_hash": "sha256:e0470f38d2cfb59a7450b666dc80634636c7f6fef89ae9a487ad82ab3bfc5381",
     "task_id": "vset-counter-v1.add-sub",
     "repo_pack_id": "vset-counter-v1"
   },

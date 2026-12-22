@@ -19,12 +19,14 @@ if __package__:  # pragma: no cover - package-child import path
     _assert_direct_sibling("vset_oracle_collect")
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
     from .vset_oracle_layout import bind_suite_package
+    from .vset_oracle_status import suite_cleanups
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_collect"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
     from vset_oracle_layout import bind_suite_package
+    from vset_oracle_status import suite_cleanups
 
 
 class _Stub:
@@ -151,10 +153,11 @@ def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
     sys.meta_path.insert(0, finder)
     sys.path.insert(0, folder)
     try:
-        return _load_ids(spec, Path(folder) / Path(spec["relative"]).name)
+        with suite_cleanups():
+            return _load_ids(spec, Path(folder) / Path(spec["relative"]).name)
     except VSetValidationError:
         raise
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH,
             f"test module {spec['relative']} failed to load: {exc}",

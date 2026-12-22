@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import sys
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from unittest.mock import patch
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -18,6 +21,17 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_status"
     )
+
+
+@contextmanager
+def suite_cleanups() -> Iterator[None]:
+    """Drain only this import's cleanup callbacks while its files still exist."""
+    # unittest exposes add/drain operations but no public per-module stack.
+    with patch.object(unittest.case, "_module_cleanups", []):
+        try:
+            yield
+        finally:
+            unittest.doModuleCleanups()
 
 
 class OracleResult(unittest.TestResult):

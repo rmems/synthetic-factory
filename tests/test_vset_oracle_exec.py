@@ -222,7 +222,10 @@ class OracleExecutionTests(unittest.TestCase):
                 pack,
                 patch={"files": {"src/slug.py": slug}},
                 reference_tests=["tests/reference.py"],
-                hidden_suite={"tests": ["tests/hidden.py"], "fail_first": [None]},
+                hidden_suite={
+                    "tests": ["tests/hidden.py"],
+                    "fail_first": [None, {"files": {"src/counter.py": "def add(a, b): return 0"}}],
+                },
             )
         self.assertFalse(report["fail_first"][0]["ok"])
         self.assertTrue(report["reference"]["ok"], report["reference"])

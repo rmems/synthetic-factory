@@ -80,8 +80,9 @@ def replay_eligibility(record: Any, row: Any) -> tuple[bool, tuple[str, ...]]:
 
 
 def _eligibility(record, row, trusted, policy):
-    from .validation import validate_record
     from .run_validation import record_identity_matches
+    from .validation import validate_record
+
     findings = _record_findings(record, row, trusted, policy=policy)
     findings += validate_record(record, "record", catalog=trusted)
     if findings:

@@ -149,6 +149,7 @@ def copy_bounded_pack(pack_dir: Path, destination: Path) -> None:
     """Copy only preflighted snapshot members, with a byte budget fixed before opening."""
     members = list(_included_members(pack_dir))
     destination.mkdir()
+    destination.chmod(0o755)
     for path, info in members:
         _stage_member(pack_dir, destination, path, info)
 

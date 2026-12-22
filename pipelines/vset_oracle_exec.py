@@ -240,9 +240,13 @@ def _stage_label(index: int, pre_state: Any) -> str:
 
 def _one_fail_stage(work: Path, pack_dir: Path, job: tuple[Any, ...]) -> dict[str, Any]:
     hidden_list, protected, index, pre_state = job
-    if pre_state is not None:
-        apply_patch(work, pre_state, protected=protected)
-    stage = _run_modules(work, pack_dir, hidden_list)
+    # Baselines and the final patch each replace the pristine state independently.
+    with tempfile.TemporaryDirectory(prefix="vset-baseline-") as tmp:
+        baseline = Path(tmp) / "pack"
+        shutil.copytree(work, baseline)
+        if pre_state is not None:
+            apply_patch(baseline, pre_state, protected=protected)
+        stage = _run_modules(baseline, pack_dir, hidden_list)
     return {
         "stage": _stage_label(index, pre_state),
         "ok": stage["ok"],
