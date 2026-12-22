@@ -30,6 +30,15 @@ class RelativeSuiteTests(unittest.TestCase):
                          "vset_oracle_tests_relative.RelativeTests.test_answer")
         self.assertFalse([name for name in set(sys.modules) - before if "__siblings" in name])
 
+    def test_dotted_directory_preserves_published_id(self):
+        report = reference_report("v1.0/check.py", {
+            "tests/v1.0/helper.py": "ANSWER = 42\n",
+            "tests/v1.0/check.py": SUITE.replace("class RelativeTests", "assert ANSWER == 42\nclass RelativeTests"),
+        })
+        self.assertTrue(report["reference"]["ok"], report)
+        self.assertEqual(report["reference"]["tests"][0]["id"],
+                         "vset_oracle_tests_v1.0_check.RelativeTests.test_answer")
+
     def test_relative_import_cannot_reach_pack_parent(self):
         escaping_suite = SUITE.replace("from .helper", "from ..helper")
         files = {"helper.py": "ANSWER = 42\n", "tests/relative.py": escaping_suite}

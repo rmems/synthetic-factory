@@ -10,9 +10,11 @@ run and passed.
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -25,8 +27,9 @@ if __package__:  # pragma: no cover - package-child import path
         _sha256_text,
     )
     from .vset_oracle_collect import require_match as _require_match
+    from .vset_oracle_layout import drop_added_src, src_names
     from .vset_oracle_remote import grade_cases as _grade_cases
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_grade"
     )
@@ -37,6 +40,7 @@ else:
         _sha256_text,
     )
     from vset_oracle_collect import require_match as _require_match
+    from vset_oracle_layout import drop_added_src, src_names
     from vset_oracle_remote import grade_cases as _grade_cases
 
 _CAPTURE_LIMIT = 4000
@@ -155,7 +159,8 @@ def grade_suite(
 ) -> dict[str, Any]:
     """Run every declared id here and build the suite report."""
 
-    sources, src_names = bundle
+    sources, routed = bundle
+    present = src_names(work)
     rows: list[dict[str, str]] = []
     captured: list[str] = []
     for spec in modules:
@@ -165,9 +170,12 @@ def grade_suite(
         ids = grouped[key]
         spec = _spec_for(ids[0], modules)
         cases = [_class_and_method(test_id, spec["module"]) for test_id in ids]
-        statuses, text = _grade_cases(
-            work, spec, cases, (sources[spec["folder"]], src_names)
-        )
+        with tempfile.TemporaryDirectory(prefix="vset-module-") as tmp:
+            scratch = shutil.copytree(work, Path(tmp) / "work", symlinks=True)
+            statuses, text = _grade_cases(
+                scratch, spec, cases, (sources[spec["folder"]], routed)
+            )
+            drop_added_src(scratch, present)
         _record_group(rows, ids, statuses)
         captured.append(text)
     return _suite_report(rows, expected, "".join(captured))

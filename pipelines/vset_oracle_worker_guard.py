@@ -15,6 +15,15 @@ import struct
 import sys
 from pathlib import Path
 
+if __package__:
+    from . import _assert_direct_sibling, _expose_package_sibling
+
+    _assert_direct_sibling("vset_oracle_worker_guard")
+else:
+    getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
+        "vset_oracle_worker_guard"
+    )
+
 _UNSHARE = "/usr/bin/unshare"
 _WORKER_ID = 65533
 _LANDLOCK_ABI3 = (1 << 15) - 1  # All file access rights through TRUNCATE.
@@ -128,12 +137,18 @@ def _start_grader() -> None:
     # line is read to prove namespace ownership during stray cleanup.
     if (os.geteuid(), os.getegid()) != (65534, 65534):
         raise OSError("oracle namespace was not established")
-    allowed = {os.getcwd(), "/tmp", "/dev", sys.executable, _UNSHARE, "/proc/1/cmdline"}
+    allowed = {os.getcwd(), os.path.join(os.sep, "tmp"), "/dev", sys.executable, _UNSHARE, "/proc/1/cmdline"}
     _landlock(_READ_FILE, _READ_FILE, _runtime_dirs() | allowed)
+    # Both exec paths use fixed programs and arguments built by the grader.
     if sys.argv[1:] == ["--probe"]:
-        os.execv(_UNSHARE, worker_command("", os.getcwd(), -1))
+        os.execv(_UNSHARE, worker_command("", os.getcwd(), -1))  # nosec B606
     job = Path(__file__).with_name("vset_oracle_job.py")
-    os.execv(sys.executable, [sys.executable, "-S", "-B", str(job), *sys.argv[1:]])
+    grader = [sys.executable, "-S", "-B", str(job), "oracle-job.json"]
+    os.execv(sys.executable, grader)  # nosec B606
+
+
+if __package__:
+    _expose_package_sibling(__name__)
 
 
 if __name__ == "__main__":

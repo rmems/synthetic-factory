@@ -87,14 +87,14 @@ def remote_module(spec: importlib.machinery.ModuleSpec, client: _ModuleClient) -
 def _read_line(stdout: object) -> object:
     line = stdout.readline(_REPLY_LIMIT)  # type: ignore[attr-defined]
     if not line:
-        raise EOFError("oracle worker exited")
+        raise values.BadWorkerReply("oracle worker exited")
     if len(line) >= _REPLY_LIMIT:
         raise _invalid_span()
     return json.loads(line)
 
 
 def _invalid_span() -> EOFError:
-    return EOFError("oracle worker reply is too large")
+    return values.BadWorkerReply("oracle worker reply is too large")
 
 
 def _span_int(count: object) -> int:
@@ -133,20 +133,26 @@ def _join_span(stdout: object, count: object) -> object:
 
 
 def _read_reply(stdout: object) -> object:
-    message = _read_line(stdout)
-    if isinstance(message, dict) and message.get("kind") == "span":
-        return _join_span(stdout, message.get("n"))
-    return message
+    try:
+        message = _read_line(stdout)
+        if isinstance(message, dict) and message.get("kind") == "span":
+            return _join_span(stdout, message.get("n"))
+        return message
+    except (ValueError, RecursionError, OSError) as exc:
+        raise values.BadWorkerReply("invalid worker JSON") from exc
 
 
 def _send(proc: object, payload: dict[str, object]) -> None:
     if proc.poll() is not None:  # type: ignore[attr-defined]
-        raise EOFError("oracle worker exited")
+        raise values.BadWorkerReply("oracle worker exited")
     stdin = proc.stdin  # type: ignore[attr-defined]
     if stdin is None:
-        raise EOFError("oracle worker exited")
-    stdin.write(json.dumps(payload) + "\n")
-    stdin.flush()
+        raise values.BadWorkerReply("oracle worker exited")
+    try:
+        stdin.write(json.dumps(payload) + "\n")
+        stdin.flush()
+    except OSError as exc:
+        raise values.BadWorkerReply("cannot send worker request") from exc
 
 
 def exchange(client: object, payload: dict[str, object]) -> object:

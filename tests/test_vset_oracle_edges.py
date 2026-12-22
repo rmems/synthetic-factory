@@ -475,10 +475,12 @@ class EdgeTests(unittest.TestCase):
     def test_span_rejects_invalid_counts_and_non_object_pieces(self) -> None:
         for count in (True, "2", None, 257):
             header = json.dumps({"kind": "span", "n": count})
+            lines = _Lines([header])
             with self.subTest(count=count), self.assertRaisesRegex(EOFError, "too large"):
-                bridge._read_reply(_Lines([header]))
+                bridge._read_reply(lines)
+        lines = _Lines(['{"kind":"span","n":1}', "[]"])
         with self.assertRaisesRegex(EOFError, "too large"):
-            bridge._read_reply(_Lines(['{"kind":"span","n":1}', "[]"]))
+            bridge._read_reply(lines)
 
     def test_failed_mirror_restores_local_patch(self) -> None:
         client = unittest.mock.Mock()

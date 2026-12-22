@@ -31,6 +31,8 @@ class ProbeTests(unittest.TestCase):
                 mock.patch.object(ctypes, "CDLL", side_effect=None if library else OSError),
                 mock.patch.object(sandbox, "_probe_boundary", return_value=True, create=True),
             ):
+                if not library:
+                    self.assertTrue(sandbox.os_boundary_available())
                 self.assertFalse(isolated.os_boundary_available())
                 evidence = _bind()
                 self.assertEqual(evidence["status_supported"], "unbound")
@@ -63,8 +65,8 @@ class ProbeTests(unittest.TestCase):
                 ("memory.max", "max"), ("memory.swap.max", "1"), ("pids.max", "33"),
                 ("memory.oom.group", "0"), ("cpu.max", "200000 100000"),
             ):
+                (scope / name).write_text(invalid)
                 with self.subTest(name=name), self.assertRaises((ValueError, RuntimeError)):
-                    (scope / name).write_text(invalid)
                     isolated.limits._check_scope(scope)
                 (scope / name).write_text(controls[name])
             (scope / "pids.max").unlink()

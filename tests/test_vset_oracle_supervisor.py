@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from pipelines import vset_oracle_job as job
-from pipelines.code_repair import sandbox
+from pipelines import vset_oracle_values as values
+from pipelines.code_repair import runtime_mounts, sandbox
 
 
 class JobProtocolTests(unittest.TestCase):
@@ -63,7 +64,58 @@ class JobProtocolTests(unittest.TestCase):
         )
 
 
+class WorkerProtocolTests(unittest.TestCase):
+    def _run(self, suite: str, candidate: str = "") -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "src/m.py").write_text(candidate)
+            (pack / "tests/use.py").write_text(suite)
+            return job.run_oracle(pack, reference_tests=["tests/use.py"])
+
+    def _grade(self, source: str, assertion: str) -> dict:
+        suite = (
+            "import unittest, m\nclass T(unittest.TestCase):\n"
+            "    def test_call(self):\n        " + assertion.replace("\n", "\n        ") + "\n"
+        )
+        return self._run(suite, source)
+
+    def test_caught_protocol_failure_cannot_pass(self) -> None:
+        self.assertFalse(issubclass(values.BadWorkerReply, TypeError))
+        for expected in ("TypeError", "Exception"):
+            with self.subTest(expected=expected):
+                report = self._grade(
+                    "import os\ndef bad(): os.write(1, b'[]\\n')\n",
+                    f"with self.assertRaises({expected}):\n    m.bad()",
+                )
+                self.assertEqual(report["reference"]["errors"], 1)
+        malformed = self._grade(
+            """import os
+def bad(): os.write(1, b'{"kind":"list","items":null}\\n')
+""",
+            "with self.assertRaises(TypeError):\n    m.bad()",
+        )
+        self.assertEqual(malformed["reference"]["errors"], 1)
+        valid = self._grade(
+            "def bad(): raise TypeError('invalid argument')\n",
+            "with self.assertRaises(TypeError):\n    m.bad()",
+        )
+        self.assertTrue(valid["reference"]["ok"], valid)
+
+
 class RuntimeMountTests(unittest.TestCase):
+    def test_loader_selected_library_does_not_require_multiarch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "lib64" / "libseccomp.so.2"
+            library.parent.mkdir()
+            library.touch()
+            with (
+                mock.patch.object(runtime_mounts.ctypes, "CDLL"),
+                mock.patch.object(runtime_mounts.ctypes.util, "dllist", return_value=[str(library)]),
+            ):
+                self.assertIn(library, runtime_mounts._worker_files())
+
     def test_oracle_mounts_only_staged_tree_and_explicit_runtime(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp).resolve()

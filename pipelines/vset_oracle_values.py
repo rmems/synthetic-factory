@@ -97,7 +97,7 @@ _FORWARDED = [
 _BAD_WORKER_REPLY = "bad worker reply"
 
 
-class BadWorkerReply(TypeError, EOFError):
+class BadWorkerReply(EOFError):
     """Malformed worker payload: wrong type at the oracle process boundary."""
 
 
@@ -617,9 +617,9 @@ def _alias(_client: object, payload: dict[str, object]) -> object:
     return found
 
 
-def _error(client: object, payload: dict[str, object]) -> None:
+def _error(client: object, payload: dict[str, object]):
     _apply_slots(client, payload.get("states"))
-    raise_remote(
+    return (
         _error_class(client, payload),
         _items(client, payload, "args"),
         _attrs(client, payload),
@@ -647,7 +647,14 @@ def interpret(client: object, payload: object) -> object:
     handler = _KINDS.get(str(payload.get("kind")))
     if handler is None:
         raise BadWorkerReply(_BAD_WORKER_REPLY)
-    return handler(client, payload)
+    try:
+        decoded = handler(client, payload)
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError, RecursionError) as exc:
+        raise BadWorkerReply(_BAD_WORKER_REPLY) from exc
+    # Application exceptions are raised only after the reply decoded successfully.
+    if handler is _error:
+        raise_remote(*decoded)
+    return decoded
 
 
 if __package__:  # pragma: no cover - package-child import path

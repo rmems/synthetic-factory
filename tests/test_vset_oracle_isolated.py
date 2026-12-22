@@ -59,6 +59,17 @@ class BoundaryTests(unittest.TestCase):
             server.server_close()
         self.assertTrue(report["reference"]["ok"], report["reference"])
 
+    @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
+    def test_collection_diagnostic_cannot_prefix_result(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            _write_pack(pack, (
+                "import os, unittest\nos.write(1, b'diagnostic')\n"
+                "class T(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n"
+            ))
+            result = isolated.run_oracle_isolated(pack, reference_tests=["tests/probe.py"])
+        self.assertTrue(result["reference"]["ok"])
+
     def test_staging_below_home_is_refused_before_launch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp) / "pack"

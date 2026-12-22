@@ -48,6 +48,27 @@ class PackLimits(unittest.TestCase):
         self.assertEqual(evidence["status_supported"], "unbound")
         self.assertIn("byte limit", evidence["reason"])
 
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_staged_inventory_binds_empty_directories_and_execute_bits(self) -> None:
+        helper = self.pack / "helper"
+        helper.write_bytes(b"helper")
+        helper.chmod(0o644)
+
+        def pins():
+            return packs.pack_snapshot_hash(self.pack), oracle_exec._tree_hash(self.pack)
+
+        before = pins()
+        (self.pack / "empty").mkdir()
+        with_directory = pins()
+        helper.chmod(0o755)
+        executable = pins()
+        for variants in zip(before, with_directory, executable, strict=True):
+            self.assertEqual(len(set(variants)), 3)
+        _copy_pack(self.pack, self.stage)
+        self.assertTrue((self.stage / "empty").is_dir())
+        self.assertEqual((self.stage / "helper").stat().st_mode & 0o111, 0o111)
+        self.assertEqual(executable[0], oracle_exec._tree_hash(self.stage))
+
     def test_empty_files_and_excluded_directories_count_toward_limit(self) -> None:
         (self.pack / "a").touch()
         (self.pack / "b").touch()
@@ -59,10 +80,10 @@ class PackLimits(unittest.TestCase):
                 _copy_pack(self.pack, self.stage)
             self.assertFalse(self.stage.exists())
 
-    def test_exact_limit_streams_with_unchanged_snapshot_pin(self) -> None:
+    def test_exact_limit_streams_canonical_snapshot(self) -> None:
         content = b"abc" * 50_000
         (self.pack / "module").write_bytes(content)
-        expected = f"module:{hashlib.sha256(content).hexdigest()}"
+        expected = f'["module",420,"{hashlib.sha256(content).hexdigest()}"]\n'
         pin = "sha256:" + hashlib.sha256(expected.encode()).hexdigest()
         with (
             mock.patch.object(packs, "MAX_PACK_BYTES", len(content), create=True),

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes.util
 import functools
 import os
-import subprocess
+import subprocess  # nosec B404
 import sys
 import sysconfig
 from pathlib import Path
@@ -12,13 +13,14 @@ from pathlib import Path
 from ._contract import bind_import_twin
 
 
+def _stdlib_module(item: Path) -> bool:
+    return (item.stem in sys.stdlib_module_names and not item.is_symlink()
+            and (item.suffix == ".py" or (item / "__init__.py").is_file()))
+
+
 def _module_paths(stdlib: Path) -> list[Path]:
     """Exclude site packages, user customizations and unrelated prefix files."""
-    modules = [
-        item for item in stdlib.iterdir()
-        if item.stem in sys.stdlib_module_names and not item.is_symlink()
-        and (item.suffix == ".py" or (item / "__init__.py").is_file())
-    ]
+    modules = [item for item in stdlib.iterdir() if _stdlib_module(item)]
     for pattern in ("_sysconfigdata_*.py", "_sysconfig_vars_*.json"):
         modules.extend(p for p in stdlib.glob(pattern) if not p.is_symlink())
     return modules
@@ -35,7 +37,7 @@ def _extensions() -> list[Path]:
 def _dependencies(binaries: list[Path]) -> set[Path]:
     # Only the operator's interpreter, stdlib extensions and fixed system tools.
     # No pack path, working directory or loader environment enters discovery.
-    result = subprocess.run(
+    result = subprocess.run(  # nosec B603
         ["/usr/bin/ldd", *map(str, binaries)], cwd=os.sep,
         env={"PATH": os.defpath, "LC_ALL": "C"}, timeout=10, check=True,
         capture_output=True, text=True,
@@ -51,10 +53,19 @@ def _dependencies(binaries: list[Path]) -> set[Path]:
     return paths
 
 
+def seccomp_library() -> Path:
+    """Keep the loader's absolute soname path as the in-sandbox destination."""
+    name = "libseccomp.so.2"
+    ctypes.CDLL(name)
+    for entry in ctypes.util.dllist():
+        path = Path(entry)
+        if path.name == name and path.is_absolute() and path.is_file():
+            return path
+    raise OSError(f"loader did not resolve {name}")
+
+
 def _worker_files() -> list[Path]:
-    triplet = sysconfig.get_config_var("MULTIARCH")
-    library = Path("/usr/lib") / triplet / "libseccomp.so.2"
-    return [Path("/usr/bin/unshare"), library]
+    return [Path("/usr/bin/unshare"), seccomp_library()]
 
 
 @functools.lru_cache(maxsize=2)

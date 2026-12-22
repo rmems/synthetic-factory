@@ -25,10 +25,13 @@ else:
     from vset_oracle_exec import run_oracle
 
 
+_RESULT_FD = 1
+
+
 def _emit(payload: dict[str, Any]) -> None:
     # Use the raw stdout object so a suite that rebinds sys.stdout cannot
     # interpose after the grader restores its capture.
-    os.write(1, (json.dumps(payload, sort_keys=True) + "\n").encode("utf-8"))
+    os.write(_RESULT_FD, (json.dumps(payload, sort_keys=True) + "\n").encode("utf-8"))
 
 
 def execute_job(payload: dict[str, Any]) -> dict[str, Any]:
@@ -62,6 +65,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised through the sandbox boundary
+    # Reserve the result pipe before collection can write diagnostics to fd 1.
+    _RESULT_FD = os.dup(1)
+    os.dup2(2, 1)
     sys.excepthook = _report_uncaught
     os._exit(main())
 

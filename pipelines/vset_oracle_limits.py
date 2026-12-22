@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
-from collections.abc import Sequence
 from pathlib import Path
+
+if __package__:
+    from . import _assert_direct_sibling, _expose_package_sibling
+
+    _assert_direct_sibling("vset_oracle_limits")
+else:
+    getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
+        "vset_oracle_limits"
+    )
 
 MEMORY_BYTES = 512 * 1024 * 1024
 MAX_TASKS = 32
@@ -13,7 +22,7 @@ CPU_SECONDS = 30
 MAX_WALL_SECONDS = 120
 
 
-def scope_argv(command: Sequence[str]) -> list[str]:
+def scope_argv() -> list[str]:
     # Scope mode keeps the supervisor's pipes, PID and seccomp descriptor.
     # One CPU across all descendants, bounded by the scope lifetime, plus
     # a hard CPU time limit inherited by each process.
@@ -22,7 +31,7 @@ def scope_argv(command: Sequence[str]) -> list[str]:
         f"--property=MemoryMax={MEMORY_BYTES}", "--property=MemorySwapMax=0",
         "--property=OOMPolicy=kill", f"--property=TasksMax={MAX_TASKS}",
         "--property=CPUQuota=100%", f"--property=RuntimeMaxSec={MAX_WALL_SECONDS}s",
-        sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), *command,
+        sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()),
     ]
 
 
@@ -51,17 +60,27 @@ def _check_scope(scope: Path) -> None:
         raise RuntimeError("oracle cgroup exceeds CPU quota")
 
 
-def _launch(command: list[str]) -> None:
+def _launch() -> None:
     import resource
 
     _check_scope(_current_scope())
     resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    os.execv(command[0], command)
+    # Only the supervisor writes this private descriptor. Do not forward CLI arguments.
+    command = json.load(sys.stdin)
+    if not isinstance(command, list) or not command or not all(isinstance(arg, str) for arg in command):
+        raise ValueError("invalid confinement arguments")
+    if Path(command[0]).name != "bwrap" or not Path(command[0]).is_absolute():
+        raise ValueError("expected absolute bubblewrap path")
+    os.execv(command[0], command)  # nosec B606
+
+
+if __package__:
+    _expose_package_sibling(__name__)
 
 
 if __name__ == "__main__":
     try:
-        _launch(sys.argv[1:])
+        _launch()
     except (OSError, RuntimeError, ValueError) as error:
         raise SystemExit(f"oracle resource limits unavailable: {error}") from error

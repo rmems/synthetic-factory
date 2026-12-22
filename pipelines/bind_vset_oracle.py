@@ -22,7 +22,13 @@ if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("bind_vset_oracle")
-    from .vset_constants import normalize_identity, oracle_module_name, pack_snapshot_hash
+    from .vset_constants import (
+        normalize_identity,
+        oracle_module_name,
+        pack_snapshot_hash,
+        snapshot_excluded,
+    )
+    from .vset_manifest_entry_oracle import is_invalid_or_impossible
     from .vset_oracle_isolated import (
         BOUNDARY_IDENTITY,
         _copy_pack,
@@ -31,13 +37,19 @@ if __package__:  # pragma: no cover - package-child import path
         run_oracle_isolated,
     )
     from .vset_oracle_remote import child_environment
-    from .vset_patch import pre_patches, record_patch
+    from .vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from .vset_record import validate_record
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "bind_vset_oracle"
     )
-    from vset_constants import normalize_identity, oracle_module_name, pack_snapshot_hash
+    from vset_constants import (
+        normalize_identity,
+        oracle_module_name,
+        pack_snapshot_hash,
+        snapshot_excluded,
+    )
+    from vset_manifest_entry_oracle import is_invalid_or_impossible
     from vset_oracle_isolated import (
         BOUNDARY_IDENTITY,
         _copy_pack,
@@ -46,7 +58,7 @@ elif not TYPE_CHECKING:
         run_oracle_isolated,
     )
     from vset_oracle_remote import child_environment
-    from vset_patch import pre_patches, record_patch
+    from vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from vset_record import validate_record
 
 _child_environment = child_environment
@@ -115,12 +127,7 @@ def _declared_suites(value: Any) -> list[str] | None:
 
 
 def _snapshot_covered(relative: str) -> bool:
-    parts = PurePosixPath(relative).parts
-    if not parts:
-        return False
-    if parts[0] in {"tasks", "PACK.json"}:
-        return False
-    return "__pycache__" not in parts
+    return not snapshot_excluded(PurePosixPath(relative).parts)
 
 
 def _require_snapshot_coverage(suites: list[str], snapshot: str) -> None:
@@ -162,6 +169,10 @@ def _require_declared_suites(oracle: Mapping[str, Any]) -> tuple[list[str], list
     hidden = _declared_suites(oracle.get("hidden_tests"))
     if reference is None or hidden is None:
         raise _Unbound("explicit reference_tests and hidden_tests are required")
+    _require(
+        not any(map(in_candidate_source, reference + hidden)),
+        "oracle suites must be outside candidate source (src/)",
+    )
     for suite in (reference, hidden):
         if len({oracle_module_name(path) for path in suite}) != len(suite):
             raise _Unbound("colliding suite module names")
@@ -237,24 +248,30 @@ def _require_executable_task(
         )
     if not isinstance(payload, Mapping):
         return
-    if payload.get("outcome") == "impossible":
+    if payload.get("outcome") == "impossible" or is_invalid_or_impossible(record):
         raise _Unbound("impossible task is not executed", pack_snapshot_hash=snapshot)
 
 
 def _binding_context(
-    record: Any, pack_dir: Path | str | None, oracle_actor: Mapping[str, str]
+    record: Any, pack_dir: Path | str | None, oracle_actor: Mapping[str, str], pack: Path
 ) -> _BindingContext:
     _require_actor(oracle_actor)
     record_map, oracle, env, payload = _record_envelopes(record)
     if isinstance(record_map, Mapping):
         for role in ("task_author", "solver"):
             _role_identity(record_map, role)
-    pack, snapshot = _require_pack(pack_dir, env)
+    source, snapshot = _require_pack(pack_dir, env)
+    _copy_pack(source, pack)
+    _require(pack_snapshot_hash(pack) == snapshot, "copied pack snapshot mismatch")
     try:
         validation_errors = validate_record(record, pack_dir=pack)
     except UnicodeEncodeError as exc:
         raise _Unbound(
             "schema-invalid record contains invalid UTF-8 text", pack_snapshot_hash=snapshot
+        ) from exc
+    except TypeError as exc:
+        raise _Unbound(
+            "schema-invalid records are not executed", validation_error=str(exc)
         ) from exc
     _require(
         not validation_errors,
@@ -267,6 +284,10 @@ def _binding_context(
     patch = _require_patch(record_map, pack, declared, snapshot)
     _require_executable_task(record_map, payload, oracle_actor, snapshot)
     initial = pre_patches(record_map)
+    if record_map.get("record_kind") == "review_remediation_v1" and not initial:
+        raise _Unbound("remediation requires an initial patch", pack_snapshot_hash=snapshot)
+    for state in [*initial, patch]:
+        patch_writes(pack, state, protected=declared)
     pre_patch = initial[0] if initial else None
     return _BindingContext(reference, hidden, pack, snapshot, patch, pre_patch)
 
@@ -310,6 +331,7 @@ def _suite_pair(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]
 
 
 def _oracle_environment_digest() -> str:
+    confined = boundary_environment()
     return _digest_mapping(
         {
             "python": sys.executable,
@@ -318,31 +340,19 @@ def _oracle_environment_digest() -> str:
             "runner": "vset_oracle_isolated.run_oracle_isolated",
             "os_boundary": BOUNDARY_IDENTITY,
             "candidate_execution": "isolated child interpreter inside the oracle OS boundary",
-            "boundary_environment": boundary_environment(),
-            "worker_environment": _child_environment(),
+            "boundary_environment": confined,
+            "worker_environment": _child_environment(confined),
         }
     )
 
 
 def _execute_binding(context: _BindingContext) -> dict[str, Any]:
-    with tempfile.TemporaryDirectory(prefix="vset-bind-snapshot-") as tmp:
-        pack = Path(tmp) / "pack"
-        _copy_pack(context.pack, pack)
-        _require(pack_snapshot_hash(pack) == context.snapshot, "copied pack snapshot mismatch")
-        copied_context = _BindingContext(
-            reference=context.reference,
-            hidden=context.hidden,
-            pack=pack,
-            snapshot=context.snapshot,
-            patch=context.patch,
-            pre_patch=context.pre_patch,
-        )
-        return _execute_snapshot(copied_context)
-
-
-def _execute_snapshot(context: _BindingContext) -> dict[str, Any]:
     before_p2p = _reference_result(context.pack, context.reference, context.pre_patch)
     before_f2p = _hidden_result(context.pack, context.hidden, context.pre_patch)
+    _require(
+        before_p2p["patched_tree_hash"] == before_f2p["patched_tree_hash"],
+        "pre-patch suites executed different worktrees",
+    )
     after_p2p = _reference_result(context.pack, context.reference, context.patch)
     after_f2p = _hidden_result(context.pack, context.hidden, context.patch)
     _require(
@@ -398,21 +408,20 @@ def bind_vset_oracle(
     if isinstance(oracle_actor, Mapping):
         base["oracle_actor"] = dict(oracle_actor)
     try:
-        context = _binding_context(record, pack_dir, oracle_actor)
+        with tempfile.TemporaryDirectory(prefix="vset-bind-snapshot-") as tmp:
+            context = _binding_context(record, pack_dir, oracle_actor, Path(tmp) / "pack")
+            base.update(pack_snapshot_hash=context.snapshot, oracle_actor=dict(oracle_actor))
+            evidence = _execute_binding(context)
+            status, reason = _transition_status(evidence)
     except _Unbound as refusal:
         base.update(refusal.fields)
         base["reason"] = refusal.reason
         return base
-
-    base.update(pack_snapshot_hash=context.snapshot, oracle_actor=dict(oracle_actor))
-    try:
-        evidence = _execute_binding(context)
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, _Unbound) as exc:
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         base["reason"] = f"cannot execute or apply patch: {exc}"
         return base
 
     base.update(evidence)
-    status, reason = _transition_status(evidence)
     base["status_supported"] = status
     if reason is not None:
         base["reason"] = reason

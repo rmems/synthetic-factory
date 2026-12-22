@@ -51,7 +51,7 @@
         "reason_codes": []
       },
       "environment": {
-        "repo_snapshot_hash": "sha256:084bbe13c618843f1caa99aa0f3105041e2fb56caddaeecd85b98818383c8b17",
+        "repo_snapshot_hash": "sha256:49bfcc38f65c83591fea5d6c6c918f279a618c341119380829ad32cd32bad578",
         "task_id": "vset-counter-v1.add-sub",
         "repo_pack_id": "vset-counter-v1"
       },
@@ -89,7 +89,7 @@
         ]
       },
       "environment": {
-        "repo_snapshot_hash": "sha256:084bbe13c618843f1caa99aa0f3105041e2fb56caddaeecd85b98818383c8b17",
+        "repo_snapshot_hash": "sha256:49bfcc38f65c83591fea5d6c6c918f279a618c341119380829ad32cd32bad578",
         "task_id": "vset-counter-v1.impossible-halting",
         "repo_pack_id": "vset-counter-v1"
       },
@@ -99,5 +99,5 @@
       }
     }
   ],
-  "manifest_hash": "sha256:33519c1c9b379c897b7bf3fd482792678e83ec0604bf8b537e9f03dafa33baca"
+  "manifest_hash": "sha256:b1c6eadbd3a109d218c8a8dd7b39e0645f0be95d2d78fb027b8b8b9c9b0fb92c"
 }

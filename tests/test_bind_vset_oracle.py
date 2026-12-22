@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import shutil
 import sys
 import tempfile
@@ -74,20 +75,9 @@ class VSetOracleBinderTests(unittest.TestCase):
     def bind(record: dict, pack=PACK):
         return bind_vset_oracle(record, pack, oracle_actor=ACTOR)
 
-    def assertion_baseline(self):
-        # The pristine fixture has no sub method, which raises an execution error.
-        # An incorrect implementation instead yields a genuine failed assertion.
-        pack = Path(self.enterContext(tempfile.TemporaryDirectory())) / "pack"
-        shutil.copytree(PACK, pack)
-        with (pack / "src/counter.py").open("a", encoding="utf-8") as source:
-            source.write("\n    def sub(self, delta):\n        return self.get()\n")
-        record = self.record()
-        record["environment"]["repo_snapshot_hash"] = binder.pack_snapshot_hash(pack)
-        return record, pack
-
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_patch_proves_f2p_and_p2p_pre_and_post(self) -> None:
-        record, pack = self.assertion_baseline()
+        record, pack = self.record(), PACK
         evidence = self.bind(record, pack)
         self.assertEqual(evidence["schema_version"], "oracle_bind_v1")
         self.assertEqual(evidence["status_supported"], "provisional", evidence)
@@ -109,7 +99,7 @@ class VSetOracleBinderTests(unittest.TestCase):
 
     @unittest.skipUnless(isolated.os_boundary_available(), "bwrap OS boundary unavailable")
     def test_unpatched_pack_does_not_count_as_f2p(self) -> None:
-        record, pack = self.assertion_baseline()
+        record, pack = self.record(), PACK
         record["payload"]["patch"]["files"]["src/counter.py"] = (
             pack / "src" / "counter.py"
         ).read_text(encoding="utf-8")
@@ -117,6 +107,47 @@ class VSetOracleBinderTests(unittest.TestCase):
         self.assertEqual(evidence["status_supported"], "failed")
         self.assertFalse(evidence["fail_to_pass"]["before"]["ok"])
         self.assertFalse(evidence["fail_to_pass"]["after"]["ok"])
+
+    def test_refused_baselines_and_aliases_never_launch(self):
+        for initial in (None, {}, {"files": {}}, {"files": {"src/counter.py": 1}}):
+            record = load_record(ACCEPT / "review-remediation-validated.json")
+            record["payload"]["initial_patch"] = initial
+            with self.subTest(initial=initial), mock.patch.object(binder, "_execute_binding") as execute:
+                self.assertEqual(self.bind(record)["status_supported"], "unbound")
+                execute.assert_not_called()
+        record = self.record()
+        record["payload"]["patch"]["files"]["./src/counter.py"] = ""
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            self.assertIn("duplicate patch destination", self.bind(record)["reason"])
+            execute.assert_not_called()
+
+    def test_curation_impossible_never_launches(self):
+        record = self.record()
+        record["curation"]["reason_codes"] = ["vset.impossible_task"]
+        with mock.patch.object(binder, "_execute_binding") as execute:
+            self.assertEqual(self.bind(record)["status_supported"], "unbound")
+            execute.assert_not_called()
+
+    def test_operator_path_does_not_change_worker_digest(self):
+        before = binder._oracle_environment_digest()
+        with mock.patch.dict(os.environ, PATH="/unrelated"):
+            self.assertEqual(before, binder._oracle_environment_digest())
+
+    def test_unhashable_status_is_refused_before_launch(self) -> None:
+        for status in ([], {}):
+            record = self.record()
+            record["oracle"]["status"] = status
+            with self.subTest(status=status), mock.patch.object(binder, "_execute_binding") as launch:
+                evidence = self.bind(record)
+                self.assertEqual(evidence["status_supported"], "unbound")
+                self.assertIn("oracle.status", evidence["validation_error"])
+                launch.assert_not_called()
+
+    def test_missing_report_fields_are_unbound(self) -> None:
+        with mock.patch.object(binder, "_execute_binding", return_value={}):
+            evidence = self.bind(self.record())
+        self.assertEqual(evidence["status_supported"], "unbound")
+        self.assertIn("pass_to_pass", evidence["reason"])
 
     def test_malformed_record_fails_closed(self) -> None:
         evidence = bind_vset_oracle(None, PACK, oracle_actor=ACTOR)
@@ -240,6 +271,38 @@ class VSetOracleBinderTests(unittest.TestCase):
         self.assertEqual(evidence["status_supported"], "unbound")
         self.assertIn("UTF-8", evidence["reason"])
 
+    def test_candidate_source_cannot_be_a_suite_directory(self) -> None:
+        for key in ("reference_tests", "hidden_tests"):
+            record = self.record()
+            record["oracle"][key] = ["./src/counter.py"]
+            with self.subTest(key=key), mock.patch.object(binder, "run_oracle_isolated") as run:
+                evidence = self.bind(record)
+                run.assert_not_called()
+                self.assertEqual(evidence["status_supported"], "unbound")
+                self.assertIn("outside candidate source", evidence["reason"])
+
+    def test_bytecode_named_directories_survive_every_pack_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pack = root / "input"
+            shutil.copytree(PACK, pack)
+            for suffix in (".pyc", ".pyo"):
+                folder = pack / "assets" / ("sample" + suffix)
+                folder.mkdir(parents=True)
+                (folder / "data.json").write_text("{}")
+                (folder / ("cache" + suffix)).write_bytes(b"bytecode")
+            pin = binder.pack_snapshot_hash(pack)
+            staged = root / "staged"
+            isolated._copy_pack(pack, staged)
+            work = root / "work"
+            oracle_exec._copy_pack(staged, work)
+            for tree in (staged, work):
+                self.assertEqual(binder.pack_snapshot_hash(tree), pin)
+                for suffix in (".pyc", ".pyo"):
+                    folder = tree / "assets" / ("sample" + suffix)
+                    self.assertEqual((folder / "data.json").read_text(), "{}")
+                    self.assertFalse((folder / ("cache" + suffix)).exists())
+
     def test_colliding_suites_never_start_the_oracle(self) -> None:
         for key in ("reference_tests", "hidden_tests"):
             record = self.record()
@@ -308,34 +371,35 @@ class VSetOracleBinderTests(unittest.TestCase):
             execution = oracle_exec.run_oracle(PACK, patch=self.record()["payload"]["patch"])
         self.assertEqual(execution["patched_tree_hash"], observed[0])
 
-    def test_post_patch_tree_mismatch_fails_closed(self) -> None:
+    def test_pre_and_post_patch_tree_mismatch_fails_closed(self) -> None:
         result = {"patched_tree_hash": "sha256:reference"}
         other = {"patched_tree_hash": "sha256:hidden"}
-        with mock.patch.object(binder, "_reference_result", return_value=result), mock.patch.object(
-            binder, "_hidden_result", return_value=other
-        ):
-            evidence = self.bind(self.record())
-        self.assertEqual(evidence["status_supported"], "unbound")
-        self.assertIn("different worktrees", evidence["reason"])
+        for stage, reports in (("pre", [other, result]), ("post", [result, other])):
+            with (
+                self.subTest(stage=stage),
+                mock.patch.object(binder, "_reference_result", return_value=result),
+                mock.patch.object(binder, "_hidden_result", side_effect=reports),
+            ):
+                evidence = self.bind(self.record())
+                self.assertEqual(evidence["status_supported"], "unbound")
+                self.assertIn(f"{stage}-patch suites executed different worktrees", evidence["reason"])
 
     def test_all_suites_use_a_private_verified_pack_copy(self) -> None:
         record = self.record()
-        context = binder._binding_context(record, PACK, ACTOR)
-
-        def execute(snapshot):
-            self.assertNotEqual(snapshot.pack, PACK.resolve())
-            self.assertEqual(binder.pack_snapshot_hash(snapshot.pack), context.snapshot)
-            self.assertTrue(snapshot.pack.is_dir())
-            return {"snapshot": str(snapshot.pack)}
-
-        with mock.patch.object(binder, "_execute_snapshot", side_effect=execute):
-            result = binder._execute_binding(context)
-        self.assertFalse(Path(result["snapshot"]).exists())
+        with (
+            mock.patch.object(binder, "validate_record", wraps=binder.validate_record) as validate,
+            mock.patch.object(binder, "_execute_binding", return_value={}) as execute,
+        ):
+            self.bind(record)
+        pack = execute.call_args.args[0].pack
+        self.assertNotEqual(pack, PACK.resolve())
+        self.assertEqual(pack, validate.call_args.kwargs["pack_dir"])
+        self.assertFalse(pack.exists())
 
     def test_changed_copy_is_rejected_before_execution(self) -> None:
         with mock.patch.object(binder, "pack_snapshot_hash", side_effect=[
             self.record()["environment"]["repo_snapshot_hash"], "sha256:changed"
-        ]), mock.patch.object(binder, "_execute_snapshot") as execute:
+        ]), mock.patch.object(binder, "_execute_binding") as execute:
             evidence = self.bind(self.record())
         execute.assert_not_called()
         self.assertEqual(evidence["status_supported"], "unbound")

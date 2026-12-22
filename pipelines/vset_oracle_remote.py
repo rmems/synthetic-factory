@@ -77,9 +77,14 @@ _CONFINED_JOB = boundary.inside_reviewed_boundary()
 class _Client:
     def __init__(self, proc: subprocess.Popen[str]) -> None:
         self.proc = proc
+        self.protocol_failed = False
 
     def exchange(self, payload: dict[str, object]) -> object:
-        return bridge.exchange(self, payload)
+        try:
+            return bridge.exchange(self, payload)
+        except values.BadWorkerReply:
+            self.protocol_failed = True
+            raise
 
     def do_import(self, name: str) -> object:
         return self.exchange({"op": "import", "name": name})
@@ -177,16 +182,17 @@ def _worker_argv(work: Path) -> list[str]:
     return [sys.executable, *_INTERPRETER_FLAGS, "-c", _WORKER_SOURCE, str(work)]
 
 
-def child_environment() -> dict[str, str]:
+def child_environment(parent: dict[str, str] | None = None) -> dict[str, str]:
     """Keep the worker off the operator environment.
 
     ``-I`` does not drop ordinary variables, and candidate ``src/`` can read
     them. Pass only what the interpreter needs to start.
     """
 
-    env = {"PATH": os.environ.get("PATH", os.defpath)}
-    if os.name == "nt" and "SYSTEMROOT" in os.environ:
-        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    source = os.environ if parent is None else parent
+    env = {"PATH": source.get("PATH", os.defpath)}
+    if os.name == "nt" and "SYSTEMROOT" in source:
+        env["SYSTEMROOT"] = source["SYSTEMROOT"]
     return env
 
 
@@ -370,7 +376,7 @@ class _FrozenLoader(importlib.abc.ExecutionLoader):
 
 
 def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.ModuleType:
-    name = spec["module"] + suffix
+    name = spec["module"].replace(".", "_") + suffix
     name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
@@ -497,7 +503,10 @@ def _grade_open(
     sys.dont_write_bytecode = True
     try:
         hooks = bridge.install_patches(client)
-        return _execute(spec, cases, Path(folder))
+        statuses, text = _execute(spec, cases, Path(folder))
+        if client.protocol_failed:
+            return ["ERROR"] * len(cases), "invalid oracle worker reply"
+        return statuses, text
     finally:
         sys.dont_write_bytecode = previous_bytecode
         _release_grade(hooks, guard, finder, folder)

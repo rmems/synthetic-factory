@@ -63,6 +63,7 @@ class WorkerGuardTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX descriptors")
     def test_no_ready_signal_refuses_even_a_suite_without_candidate_calls(self) -> None:
+        argv = remote._worker_argv(Path.cwd())
         missing = [sys.executable, "-I", "-S", "-c", "pass"]
         with (
             mock.patch.object(remote.boundary, "inside_reviewed_boundary", return_value=True),
@@ -70,5 +71,4 @@ class WorkerGuardTests(unittest.TestCase):
             mock.patch.object(remote, "_contain", return_value=missing),
             self.assertRaisesRegex(OSError, "candidate isolation unavailable"),
         ):
-            proc = remote._start_child(remote._worker_argv(Path.cwd()))
-            remote._stop(proc)
+            remote._start_child(argv)

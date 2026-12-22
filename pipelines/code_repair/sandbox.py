@@ -10,7 +10,6 @@ private tmp, seccomp, unprivileged user) or the run is refused.
 
 from __future__ import annotations
 
-import ctypes
 import functools
 import os
 import shutil
@@ -27,7 +26,7 @@ from . import _sandbox as landlock
 from . import source_policy as sp
 from . import vocabulary as cv
 from ._contract import bind_import_twin
-from .runtime_mounts import runtime_mounts
+from .runtime_mounts import runtime_mounts, seccomp_library
 
 IDENTITY_RLIMITS_ONLY = "rlimits-only"
 IDENTITY_BWRAP = "bwrap-ro-netns-v1"
@@ -221,13 +220,14 @@ def refuse_unisolated_execution(
     )
 
 
-def missing_prerequisites() -> tuple[str, ...]:
+def missing_prerequisites(*, oracle: bool = False) -> tuple[str, ...]:
     """Report independent kernel and userspace requirements before any job."""
     missing = []
     if not landlock.available():
         missing.append(f"Landlock ABI >= {landlock.MIN_ABI}")
     try:
-        ctypes.CDLL("libseccomp.so.2")
+        if oracle:
+            seccomp_library()
     except OSError:
         missing.append("libseccomp.so.2")
     return tuple(missing)
@@ -245,7 +245,7 @@ def _probe_boundary() -> bool:
     try:
         with tempfile.TemporaryDirectory(prefix="os-probe-") as tmp:
             return _probe_interpreter(Path(tmp))
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError, cv.RepairRefusal):
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return False
 
 
@@ -259,7 +259,8 @@ def _probe_interpreter(root: Path) -> bool:
     command = [sys.executable, "-I", "-S", "-B", "-c", probe]
     confined = _bwrap_confinement(command, root, {})
     try:
-        completed = subprocess.run(
+        # Only the fixed interpreter probe and trusted mounts enter this argv.
+        completed = subprocess.run(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
             confined.argv, pass_fds=confined.pass_fds, check=False, capture_output=True, timeout=5,
         )
         return completed.returncode == 0

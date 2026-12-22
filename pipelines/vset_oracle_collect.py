@@ -98,7 +98,8 @@ def _load_ids(spec: dict[str, str], path: Path) -> set[str]:
 
 def _imported_ids(spec: dict[str, str], path: Path) -> set[str]:
     name = spec["module"]
-    fullname = f"{name}__siblings.{name}"
+    internal = name.replace(".", "_")
+    fullname = f"{internal}__siblings.{internal}"
     module_spec = importlib.util.spec_from_file_location(fullname, path)
     if module_spec is None:
         raise VSetValidationError(
@@ -145,7 +146,7 @@ def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
     temp = _write_sources(sources)
     folder = temp.name
     before = set(sys.modules)
-    local = {Path(name).stem for name in sources} | {spec["module"] + "__siblings"}
+    local = {Path(name).stem for name in sources} | {spec["module"].replace(".", "_") + "__siblings"}
     finder = _StubFinder(local)
     sys.meta_path.insert(0, finder)
     sys.path.insert(0, folder)

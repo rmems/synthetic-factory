@@ -8,8 +8,9 @@ real file, and must never overwrite a declared oracle test module.
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -35,13 +36,17 @@ def illegal_work_relative(relative: Any) -> bool:
     return not candidate.parts and relative in {".", ""}
 
 
+def in_candidate_source(relative: str) -> bool:
+    """The root src tree belongs exclusively to candidate code."""
+    return Path("src") in Path(relative).parents
+
+
 def _illegal_patch_path(relative: Any) -> bool:
     if illegal_work_relative(relative):
         return True
-    candidate = Path(relative)
     # Candidate patches may only rewrite application source. Suite trees,
     # pack metadata, and root-level modules are oracle-owned.
-    return candidate.parts[0] != "src"
+    return not in_candidate_source(relative)
 
 
 def _patch_path_key(relative: str) -> str:
@@ -78,31 +83,35 @@ def _check_patch_write(relative: Any, contents: Any, protected: frozenset[str]) 
         raise VSetValidationError(ERR_PAYLOAD_INVALID, f"patch file {relative} must be a string")
 
 
-def _write_patch_file(
-    work: Path, relative: Any, contents: Any, protected: frozenset[str]
-) -> None:
-    _check_patch_write(relative, contents, protected)
-    dest = _resolve_patch_dest(work, relative)
-    try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(contents, encoding="utf-8")
-    except OSError as exc:
-        raise VSetValidationError(
-            ERR_PAYLOAD_INVALID, f"cannot write patch file {relative!r}: {exc}"
-        ) from exc
-
-
-def apply_patch(
+def patch_writes(
     work: Path, patch: Any, *, protected: Iterable[str] = ()
-) -> None:
+) -> dict[Path, str]:
+    """Resolve the complete write set before serialization or any file writes."""
     if not isinstance(patch, Mapping):
         raise VSetValidationError(ERR_PAYLOAD_INVALID, "patch must be an object")
     files = patch.get("files")
     if not isinstance(files, Mapping) or not files:
         raise VSetValidationError(ERR_PAYLOAD_INVALID, "patch.files must be a non-empty object")
     protected_keys = frozenset(_patch_path_key(item) for item in protected)
+    writes: dict[Path, str] = {}
     for relative, contents in files.items():
-        _write_patch_file(work, relative, contents, protected_keys)
+        _check_patch_write(relative, contents, protected_keys)
+        dest = _resolve_patch_dest(work, relative)
+        if dest in writes:
+            raise VSetValidationError(ERR_PAYLOAD_INVALID, "duplicate patch destination")
+        writes[dest] = contents
+    return writes
+
+
+def apply_patch(work: Path, patch: Any, *, protected: Iterable[str] = ()) -> None:
+    for dest, contents in patch_writes(work, patch, protected=protected).items():
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(contents, encoding="utf-8")
+        except OSError as exc:
+            raise VSetValidationError(
+                ERR_PAYLOAD_INVALID, f"cannot write patch file {dest.name!r}: {exc}"
+            ) from exc
 
 
 def _kind_patch(kind: Any, payload: Mapping[str, Any]) -> Any:

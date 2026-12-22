@@ -34,10 +34,9 @@ if __package__:  # pragma: no cover - package-child import path
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
-        copy_bounded_pack,
-        require_bounded_pack,
     )
     from .vset_oracle_boundary import BOUNDARY_IDENTITY
+    from .vset_pack_io import copy_bounded_pack, require_bounded_pack
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_isolated"
@@ -47,10 +46,9 @@ elif not TYPE_CHECKING:
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         VSetValidationError,
-        copy_bounded_pack,
-        require_bounded_pack,
     )
     from vset_oracle_boundary import BOUNDARY_IDENTITY
+    from vset_pack_io import copy_bounded_pack, require_bounded_pack
 
 MAX_STDOUT_BYTES = 4 * 1024 * 1024
 DEFAULT_TIMEOUT_S = float(limits.MAX_WALL_SECONDS)
@@ -105,6 +103,9 @@ def _copy_pack(pack_dir: Path, destination: Path) -> None:
 
 def _boundary() -> Any:
     try:
+        missing = os_sandbox.missing_prerequisites(oracle=True)
+        if missing:
+            raise OSError(", ".join(missing))
         return os_sandbox.Isolation.os_boundary()
     except Exception as exc:
         raise VSetValidationError(
@@ -115,7 +116,11 @@ def _boundary() -> Any:
 def os_boundary_available() -> bool:
     """Whether the reviewed boundary can start on this machine."""
 
-    return os_sandbox.os_boundary_available() and _probe_error() is None
+    return (
+        not os_sandbox.missing_prerequisites(oracle=True)
+        and os_sandbox.os_boundary_available()
+        and _probe_error() is None
+    )
 
 
 @functools.lru_cache(maxsize=1)
@@ -256,19 +261,22 @@ def _spawn_confined(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot prepare isolated oracle: {exc}"
         ) from exc
     try:
-        # The argv is a fixed interpreter/script list assembled here; no shell is enabled.
-        return subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            limits.scope_argv(confined.argv),
-            env={
-                key: os.environ[key]
-                for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
-                if key in os.environ
-            },
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            pass_fds=confined.pass_fds,
-        )
+        with tempfile.TemporaryFile() as launch:
+            launch.write(json.dumps(confined.argv).encode())
+            launch.seek(0)
+            # The argv is a fixed interpreter/script list assembled here; no shell is enabled.
+            return subprocess.Popen(  # nosec B603  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+                limits.scope_argv(),
+                env={
+                    key: os.environ[key]
+                    for key in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+                    if key in os.environ
+                },
+                stdin=launch,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                pass_fds=confined.pass_fds,
+            )
     except (OSError, subprocess.SubprocessError) as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH, f"cannot start isolated oracle: {exc}"
@@ -377,9 +385,9 @@ def run_oracle_isolated(
             "reference_tests": list(reference_tests),
             "hidden_suite": hidden_suite,
         }
-        job_input = _write_job(root, payload)
+        _write_job(root, payload)
         guard = runtime / "vset_oracle_worker_guard.py"
-        argv = [sys.executable, "-I", "-S", "-B", str(guard), str(job_input)]
+        argv = [sys.executable, "-I", "-S", "-B", str(guard)]
         completed = _run_confined(argv, root, DEFAULT_TIMEOUT_S)
         return _completed_result(completed)
 

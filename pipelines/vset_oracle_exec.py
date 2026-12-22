@@ -13,7 +13,6 @@ restored suite files ran and passed.
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import shutil
 import sys
@@ -34,7 +33,6 @@ if __package__:  # pragma: no cover - package-child import path
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
-        copy_bounded_pack,
         oracle_module_name,
         pack_snapshot_hash,
     )
@@ -62,7 +60,8 @@ if __package__:  # pragma: no cover - package-child import path
         src_names as _src_names,
     )
     from .vset_oracle_route import routed_names as _routed_names
-    from .vset_patch import apply_patch, escapes_work, illegal_work_relative
+    from .vset_pack_io import copy_bounded_pack, tree_digest
+    from .vset_patch import apply_patch, escapes_work, illegal_work_relative, in_candidate_source
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_exec"
@@ -74,7 +73,6 @@ elif not TYPE_CHECKING:
         _canonical_json,
         _mapping_or_empty,
         _sha256_text,
-        copy_bounded_pack,
         oracle_module_name,
         pack_snapshot_hash,
     )
@@ -102,7 +100,8 @@ elif not TYPE_CHECKING:
         src_names as _src_names,
     )
     from vset_oracle_route import routed_names as _routed_names
-    from vset_patch import apply_patch, escapes_work, illegal_work_relative
+    from vset_pack_io import copy_bounded_pack, tree_digest
+    from vset_patch import apply_patch, escapes_work, illegal_work_relative, in_candidate_source
 
 
 def _resolve_under_work(work: Path, relative: str, *, code: str) -> Path:
@@ -171,6 +170,11 @@ def _load_suite(path: Path, relative: str) -> unittest.TestSuite:
 
 
 def _prepare_module(work: Path, pack_dir: Path, relative: str) -> tuple[dict[str, str], list[str]]:
+    # Restoring a suite replaces its sibling modules with pristine copies.
+    if illegal_work_relative(relative) or in_candidate_source(relative):
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, f"illegal oracle suite path {relative!r}"
+        )
     _restore_suite_dir(pack_dir, work, relative)
     _restore_oracle_file(pack_dir, work, relative)
     module_name = oracle_module_name(relative)
@@ -222,6 +226,8 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
     graded_tree_hash = _tree_hash(work)
     try:
         result = _grade_suite(work, modules, expected, (sources, routed))
+        if _tree_hash(work) != graded_tree_hash:
+            raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "oracle input tree changed")
         result["graded_tree_hash"] = graded_tree_hash
         return result
     finally:
@@ -276,13 +282,7 @@ def _hidden_report(work: Path, pack_dir: Path, hidden_list: list[str]):
 
 
 def _tree_hash(root: Path) -> str:
-    rows = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        rows.append(f"{path.relative_to(root).as_posix()}:sha256:{digest}")
-    return _sha256_text("\n".join(rows))
+    return tree_digest(root, staged=True)
 
 
 def _oracle_report(

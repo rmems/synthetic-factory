@@ -31,6 +31,23 @@ class OracleExecutionTests(unittest.TestCase):
             with self.assertRaisesRegex(vset.VSetValidationError, "colliding suite"):
                 vset.run_oracle(pack, reference_tests=paths)
 
+    def test_suite_restoration_cannot_replace_patched_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "pack"
+            shutil.copytree(PACK, pack)
+            (pack / "src/reference.py").write_text(
+                "import counter, unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_value(self): self.assertEqual(counter.VALUE, 0)\n"
+            )
+            (pack / "src/counter.py").write_text("VALUE = 0\n")
+            with self.assertRaisesRegex(vset.VSetValidationError, "illegal oracle suite path"):
+                vset.run_oracle(
+                    pack,
+                    patch={"files": {"src/counter.py": "VALUE = 1\n"}},
+                    reference_tests=["src/reference.py"],
+                )
+
     def test_constructor_error_is_a_validation_result(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp) / "pack"
@@ -233,7 +250,25 @@ class OracleExecutionTests(unittest.TestCase):
                 reference_tests=[],
                 hidden_suite={"tests": ["tests/hidden.py"], "fail_first": [None]},
             )
-        self.assertNotEqual(report["hidden"]["graded_tree_hash"], report["patched_tree_hash"])
+        self.assertEqual(report["hidden"]["graded_tree_hash"], report["patched_tree_hash"])
+
+    def test_module_writes_do_not_change_later_candidate_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "pack"
+            shutil.copytree(PACK, pack)
+            (pack / "src/state.txt").write_text("original")
+            (pack / "src/counter.py").write_text(
+                "from pathlib import Path\nstate = Path('src/state.txt')\n"
+                "value = state.read_text()\nstate.write_text('changed')\n"
+            )
+            modules = ["tests/first.py", "tests/second.py"]
+            for name in modules:
+                (pack / name).write_text(
+                    "import unittest, counter\nclass T(unittest.TestCase):\n"
+                    "    def test_state(self): self.assertEqual(counter.value, 'original')\n"
+                )
+            report = vset.run_oracle(pack, reference_tests=modules)
+        self.assertTrue(report["reference"]["ok"], report)
 
     def test_suite_import_system_exit_is_error_not_abort(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
