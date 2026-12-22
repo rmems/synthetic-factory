@@ -60,5 +60,9 @@ account for a shortfall between requested and produced candidates.
 
 The default `verify_hf_release.py` run (`DEFAULT_REPOS`) must pass against what
 is published today, so a code-repair release joins it only once its published
-card passes. `rmems/python-function-repair-20261006` is checked on request
-until its card-only Hub fix for #420 merges.
+card passes. At the current repository revision,
+`rmems/python-function-repair-20261006` is still checked on request. Its pinned
+published card now states the partial coverage (97 of 132 passed, 35 not replayed);
+see [published artifact evidence](published-artifact-evidence.md#python-repair-source-permission-replay)
+for the inspected revision and receipts. This card correction does not add the
+release to `DEFAULT_REPOS` or establish fresh replay or training readiness.
