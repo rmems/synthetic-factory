@@ -31,6 +31,12 @@ class RelativeSuiteTests(unittest.TestCase):
                          "vset_oracle_tests_relative.RelativeTests.test_answer")
         self.assertFalse([name for name in set(sys.modules) - before if "__siblings" in name])
 
+    def test_already_published_ids_are_unchanged(self):
+        stable = "vset_oracle_tests_relative.RelativeTests.test_answer"
+        suite = SUITE.replace("    def test_answer", f"    def id(self): return {stable!r}\n    def test_answer")
+        report = reference_report("relative.py", {"tests/relative.py": suite, "tests/helper.py": "ANSWER = 42"})
+        self.assertTrue(report["reference"]["ok"], report)
+
     def test_dotted_directory_preserves_published_id(self):
         report = reference_report("v1.0/check.py", {
             "tests/v1.0/helper.py": "ANSWER = 42\n",

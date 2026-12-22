@@ -303,7 +303,7 @@ class CorpusAudit(AuditAxes):
         self._observe_admitted(_AdmissionRoute("code_repair", obj, where, factory, bucket))
 
     @staticmethod
-    def _admission_lane(lane, obj):
+    def _admission_lane(lane, obj, *, archived=False):
         """The eligibility callable, error type, and record id of one lane."""
         if lane == "oracle":
             if __package__:
@@ -322,12 +322,12 @@ class CorpusAudit(AuditAxes):
                 )
             return natural_eligibility, error_type, obj.get("id")
         if __package__:
-            from .code_repair.admission import natural_eligibility
+            from .code_repair.admission import natural_eligibility, replay_eligibility
             from .code_repair.source_policy import SourcePolicyError as error_type
         else:
-            from code_repair.admission import natural_eligibility
+            from code_repair.admission import natural_eligibility, replay_eligibility
             from code_repair.source_policy import SourcePolicyError as error_type
-        return natural_eligibility, error_type, obj["id"]
+        return (replay_eligibility if archived else natural_eligibility), error_type, obj["id"]
 
     def _observe_admitted(self, route):
         """Shared accounting once a registry admission lane is chosen."""
@@ -340,11 +340,14 @@ class CorpusAudit(AuditAxes):
             if route.lane == "oracle"
             else (self.code_repair, self.code_repair_reasons)
         )
-        eligibility_of, error_type, checked_id = self._admission_lane(route.lane, route.obj)
+        authority = self.rights_audit.registry
+        archived = authority is not None and archived_registry(authority.sha256)
+        eligibility_of, error_type, checked_id = self._admission_lane(route.lane, route.obj, archived=archived)
         self.kinds[route.lane] += 1
         route.bucket["by_kind"][route.lane] += 1
         ledger["records"] += 1
-        row = default_registry().by_path_id.get(route.factory)
+        registry = authority if archived and route.lane == "code_repair" else default_registry()
+        row = registry.by_path_id.get(route.factory)
         try:
             eligible, reasons = eligibility_of(route.obj, row)
         except error_type as exc:
@@ -353,8 +356,7 @@ class CorpusAudit(AuditAxes):
             return
         self._observe_identity(route.obj, checked_id, route.where)
         self._observe_duplicate(route.obj, route.where)
-        authority = self.rights_audit.registry
-        if authority is not None and archived_registry(authority.sha256):
+        if archived:
             eligible = False
             reasons = (*reasons, "archived authority is research-only")
         if not eligible:

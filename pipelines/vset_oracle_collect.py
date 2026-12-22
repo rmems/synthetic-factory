@@ -119,7 +119,8 @@ def _imported_ids(spec: dict[str, str], path: Path) -> set[str]:
     module_spec.loader.exec_module(module)
     found: list[str] = []
     _walk(unittest.defaultTestLoader.loadTestsFromModule(module), found)
-    return {name + "." + item.removeprefix(fullname + ".") for item in found}
+    prefix = fullname + "."
+    return {name + "." + item[len(prefix):] if item.startswith(prefix) else item for item in found}
 
 
 def _drop_new(before: set[str]) -> None:
@@ -177,7 +178,12 @@ def require_match(
 ) -> None:
     """Refuse a suite whose source walk and unittest collection disagree."""
 
-    if _collect(spec, sources) == _declared(spec, expected):
+    collected = _collect(spec, sources)
+    if expected and not collected:
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, f"declared test module {spec['relative']} has no tests"
+        )
+    if collected == _declared(spec, expected):
         return
     raise VSetValidationError(
         ERR_ORACLE_EXECUTION_MISMATCH,

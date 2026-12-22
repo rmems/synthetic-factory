@@ -47,6 +47,15 @@ class ProceduralIntegrationTests(unittest.TestCase):
             replay = ci.replay_identity_mapping(before.mapping, registry)
             self.assertEqual(replay.mapping, before.mapping)
             self.assertFalse(rights_record.training_export_blockers(replay.mapping["rights"])[0])
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "FACTORY-REGISTRY.json").write_bytes(registry.raw_bytes)
+                (root / "IDENTITY-MANIFEST.json").write_text(ci.canonical_json([replay.mapping]))
+                (root / path).parent.mkdir(parents=True)
+                (root / path).write_text(ci.canonical_json(replay.record) + "\n")
+                report = audit_run(root)
+                self.assertEqual(report["code_repair"]["evidence_only_records"], 1)
+                self.assertEqual(report["code_repair"]["invalid_records"], 0)
             with self.assertRaises(source_policy.SourcePolicyError):
                 admission.natural_eligibility(self.records[0], self.row)
 

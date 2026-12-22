@@ -82,6 +82,9 @@ def runtime_mounts(worker: bool) -> tuple[str, ...]:
     args: list[str] = []
     for path in sorted(paths):
         args.extend(("--ro-bind", str(path.resolve(strict=True)), str(path)))
+    if worker:
+        # The empty root has no host ld.so.cache. Give the bootstrap a fixed alias.
+        args.extend(("--ro-bind", str(seccomp_library().resolve(strict=True)), "/libseccomp.so.2"))
     return tuple(args)
 
 

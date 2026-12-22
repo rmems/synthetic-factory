@@ -28,6 +28,7 @@ if __package__:  # pragma: no cover - package-child import path
     )
     from .vset_oracle_collect import require_match as _require_match
     from .vset_oracle_layout import drop_added_src, src_names
+    from .vset_oracle_pathguard import staged_tree
     from .vset_oracle_remote import grade_cases as _grade_cases
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
@@ -41,6 +42,7 @@ elif not TYPE_CHECKING:
     )
     from vset_oracle_collect import require_match as _require_match
     from vset_oracle_layout import drop_added_src, src_names
+    from vset_oracle_pathguard import staged_tree
     from vset_oracle_remote import grade_cases as _grade_cases
 
 _CAPTURE_LIMIT = 4000
@@ -172,9 +174,10 @@ def grade_suite(
         cases = [_class_and_method(test_id, spec["module"]) for test_id in ids]
         with tempfile.TemporaryDirectory(prefix="vset-module-") as tmp:
             scratch = shutil.copytree(work, Path(tmp) / "work", symlinks=True)
-            statuses, text = _grade_cases(
-                scratch, spec, cases, (sources[spec["folder"]], routed)
-            )
+            with staged_tree(scratch):
+                statuses, text = _grade_cases(
+                    scratch, spec, cases, (sources[spec["folder"]], routed)
+                )
             drop_added_src(scratch, present)
         _record_group(rows, ids, statuses)
         captured.append(text)

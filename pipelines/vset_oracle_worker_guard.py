@@ -124,7 +124,7 @@ def _filter(lib: ctypes.CDLL) -> None:
 def restrict(work: str, ready_fd: int) -> None:
     if (os.getpid(), os.geteuid(), os.getegid()) != (1, _WORKER_ID, _WORKER_ID):
         raise OSError("candidate namespace was not established")
-    lib = ctypes.CDLL("libseccomp.so.2")
+    lib = ctypes.CDLL("/libseccomp.so.2")
     _landlock(_LANDLOCK_ABI3, _READ_ONLY, _runtime_dirs() | {work})
     _filter(lib)
     if ready_fd >= 0:

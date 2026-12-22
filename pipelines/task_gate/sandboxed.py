@@ -131,7 +131,10 @@ class SandboxedHarness:
         isolation: Any = None,
     ) -> None:
         self.timeout_s = checked_timeout(timeout_s)
-        self.python = python or sys.executable
+        # Only the supervisor's runtime and dependencies are in the mount inventory.
+        if python and Path(python).resolve() != Path(sys.executable).resolve():
+            raise _refuse("sandbox requires the supervisor's Python interpreter")
+        self.python = sys.executable
         self.isolation = _os_boundary(isolation)
         self._files = _child_bytes()
         self.child_sha256 = _bundle_sha256(self._files)
@@ -154,7 +157,7 @@ class SandboxedHarness:
         if plan.outcome:  # decided from the text alone; no program code runs
             return HarnessResult(plan.outcome, detail=plan.detail)
         with tempfile.TemporaryDirectory(prefix="task-gate-sbx-") as tmp:
-            workdir = Path(tmp)
+            workdir = Path(tmp).resolve(strict=True)
             workdir.joinpath("program.py").write_text(plan.text, encoding="utf-8")
             for name, payload in self._files.items():
                 workdir.joinpath(name).write_bytes(payload)

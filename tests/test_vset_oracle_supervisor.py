@@ -116,6 +116,27 @@ class T(unittest.TestCase):
 """
         self.assertTrue(self._run(suite)["reference"]["ok"])
 
+    def test_passing_module_does_not_cover_an_empty_declared_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp)
+            (pack / "src").mkdir()
+            (pack / "tests").mkdir()
+            (pack / "tests/a.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): pass\n"
+            )
+            (pack / "tests/b.py").write_text("import unittest\n")
+            with self.assertRaisesRegex(job.VSetValidationError, "tests/b.py has no tests"):
+                job.run_oracle(pack, reference_tests=["tests/a.py", "tests/b.py"])
+
+    def test_grader_temporary_files_under_an_import_root_are_accounted_for(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(tempfile, "tempdir", tmp),
+            mock.patch.object(sys, "path", [*sys.path, tmp]),
+        ):
+            report = self._grade("def value(): return 2", "self.assertEqual(m.value(), 2)")
+            self.assertTrue(report["reference"]["ok"], report)
+
     def test_early_stop_cannot_credit_unstarted_cases(self) -> None:
         suite = """import unittest
 class T(unittest.TestCase):

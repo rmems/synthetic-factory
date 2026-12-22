@@ -7,6 +7,7 @@ so the two files do not import each other at module scope.
 from __future__ import annotations
 
 import sys
+from importlib import import_module
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -18,27 +19,16 @@ else:
     )
 
 if __package__:
-    from .vset_oracle_rebuild import live_collaborator
+    from .vset_oracle_rebuild import live_collaborator, value_runtime
 else:
-    from vset_oracle_rebuild import live_collaborator
-
-
-def _values():
-    # vset_oracle_values imports the codec, which imports this module.
-    if __package__:
-        from . import vset_oracle_values as values
-    else:
-        import vset_oracle_values as values
-    return values
+    from vset_oracle_rebuild import live_collaborator, value_runtime
 
 
 def _codec():
-    # vset_oracle_codec imports this module. A top-level import would cycle.
+    # Resolve after the codec finishes importing this module.
     if __package__:
-        from . import vset_oracle_codec as codec
-    else:
-        import vset_oracle_codec as codec
-    return codec
+        return import_module(".vset_oracle_codec", __package__)
+    return import_module("vset_oracle_codec")
 
 
 class _Unplain:
@@ -49,12 +39,8 @@ _UNPLAIN = _Unplain()
 
 
 def _plain_field(value: object) -> object:
-    codec = _codec()
-    if codec._plain(value):
-        return value
-    if isinstance(value, tuple):
-        if value.__class__ is tuple:
-            return codec._encode_tuple(value)
+    if value is None or type(value) in {bool, int, float, str, tuple}:
+        return _codec().encode(value)
     return _UNPLAIN
 
 
@@ -146,13 +132,13 @@ def receive(client: object, proc: object, ops: tuple[object, object, object, obj
     while True:
         reply = read_reply(stdout)  # type: ignore[operator]
         if not isinstance(reply, dict):
-            return _values().interpret_response(client, reply)
+            return value_runtime().interpret_response(client, reply)
         if relay(reply):  # type: ignore[operator]
             continue
         if reply.get("kind") == "callback":
             send(proc, answer(client, reply))  # type: ignore[operator]
             continue
-        return _values().interpret_response(client, reply)
+        return value_runtime().interpret_response(client, reply)
 
 
 def data_record(value: object) -> dict[str, object] | None:

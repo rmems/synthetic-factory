@@ -12,8 +12,9 @@ from __future__ import annotations
 import hashlib
 import importlib.machinery
 import sys
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
 if __package__:  # pragma: no cover - package-child import path
@@ -40,6 +41,7 @@ snapshot = pathsnap.snapshot
 class _ImportState:
     baseline: dict[str, Stamp] | None = None
     grade_seen: dict[str, Stamp] | None = None
+    staged: dict[str, Stamp] = field(default_factory=dict)
 
 
 _state = _ImportState()
@@ -164,9 +166,20 @@ def grade_view(folder: str) -> dict[str, Stamp]:
     return _state.grade_seen
 
 
+@contextmanager
+def staged_tree(root: Path) -> Iterator[None]:
+    """Account for grader copies in drift checks without authorizing imports."""
+    previous = _state.staged
+    _state.staged = include_tree(previous, root)
+    try:
+        yield
+    finally:
+        _state.staged = previous
+
+
 def drift_since_baseline() -> str:
     if _state.baseline is not None:
-        return drift(_state.baseline)
+        return drift({**_state.baseline, **_state.staged})
     if _state.grade_seen is None:
         return ""
     return drift(_state.grade_seen)

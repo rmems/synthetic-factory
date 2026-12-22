@@ -511,6 +511,11 @@ class ChildInProcess(unittest.TestCase):
 
 
 class Refusal(unittest.TestCase):
+    def test_unmounted_interpreter_is_refused_before_launch(self):
+        with self.assertRaisesRegex(cv.GateRefusal, "supervisor"):
+            sandboxed.SandboxedHarness(python="/nonexistent/alternate-python")
+
+
     def test_a_sandbox_whose_child_never_attests_still_refuses(self):
         fake = sandboxed.SandboxedHarness(5, isolation=FakeIsolation([sys.executable, "-c", "pass"]))
         self.assertEqual(refused(fake.run, PROGRAM, "f"), cv.REFUSE_HARNESS_UNAVAILABLE)

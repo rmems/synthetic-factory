@@ -31,6 +31,7 @@ if __package__:
     from . import curate_identity_checks as _identity_checks
     from . import curate_identity_json as _identity_json
     from . import curate_identity_registry as _identity_registry
+    from .curate_parity_policy import REGISTRY_HISTORY
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "curate_identity_writer"
@@ -38,6 +39,7 @@ else:
     import curate_identity_checks as _identity_checks
     import curate_identity_json as _identity_json
     import curate_identity_registry as _identity_registry
+    from curate_parity_policy import REGISTRY_HISTORY
 
 IdentityCurationError = _identity_json.IdentityCurationError
 
@@ -119,6 +121,8 @@ def ensure_output_directory(
 
 
 def _require_writer_registry(registry) -> None:
+    if registry.sha256 in REGISTRY_HISTORY:
+        _fail(IdentityCurationError("historical registries are replay-only"))
     supported = {HOSTED_REGISTRY_SCHEMA_VERSION, REGISTRY_SCHEMA_VERSION}
     if registry.schema_version not in supported:
         _fail(IdentityCurationError(

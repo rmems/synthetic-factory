@@ -223,7 +223,8 @@ def _run_modules(work: Path, pack_dir: Path, relatives: Iterable[str]) -> dict[s
     present = _src_names(work)
     graded_tree_hash = _tree_hash(work)
     try:
-        result = _grade_suite(work, modules, expected, (sources, routed))
+        with pathguard.staged_tree(work):
+            result = _grade_suite(work, modules, expected, (sources, routed))
         if _tree_hash(work) != graded_tree_hash:
             raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, "oracle input tree changed")
         result["graded_tree_hash"] = graded_tree_hash
@@ -345,14 +346,15 @@ def run_oracle(
     previous = None
     try:
         with tempfile.TemporaryDirectory(prefix="vset-oracle-") as tmp:
-            work = Path(tmp) / "pack"
-            _copy_pack(pack_dir, work)
-            _freeze_without_bytecode(work)
+            snapshot = Path(tmp) / "pristine"
+            _copy_pack(pack_dir, snapshot)
+            work = shutil.copytree(snapshot, Path(tmp) / "pack")
+            _freeze_without_bytecode(snapshot)
             seen = pathguard.snapshot()
             previous = pathguard.bind_baseline(seen)
             report = _oracle_report(
                 work,
-                pack_dir,
+                snapshot,
                 {
                     "patch": patch,
                     "plan": plan,
@@ -361,8 +363,8 @@ def run_oracle(
                     "protected": protected,
                 },
             )
-            _reject_import_drift(seen)
-            return report
+        _reject_import_drift(seen)
+        return report
     finally:
         pathguard.restore_baseline(previous)
         _clear_pack()

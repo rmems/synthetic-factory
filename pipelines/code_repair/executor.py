@@ -221,7 +221,7 @@ class Executor:
 
     def run(self, job: Job) -> PhaseReport:
         _utf8_compatible_source(job.module_text)
-        workdir = Path(tempfile.mkdtemp(prefix="code-repair-"))
+        workdir = Path(tempfile.mkdtemp(prefix="code-repair-")).resolve(strict=True)
         try:
             program = workdir / cv.PROGRAM_FILENAME
             program.write_text(job.module_text, encoding="utf-8", newline="\n")

@@ -356,6 +356,16 @@ class HistoricalParityPolicyTests(unittest.TestCase):
             with self.assertRaises(policy.ParityPolicyError):
                 parity.admit(record, identity.default_registry().by_path_id[factory])
 
+    def test_archive_cannot_authorize_a_new_identity_tree(self):
+        cases, _ = published_cases()
+        registry = parity_replay.replay_registry(cases[0]["mapping"])
+        with tempfile.TemporaryDirectory() as tmp:
+            source, dest = Path(tmp) / "source", Path(tmp) / "output"
+            source.mkdir()
+            with self.assertRaisesRegex(identity.IdentityCurationError, "replay-only"):
+                identity.write_run(source, dest, registry=registry)
+            self.assertFalse(dest.exists())
+
     def test_nonparity_replay_keeps_the_sealed_registry(self):
         for cases in published_cases():
             registry = cases[0]["mapping"]["registry"]
