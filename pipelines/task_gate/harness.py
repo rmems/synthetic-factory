@@ -24,7 +24,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json
@@ -84,12 +84,10 @@ def _report_of(raw: bytes) -> HarnessResult:
     return _result_of(report)
 
 
-def _both_counts(attempted: object, failed: object) -> bool:
-    return is_count(attempted) and is_count(failed)
-
-
-def _counts_are_sound(attempted: object, failed: object) -> bool:
-    return _both_counts(attempted, failed) and failed <= attempted
+def _counts(attempted: object, failed: object) -> tuple[int, int] | None:
+    if not is_count(attempted) or not is_count(failed):
+        return None
+    return (attempted, failed) if failed <= attempted else None
 
 
 def _detail_of(report: dict) -> str:
@@ -97,7 +95,7 @@ def _detail_of(report: dict) -> str:
     return detail if isinstance(detail, str) else ""
 
 
-def _is_protocol_report(report: object) -> bool:
+def _is_protocol_report(report: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(report, dict) and report.get("protocol") == cv.HARNESS_PROTOCOL
 
 
@@ -107,9 +105,10 @@ def _result_of(report: object) -> HarnessResult:
     detail = _detail_of(report)
     if report.get("outcome") == "load_error":
         return HarnessResult(cv.OUTCOME_LOAD_ERROR, detail=detail)
-    attempted, failed = report.get("attempted"), report.get("failed")
-    if report.get("outcome") != "ran" or not _counts_are_sound(attempted, failed):
+    counts = _counts(report.get("attempted"), report.get("failed"))
+    if report.get("outcome") != "ran" or counts is None:
         return HarnessResult(cv.OUTCOME_CRASHED, detail=detail or "report_shape")
+    attempted, failed = counts
     return HarnessResult(
         cv.OUTCOME_FAILED if failed else cv.OUTCOME_PASSED, attempted, failed, detail,
     )
@@ -172,7 +171,7 @@ class SubprocessHarness:
         selfcheck(self)
 
 
-def _timeout_in_domain(timeout_s: object) -> bool:
+def _timeout_in_domain(timeout_s: object) -> TypeGuard[int | float]:
     if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)):
         return False
     try:
@@ -184,9 +183,8 @@ def _timeout_in_domain(timeout_s: object) -> bool:
 def checked_timeout(timeout_s: object) -> float:
     """The wall-clock budget as a float, or a coded refusal when it is outside the domain."""
 
-    cv.refuse_when(
-        not _timeout_in_domain(timeout_s), cv.REFUSE_TIMEOUT_DOMAIN, f"timeout must be in (0, {cv.MAX_TIMEOUT_S}] seconds",
-    )
+    if not _timeout_in_domain(timeout_s):
+        raise cv.GateRefusal(cv.REFUSE_TIMEOUT_DOMAIN, f"timeout must be in (0, {cv.MAX_TIMEOUT_S}] seconds")
     return float(timeout_s)
 
 

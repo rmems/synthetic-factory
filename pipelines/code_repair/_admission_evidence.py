@@ -9,9 +9,14 @@ from . import source_policy as sp
 from ._contract import bind_import_twin, oc
 
 
-def row_findings(row: Any) -> list[str]:
-    expected = sp.reviewed_row()
-    expected.update(provider=None, channel=None, rights_profile_id=sp.POLICY["policy_id"])
+def row_findings(row: Any, *, archived=None) -> list[str]:
+    if archived is None:
+        return _row_findings(row, sp.reviewed_row(), sp.POLICY["policy_id"])
+    return _row_findings(row, sp.historical_row(archived), archived["policy_id"])
+
+
+def _row_findings(row: Any, expected: dict, profile: str) -> list[str]:
+    expected.update(provider=None, channel=None, rights_profile_id=profile)
     expected["record_kinds"] = frozenset(expected["record_kinds"])
     expected["allowed_curation_lanes"] = tuple(expected["allowed_curation_lanes"])
     actual = {key: getattr(row, key, object()) for key in expected}
@@ -36,8 +41,9 @@ def generator_matches(generator: Any, row: Any) -> bool:
             and all(generator.get(key) == value for key, value in expected.items()))
 
 
-def payload_findings(record: Any, row: Any) -> list[str]:
-    if not isinstance(record, Mapping) or record.get("family") != sp.POLICY["family"]:
+def payload_findings(record: Any, row: Any, *, policy=None) -> list[str]:
+    authority = sp.POLICY if policy is None else policy
+    if not isinstance(record, Mapping) or record.get("family") != authority["family"]:
         return ["PROCEDURAL_FAMILY_MISMATCH: expected python-function-repair"]
     if record.get("validation") != oc.unvalidated():
         return ["PROCEDURAL_VALIDATION_STAMP: producer evidence must be unvalidated"]
@@ -64,8 +70,8 @@ def source_findings(record: Mapping[str, Any], trusted: cat.Catalog) -> list[str
     return []
 
 
-def record_findings(record: Any, row: Any, trusted: cat.Catalog) -> list[str]:
-    return payload_findings(record, row) or source_findings(record, trusted)
+def record_findings(record: Any, row: Any, trusted: cat.Catalog, *, policy=None) -> list[str]:
+    return payload_findings(record, row, policy=policy) or source_findings(record, trusted)
 
 
 bind_import_twin(__name__)

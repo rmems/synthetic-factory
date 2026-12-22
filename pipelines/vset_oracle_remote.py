@@ -12,6 +12,7 @@ import importlib.abc
 import importlib.util
 import io
 import os
+import select
 import shutil
 import signal
 import subprocess  # nosec B404
@@ -20,28 +21,43 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_remote")
-    from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from .vset_oracle_codec import encode as _encode
+    from . import vset_oracle_boundary as boundary
     from . import vset_oracle_bridge as bridge
     from . import vset_oracle_pathguard as pathguard
     from . import vset_oracle_values as values
+    from . import vset_oracle_worker_guard as worker_guard
+    from .vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        VSetValidationError,
+    )
+    from .vset_oracle_codec import encode as _encode
+    from .vset_oracle_layout import bind_suite_package
+    from .vset_oracle_status import OracleResult, suite_cleanups
     from .vset_oracle_status import case_status as _case_status
     from .vset_oracle_status import status as _whole_status
     from .vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_remote"
     )
-    from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
-    from vset_oracle_codec import encode as _encode
+    import vset_oracle_boundary as boundary
     import vset_oracle_bridge as bridge
     import vset_oracle_pathguard as pathguard
     import vset_oracle_values as values
+    import vset_oracle_worker_guard as worker_guard
+    from vset_constants import (
+        ERR_ORACLE_EXECUTION_MISMATCH,
+        VSetValidationError,
+    )
+    from vset_oracle_codec import encode as _encode
+    from vset_oracle_layout import bind_suite_package
+    from vset_oracle_status import OracleResult, suite_cleanups
     from vset_oracle_status import case_status as _case_status
     from vset_oracle_status import status as _whole_status
     from vset_oracle_worker import WORKER_SOURCE as _WORKER_SOURCE
@@ -53,6 +69,8 @@ def _status(result: unittest.TestResult) -> str:
 _CHILD_TIMEOUT_S = 30.0
 _INTERPRETER_FLAGS = ("-I", "-B", "-X", "utf8")
 _TIMEOUT_MESSAGE = "oracle runner failed: timed out"
+# Record this before loading suite code, which can change os.environ.
+_CONFINED_JOB = boundary.inside_reviewed_boundary()
 
 # Passed to a fresh interpreter via -c. Nothing under the worktree is executed
 # as the grader, so candidate code cannot replace this source for a later id.
@@ -61,9 +79,14 @@ _TIMEOUT_MESSAGE = "oracle runner failed: timed out"
 class _Client:
     def __init__(self, proc: subprocess.Popen[str]) -> None:
         self.proc = proc
+        self.protocol_failed = False
 
     def exchange(self, payload: dict[str, object]) -> object:
-        return bridge.exchange(self, payload)
+        try:
+            return bridge.exchange(self, payload)
+        except values.BadWorkerReply:
+            self.protocol_failed = True
+            raise
 
     def do_import(self, name: str) -> object:
         return self.exchange({"op": "import", "name": name})
@@ -113,7 +136,7 @@ class _Client:
         return self.exchange({"op": "view", "oid": oid})
 
 
-class _RemoteLoader:
+class _RemoteLoader(importlib.abc.Loader):
     def __init__(self, client: _Client, fullname: str) -> None:
         self._client = client
         self._fullname = fullname
@@ -123,7 +146,8 @@ class _RemoteLoader:
 
     def exec_module(self, module: types.ModuleType) -> None:
         proxy = self._client.do_import(self._fullname)
-        module._vset_oid = proxy.oid  # type: ignore[attr-defined]
+        oid_attr = "_vset_oid"
+        setattr(module, oid_attr, proxy.oid)
         oid = proxy.oid
         client = self._client
 
@@ -131,7 +155,8 @@ class _RemoteLoader:
             return _client.get(_oid, name)
 
         module.__getattr__ = missing  # type: ignore[method-assign]
-        module._vset_live = True  # type: ignore[attr-defined]
+        live_attr = "_vset_live"
+        setattr(module, live_attr, True)
 
 
 class _Finder:
@@ -151,6 +176,7 @@ class _Finder:
             return None
         if root not in self._src:
             return None
+        _ = (path, target)
         return importlib.util.spec_from_loader(fullname, _RemoteLoader(self._client, fullname))
 
 
@@ -158,22 +184,32 @@ def _worker_argv(work: Path) -> list[str]:
     return [sys.executable, *_INTERPRETER_FLAGS, "-c", _WORKER_SOURCE, str(work)]
 
 
-def _child_environment() -> dict[str, str]:
+def child_environment(parent: dict[str, str] | None = None) -> dict[str, str]:
     """Keep the worker off the operator environment.
 
     ``-I`` does not drop ordinary variables, and candidate ``src/`` can read
     them. Pass only what the interpreter needs to start.
     """
 
-    env = {"PATH": os.environ.get("PATH", os.defpath)}
-    if os.name == "nt" and "SYSTEMROOT" in os.environ:
-        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    source = os.environ if parent is None else parent
+    env = {"PATH": source.get("PATH", os.defpath)}
+    if os.name == "nt" and "SYSTEMROOT" in source:
+        env["SYSTEMROOT"] = source["SYSTEMROOT"]
     return env
 
 
-def _contain(argv: list[str]) -> list[str]:
-    """Run the worker as pid 1 so a setsid grandchild dies with it."""
+_child_environment = child_environment
 
+
+def _guard_required() -> bool:
+    return _CONFINED_JOB or boundary.inside_reviewed_boundary()
+
+
+def _contain(argv: list[str], ready_fd: int = -1) -> list[str]:
+    """The candidate needs a separate boundary even in a confined grader."""
+
+    if ready_fd >= 0 or _guard_required():
+        return worker_guard.worker_command(argv[-2], argv[-1], ready_fd)
     unshare = shutil.which("unshare")
     if unshare is None:
         raise OSError("oracle worker is not contained")
@@ -188,11 +224,12 @@ def _contain(argv: list[str]) -> list[str]:
     ]
 
 
-def _start_child(argv: list[str]) -> subprocess.Popen[str]:
+def _spawn_worker(argv: list[str], ready_fd: int = -1) -> subprocess.Popen[str]:
     # The program text is the parent constant above, not a worktree path.
     # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
     return subprocess.Popen(  # nosec B603
-        _contain(argv),
+        _contain(argv, ready_fd),
+        pass_fds=(ready_fd,) if ready_fd >= 0 else (),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -200,6 +237,34 @@ def _start_child(argv: list[str]) -> subprocess.Popen[str]:
         start_new_session=True,
         env=_child_environment(),
     )
+
+
+def _await_guard(reader: int) -> None:
+    poller = select.poll()
+    poller.register(reader, select.POLLIN)
+    if not poller.poll(int(_CHILD_TIMEOUT_S * 1000)) or os.read(reader, 1) != b"1":
+        raise OSError("candidate isolation unavailable")
+
+
+def _start_child(argv: list[str]) -> subprocess.Popen[str]:
+    if not _guard_required():
+        return _spawn_worker(argv)
+    # This descriptor is closed before the worker source starts. Even suites
+    # making no candidate calls must fail if the guard could not initialize.
+    reader, writer = os.pipe()
+    try:
+        try:
+            proc = _spawn_worker(argv, writer)
+        finally:
+            os.close(writer)
+        try:
+            _await_guard(reader)
+            return proc
+        except BaseException:
+            _stop(proc)
+            raise
+    finally:
+        os.close(reader)
 
 
 def _kill_group(proc: subprocess.Popen[str]) -> None:
@@ -228,15 +293,15 @@ def _stop(proc: subprocess.Popen[str]) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=5)
+    boundary.kill_boundary_strays()
 
 
-_alarm_tripped = False
+_alarm_state = {"tripped": False}
 
 
 def _alarm(_signum: int, _frame: object) -> None:
     # unittest re-raises KeyboardInterrupt. Candidate replies cannot raise it.
-    global _alarm_tripped
-    _alarm_tripped = True
+    _alarm_state["tripped"] = True
     raise KeyboardInterrupt
 
 
@@ -312,14 +377,20 @@ class _FrozenLoader(importlib.abc.ExecutionLoader):
         return self._origin
 
 
-def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.ModuleType:
-    name = spec["module"] + suffix
+def _suite_name(spec: dict[str, str], cases: list[tuple[str, str]]) -> str:
+    suffix = "__" + "__".join(name for case in cases for name in case)
+    return spec["module"].replace(".", "_") + suffix
+
+
+def _load_saved(spec: dict[str, str], name: str, folder: Path) -> types.ModuleType:
+    name = f"{name}__siblings.{name}"
     origin = str(Path(spec["relative"]).resolve())
     loader = _FrozenLoader(spec["source"], origin)
     module_spec = importlib.util.spec_from_loader(name, loader, origin=origin)
     if module_spec is None:
         raise EOFError("cannot load suite")
     module = importlib.util.module_from_spec(module_spec)
+    bind_suite_package(module, folder)
     module.__file__ = origin
     sys.modules[name] = module
     if module_spec.loader is None:
@@ -331,23 +402,60 @@ def _load_saved(spec: dict[str, str], suffix: str, folder: Path) -> types.Module
 def _run_cases(module: types.ModuleType, cases: list[tuple[str, str]]) -> list[str]:
     tests = [getattr(module, class_name)(method_name) for class_name, method_name in cases]
     suite = unittest.TestSuite(tests)
-    result = unittest.TestResult()
+    result = OracleResult()
     suite.run(result)
     return [_case_status(result, test) for test in tests]
+
+
+class _BoundedCapture(io.StringIO):
+    """Retain only the diagnostic tail while suite code writes output."""
+
+    def write(self, text: str) -> int:
+        tail = (self.getvalue() + text[-4000:])[-4000:]
+        self.seek(0)
+        self.truncate(0)
+        super().write(tail)
+        return len(text)
+
+
+def _load_module_as_test(
+    spec: dict[str, str], name: str, folder: Path
+) -> tuple[types.ModuleType | None, str]:
+    loaded: list[types.ModuleType] = []
+
+    def import_module() -> None:
+        loaded.append(_load_saved(spec, name, folder))
+
+    result = unittest.TestResult()
+    unittest.FunctionTestCase(import_module).run(result)
+    if loaded:
+        return loaded[0], ""
+    outcomes = result.errors + result.failures
+    detail = outcomes[0][1] if outcomes else "module import failed"
+    return None, detail
 
 
 def _execute(
     spec: dict[str, str], cases: list[tuple[str, str]], folder: Path
 ) -> tuple[list[str], str]:
-    suffix = "__" + "__".join(name for case in cases for name in case)
-    buffer = io.StringIO()
+    name = _suite_name(spec, cases)
+    buffer = _BoundedCapture()
     previous_out = sys.stdout
     previous_err = sys.stderr
     sys.stdout = buffer
     sys.stderr = buffer
     try:
-        module = _load_saved(spec, suffix, folder)
-        statuses = _run_cases(module, cases)
+        module, import_error = _load_module_as_test(spec, name, folder)
+        if module is None:
+            return ["ERROR"] * len(cases), (buffer.getvalue() + import_error)[-4000:]
+        try:
+            statuses = _run_cases(module, cases)
+        except SystemExit as exc:
+            return ["ERROR"] * len(cases), f"oracle fixture exited: {exc}"
+        except Exception as exc:
+            raise VSetValidationError(
+                ERR_ORACLE_EXECUTION_MISMATCH, f"oracle test execution failed: {exc}"
+            ) from exc
     finally:
         sys.stdout = previous_out
         sys.stderr = previous_err
@@ -392,7 +500,8 @@ def _grade_open(
     temp = _materialize(sources)
     folder = temp.name
     client = _Client(proc)
-    finder = _Finder(client, _stems(sources), src_names)
+    local = _stems(sources) | {_suite_name(spec, cases) + "__siblings"}
+    finder = _Finder(client, local, src_names)
     sys.meta_path.insert(0, finder)
     _push_path(folder)
     seen = _during_pause(lambda: pathguard.grade_view(folder))
@@ -402,10 +511,12 @@ def _grade_open(
     previous_bytecode = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        hooks = bridge.install_patches(client)
-        return _execute(spec, cases, Path(folder))
-    except (Exception, SystemExit) as exc:
-        return ["ERROR"] * len(cases), f"{type(exc).__name__}: {exc}"
+        with suite_cleanups():
+            hooks = bridge.install_patches(client)
+            statuses, text = _execute(spec, cases, Path(folder))
+        if client.protocol_failed:
+            return ["ERROR"] * len(cases), "invalid oracle worker reply"
+        return statuses, text
     finally:
         sys.dont_write_bytecode = previous_bytecode
         _release_grade(hooks, guard, finder, folder)
@@ -422,8 +533,7 @@ def grade_cases(
 ) -> tuple[list[str], str]:
     """Grade one module load. ``setUpClass`` runs once for its methods."""
 
-    global _alarm_tripped
-    _alarm_tripped = False
+    _alarm_state["tripped"] = False
     values.reset_identity()
     try:
         proc = _start_child(_worker_argv(work))
@@ -438,7 +548,7 @@ def grade_cases(
     try:
         statuses, text = _grade_open(proc, spec, cases, bundle)
     except KeyboardInterrupt:
-        if not _alarm_tripped:
+        if not _alarm_state["tripped"]:
             raise
         raise VSetValidationError(ERR_ORACLE_EXECUTION_MISMATCH, _TIMEOUT_MESSAGE) from None
     finally:

@@ -17,9 +17,10 @@ REPO = Path(__file__).resolve().parents[1]
 PIPELINES = REPO / "pipelines"
 sys.path.insert(0, str(PIPELINES))
 
-import curate_identity as identity  # noqa: E402
-import record_kind  # noqa: E402
-import round_txn  # noqa: E402
+import curate_identity as identity
+import record_kind
+import rights_policy
+import round_txn
 
 FABLE_ACT = "agentic-coding-trajectory-factory"
 FABLE_THALAMIC = "thalamic-trajectory-factory"
@@ -1247,6 +1248,7 @@ def _single_row_registry(row, digest_character):
         sha256=digest_character * 64,
         raw_bytes=b"{}",
         by_path_id={row.path_id: row},
+        rights_policy_sha256=rights_policy.RIGHTS_POLICY_SHA256,
     )
 
 
@@ -1894,6 +1896,7 @@ class TestIdentityWriterExcludeAndPin(unittest.TestCase):
         fake = mock.Mock(name="reviewed-registry")
         with mock.patch.object(identity, "_DEFAULT_REGISTRY", fake):
             self.assertIs(identity.default_registry(), fake)
+        self.assertIsNot(identity.default_registry(), fake)
 
     def _assert_unloadable_registry_files_rejected(self, tmp):
         missing = Path(tmp) / "missing.json"

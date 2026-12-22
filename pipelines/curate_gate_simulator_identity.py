@@ -10,6 +10,7 @@ if __package__:
 
     _assert_direct_sibling("curate_gate_simulator_identity")
     from . import curate_identity
+    from .curate_identity_registry import replay_registry_for
     from .curate_gate_contract import GateError
     from .curate_gate_digest import record_sha256
     from .exact_json_compare import same_exact_json
@@ -18,6 +19,7 @@ else:
         "curate_gate_simulator_identity"
     )
     import curate_identity
+    from curate_identity_registry import replay_registry_for
     from curate_gate_contract import GateError
     from curate_gate_digest import record_sha256
     from exact_json_compare import same_exact_json
@@ -35,8 +37,8 @@ def _replayed_detail(entry, record):
 
 
 def _check_detail_replay(detail, record):
-    source = curate_identity._hash_verified_manifest_source(detail["source"], 0)
-    replayed = curate_identity.curate_record(source)
+    source = curate_identity.hash_verified_manifest_source(detail["source"], 0)
+    replayed = curate_identity.curate_record(source, registry=replay_registry_for(detail))
     if replayed.action != "retained" or not same_exact_json(replayed.mapping, detail):
         raise GateError("native simulator identity mapping differs from complete replay")
     if curate_identity.canonical_json(replayed.record) != curate_identity.canonical_json(record):

@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 else:
     VSetValidationError = vset_constants.VSetValidationError
 iter_record_paths = vset_constants.iter_record_paths
-pack_snapshot_hash = vset_constants.pack_snapshot_hash
+pack_snapshot_hash = vset_oracle_exec.pack_snapshot_hash
 registry_pin = vset_constants.registry_pin
 summarize = vset_constants.summarize
 _is_invalid_or_impossible = vset_manifest_entry_oracle.is_invalid_or_impossible

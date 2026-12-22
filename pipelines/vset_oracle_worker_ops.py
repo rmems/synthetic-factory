@@ -17,7 +17,7 @@ else:
     )
 
 
-WORKER_OPS = (
+_WORKER_OPS_PARTS = (
     'def mapped(pairs):\n',
     '    return {decode(pair[0]): decode(pair[1]) for pair in pairs}\n',
     '\n',
@@ -496,7 +496,7 @@ WORKER_OPS = (
     '\n',
     '_boot()\n',
 )
-WORKER_OPS = ''.join(WORKER_OPS)
+WORKER_OPS = ''.join(_WORKER_OPS_PARTS)
 
 if __package__:  # pragma: no cover - package-child import path
     _expose_package_sibling(__name__)

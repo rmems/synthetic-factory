@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -22,15 +22,16 @@ if __package__:
     from .rights_policy import (
         PROVIDERS,
         REASON_CODES,
-        RIGHTS_CHANNELS,
         RIGHTS_AUTHORIZATIONS,
-        RightsAuthorization,
+        RIGHTS_CHANNELS,
         RIGHTS_POLICY_BYTES,
-        RIGHTS_PROFILE_IDS,
         RIGHTS_POLICY_SHA256,
+        RIGHTS_PROFILE_IDS,
+        RightsAuthorization,
+        archived_authorization,
         load_rights_policy_bytes,
     )
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_classifier"
     )
@@ -44,12 +45,13 @@ else:
     from rights_policy import (
         PROVIDERS,
         REASON_CODES,
-        RIGHTS_CHANNELS,
         RIGHTS_AUTHORIZATIONS,
-        RightsAuthorization,
+        RIGHTS_CHANNELS,
         RIGHTS_POLICY_BYTES,
-        RIGHTS_PROFILE_IDS,
         RIGHTS_POLICY_SHA256,
+        RIGHTS_PROFILE_IDS,
+        RightsAuthorization,
+        archived_authorization,
         load_rights_policy_bytes,
     )
 
@@ -210,6 +212,14 @@ def _classification_route(
             rights_profile_id=rights_profile_id,
         )
     )
+
+
+def archived_decision(
+    route: RightsRoute, source: str, registry: str, policy: str
+) -> RightsDecision:
+    """Reconstruct only the verdict sealed with this exact registry."""
+    authorization = archived_authorization(registry.removeprefix("sha256:"), policy, route)
+    return RightsDecision(route, authorization, _BoundDigests(source, registry, policy))
 
 
 def classify_rights(

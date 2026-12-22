@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -21,6 +21,7 @@ if __package__:
     from .rights_classifier import (
         RightsRoute,
         RightsVerification,
+        archived_decision,
         classify_rights,
         verify_rights_envelope,
     )
@@ -31,14 +32,15 @@ if __package__:
         policy_error,
         sha256_digest,
     )
-    from .rights_policy import RIGHTS_POLICY_SHA256
-else:
+    from .rights_policy import RIGHTS_POLICY_SHA256, archived_registry
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "rights_record"
     )
     from rights_classifier import (
         RightsRoute,
         RightsVerification,
+        archived_decision,
         classify_rights,
         verify_rights_envelope,
     )
@@ -49,7 +51,7 @@ else:
         policy_error,
         sha256_digest,
     )
-    from rights_policy import RIGHTS_POLICY_SHA256
+    from rights_policy import RIGHTS_POLICY_SHA256, archived_registry
 
 
 LANE_RESEARCH = "research"
@@ -88,8 +90,8 @@ def bytes_digest(payload: bytes) -> str:
 def envelope_lane(envelope: Mapping[str, Any]) -> str:
     """Return the research or training lane for one verified envelope."""
 
-    exportable, _blockers = training_export_blockers(envelope)
-    return LANE_TRAINING if exportable else LANE_RESEARCH
+    # Reproduce the original decision. Present-day export restrictions are separate.
+    return LANE_RESEARCH if _evidence_blockers(envelope) else LANE_TRAINING
 
 
 # Authorities whose evidence is bound by sealed digests instead of reviewed
@@ -161,12 +163,19 @@ def _eligibility_blockers(envelope: Mapping) -> list[str]:
     return [f"{BLOCKER_PREFIX} procedural record is not an eligible training candidate"]
 
 
+def _evidence_blockers(envelope: Mapping) -> tuple[str, ...]:
+    checks = (_verdict_blockers, _require_reviewed_evidence, _binding_blockers, _eligibility_blockers)
+    return tuple(blocker for check in checks for blocker in check(envelope))
+
+
 def training_export_blockers(envelope: object) -> tuple[bool, tuple[str, ...]]:
     """Check export eligibility after the caller authenticates the envelope."""
     if not isinstance(envelope, Mapping):
         return False, (f"{BLOCKER_PREFIX} envelope must be an object",)
-    checks = (_verdict_blockers, _require_reviewed_evidence, _binding_blockers, _eligibility_blockers)
-    blockers = tuple(blocker for check in checks for blocker in check(envelope))
+    blockers = _evidence_blockers(envelope)
+    registry = envelope.get("factory_registry_sha256")
+    if isinstance(registry, str) and archived_registry(registry):
+        blockers += (f"{BLOCKER_PREFIX} archived authority is research-only",)
     return not blockers, blockers
 
 
@@ -179,12 +188,16 @@ class RecordRights:
     factory_registry_sha256: str
     eligible: bool = False
     ineligibility_reasons: tuple[str, ...] = ()
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def __post_init__(self) -> None:
         if not isinstance(self.eligible, bool):
             raise policy_error(_WHERE, "procedural eligibility must be a boolean")
         if not all(is_exact_string(reason) for reason in self.ineligibility_reasons):
             raise policy_error(_WHERE, "ineligibility reasons must be strings")
+        object.__setattr__(
+            self, "rights_policy_sha256", prefixed_sha256(self.rights_policy_sha256)
+        )
 
 
 @dataclass(frozen=True)
@@ -196,11 +209,12 @@ class BoundRights:
     row: Any
     eligible: bool = False
     ineligibility_reasons: tuple[str, ...] = ()
+    rights_policy_sha256: str = RIGHTS_POLICY_SHA256
 
     def record_rights(self) -> RecordRights:
         return RecordRights(
             self.row, bytes_digest(self.source_bytes), bytes_digest(self.factory_registry_bytes),
-            self.eligible, self.ineligibility_reasons,
+            self.eligible, self.ineligibility_reasons, self.rights_policy_sha256,
         )
 
 
@@ -209,11 +223,13 @@ def hosted_envelope(context: RecordRights) -> dict[str, Any]:
     row = context.row
     if row.provider is None or row.channel is None:
         raise policy_error(_WHERE, "hosted row is missing provider/channel")
-    decision = classify_rights(
-        RightsRoute(row.provider, row.channel, row.rights_profile_id),
-        source_sha256=prefixed_sha256(context.source_sha256),
-        factory_registry_sha256=prefixed_sha256(context.factory_registry_sha256),
-    )
+    route = RightsRoute(row.provider, row.channel, row.rights_profile_id)
+    source = prefixed_sha256(context.source_sha256)
+    registry = prefixed_sha256(context.factory_registry_sha256)
+    if archived_registry(registry) or context.rights_policy_sha256 != RIGHTS_POLICY_SHA256:
+        decision = archived_decision(route, source, registry, context.rights_policy_sha256)
+    else:
+        decision = classify_rights(route, source_sha256=source, factory_registry_sha256=registry)
     return {**decision.to_public_payload(), "authority": AUTHORITY_HOSTED}
 
 
@@ -238,7 +254,7 @@ def procedural_envelope(context: RecordRights) -> dict[str, Any]:
         "procedural_policy_sha256": prefixed_sha256(row.procedural_policy_sha256),
         "catalog_sha256": prefixed_sha256(row.catalog_sha256),
         "programs_sha256": prefixed_sha256(row.programs_sha256),
-        "rights_policy_sha256": RIGHTS_POLICY_SHA256,
+        "rights_policy_sha256": context.rights_policy_sha256,
     }
 
 
@@ -267,7 +283,7 @@ def native_envelope(context: RecordRights) -> dict[str, Any]:
         "catalog_id": row.catalog_id,
         "catalog_sha256": prefixed_sha256(row.catalog_sha256),
         "generator_version": row.generator_version,
-        "rights_policy_sha256": RIGHTS_POLICY_SHA256,
+        "rights_policy_sha256": context.rights_policy_sha256,
     }
 
 
@@ -297,13 +313,14 @@ def attach_identity_rights(
     row: Any,
     *,
     source_sha256: str,
-    factory_registry_sha256: str,
+    registry: Any,
 ) -> dict[str, Any]:
     """Attach a lane-tagged envelope onto one retained identity mapping."""
 
     eligible, reasons = procedural_eligibility(mapping)
+    rights_policy_sha256 = registry.rights_policy_sha256
     envelope = envelope_for_row(RecordRights(
-        row, source_sha256, factory_registry_sha256, eligible, reasons,
+        row, source_sha256, registry.sha256, eligible, reasons, rights_policy_sha256,
     ))
     mapping[ENVELOPE_FIELD] = envelope
     mapping[LANE_FIELD] = envelope_lane(envelope)
@@ -338,12 +355,23 @@ def verify_bound_envelope(envelope: object, evidence: BoundRights) -> dict[str, 
     return _verify_hosted_envelope(envelope, evidence)
 
 
+def _verify_archived_hosted(envelope: Mapping, evidence: BoundRights) -> dict[str, Any]:
+    expected = hosted_envelope(evidence.record_rights())
+    if dict(envelope) != expected:
+        raise policy_error(_WHERE, "envelope differs from the archived hosted verdict")
+    return expected
+
+
 def _verify_hosted_envelope(envelope: Mapping, evidence: BoundRights) -> dict[str, Any]:
     row = evidence.row
     if row is None or getattr(row, "source_type", "hosted") not in {AUTHORITY_HOSTED, "dedicated"}:
         raise policy_error(_WHERE, "hosted envelope requires a reviewed hosted row")
     if envelope.get("authority") not in {None, AUTHORITY_HOSTED}:
         raise policy_error(_WHERE, "hosted envelope authority drifted")
+    if archived_registry(bytes_digest(evidence.factory_registry_bytes)) or (
+        evidence.rights_policy_sha256 != RIGHTS_POLICY_SHA256
+    ):
+        return _verify_archived_hosted(envelope, evidence)
     verified = verify_rights_envelope(
         _public_hosted_payload(envelope),
         source_bytes=evidence.source_bytes,

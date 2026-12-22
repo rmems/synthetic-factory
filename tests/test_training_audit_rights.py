@@ -7,10 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.test_curate_identity import episode, FABLE_ACT, identity
-from pipelines import training_audit_rights, training_audit
+from pipelines import compose_curated, training_audit, training_audit_rights
 from tests.compose_curated_test_support import build_source_run
-from pipelines import compose_curated
+from tests.test_curate_identity import FABLE_ACT, episode, identity
 
 
 class RightsManifestRefusal(unittest.TestCase):
@@ -24,6 +23,15 @@ class RightsManifestRefusal(unittest.TestCase):
         self.destination = root / "cleaned"
         identity.write_run(root / "source", self.destination)
         self.manifest = self.destination / "IDENTITY-MANIFEST.json"
+
+    def test_audit_never_accepts_a_self_pinned_sidecar(self):
+        with patch.object(identity, "validate_identity_tree", wraps=identity.validate_identity_tree) as check:
+            audit = training_audit_rights.capture_rights_audit(self.destination)
+        self.assertEqual(check.call_args.kwargs["expected_registry_digest"], identity.default_registry().sha256)
+        self.assertIsNotNone(audit.registry)
+        sidecar = self.destination / "FACTORY-REGISTRY.json"
+        sidecar.write_bytes(sidecar.read_bytes() + b" ")
+        self.assertIsNone(training_audit_rights.capture_rights_audit(self.destination).registry)
 
     def test_malformed_manifest_cannot_erase_rights_blockers(self):
         for document in ([], {}, None, [None], ["ignored"], [{"action": "excluded"}]):
@@ -117,6 +125,20 @@ class RightsAuditSnapshot(unittest.TestCase):
         self._write_entries(self.entries)
         blockers = self._blockers()
         self.assertTrue(any("tampered or stale" in item for item in blockers), blockers)
+
+    def test_null_identity_source_returns_an_invalid_envelope_blocker(self):
+        retained = next(
+            (entry for entry in self.entries if entry["action"] == "retained"), None
+        )
+        self.assertIsNotNone(retained)
+        identity = next(
+            (stage for stage in retained["stages"] if stage["lane"] == "identity"), None
+        )
+        self.assertIsNotNone(identity)
+        self.assertIn("rights", identity["detail"])
+        identity["detail"]["source"] = None
+        self._write_entries(self.entries)
+        self.assertTrue(any("tampered or stale" in item for item in self._blockers()))
 
     def test_malformed_identity_stage_fails_closed(self):
         retained = next(

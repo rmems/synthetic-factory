@@ -13,7 +13,6 @@ import sys
 import types
 from pathlib import Path
 
-
 _package = sys.modules[__name__]
 _package_dir = Path(__file__).resolve().parent
 
@@ -247,6 +246,7 @@ _PACKAGE_SIBLING_NAMES = frozenset((
     "curate_identity_json",
     "curate_parity_policy",
     "curate_parity",
+    "curate_parity_replay",
     "curate_identity_registry",
     "curate_identity_registry_fields",
     "curate_identity_registry_rows",
@@ -333,6 +333,7 @@ _PACKAGE_SIBLING_NAMES = frozenset((
     "validate_run_preference_context",
     "validate_run_routes",
     "validate_run_cli",
+    "bind_vset_oracle",
     "vset_constants",
     "vset_source",
     "vset_oracle_check",
@@ -340,7 +341,10 @@ _PACKAGE_SIBLING_NAMES = frozenset((
     "vset_record",
     "vset_record_checks",
     "vset_oracle",
+    "vset_oracle_boundary",
     "vset_oracle_exec",
+    "vset_oracle_isolated",
+    "vset_oracle_job",
     "vset_manifest_entries",
     "vset_manifest_entry_oracle",
     "vset_manifest",
@@ -474,7 +478,7 @@ else:
 
     sys.modules.setdefault("exact_json", exact_json)
 
-setattr(_package, "exact_json_encoding", exact_json_encoding)
-setattr(_package, "exact_json", exact_json)
+_package.exact_json_encoding = exact_json_encoding
+_package.exact_json = exact_json
 
 del _package

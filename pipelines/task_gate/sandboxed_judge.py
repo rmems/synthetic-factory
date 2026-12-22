@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import base64
 import doctest
-from typing import NamedTuple
+from typing import Any, NamedTuple, TypeGuard
 
 from . import _child
 from . import _sandboxed_record as record
@@ -50,8 +50,8 @@ def _bodies(report: bytes, key: bytes) -> list[object] | None:
     return None if any(body is None for body in bodies) else bodies
 
 
-def _kind(body: object) -> object:
-    return body.get("kind") if isinstance(body, dict) else None
+def _has_kind(body: object, kind: str) -> TypeGuard[dict[str, Any]]:
+    return isinstance(body, dict) and body.get("kind") == kind
 
 
 _OBSERVATION_FIELDS = {"kind": str, "branch": str, "data": str, "cut": bool, "displayed": str}
@@ -70,7 +70,7 @@ def _text_of(data: str, cut: bool) -> str | None:
 
 
 def _observation(body: object) -> _Observation | None:
-    if _kind(body) != record.KIND_OBSERVED or set(body) != set(_OBSERVATION_FIELDS):
+    if not _has_kind(body, record.KIND_OBSERVED) or set(body) != set(_OBSERVATION_FIELDS):
         return None
     typed = all(isinstance(body[name], kind) for name, kind in _OBSERVATION_FIELDS.items())
     text = _text_of(body["data"], body["cut"]) if typed else None
@@ -80,13 +80,13 @@ def _observation(body: object) -> _Observation | None:
 
 
 def _load_error_detail(body: object) -> str | None:
-    if _kind(body) != record.KIND_LOAD_ERROR or not isinstance(body.get("detail"), str):
+    if not _has_kind(body, record.KIND_LOAD_ERROR) or not isinstance(body.get("detail"), str):
         return None
     return body["detail"]
 
 
 def _ends_after(body: object, count: int) -> bool:
-    if _kind(body) != record.KIND_END:
+    if not _has_kind(body, record.KIND_END):
         return False
     recorded = body.get("count")
     return is_count(recorded) and recorded == count
@@ -161,8 +161,8 @@ def judged(examples: tuple[doctest.Example, ...], report: bytes, key: bytes) -> 
     if not bodies:
         return _crashed("report_missing")
     *observed, terminal = bodies
-    seen = [_observation(body) for body in observed]
-    if any(item is None for item in seen) or len(seen) > len(examples):
+    seen = [item for body in observed if (item := _observation(body)) is not None]
+    if len(seen) != len(observed) or len(seen) > len(examples):
         return _crashed("report_shape")
     return _concluded(examples, seen, terminal)
 

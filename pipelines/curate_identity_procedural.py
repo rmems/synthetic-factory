@@ -81,13 +81,16 @@ def _require_training_policy(original: Any, row: Any, mapping: dict[str, Any]):
 
 def curate_code_repair(original: Any, row: Any, mapping: dict[str, Any]):
     if __package__:
-        from .code_repair.admission import natural_eligibility
+        from .code_repair.admission import natural_eligibility, replay_eligibility
+        from .curate_parity_policy import historical_registry_digest
         from .code_repair.source_policy import SourcePolicyError
     else:
-        from code_repair.admission import natural_eligibility
+        from code_repair.admission import natural_eligibility, replay_eligibility
+        from curate_parity_policy import historical_registry_digest
         from code_repair.source_policy import SourcePolicyError
     try:
-        eligible, reasons = natural_eligibility(original, row)
+        evaluate = replay_eligibility if historical_registry_digest(mapping) else natural_eligibility
+        eligible, reasons = evaluate(original, row)
     except SourcePolicyError as exc:
         return _materialize.exclude(
             mapping, "identity.code_repair_invalid", details=[str(exc)]
@@ -96,6 +99,30 @@ def curate_code_repair(original: Any, row: Any, mapping: dict[str, Any]):
     if rejection is not None:
         return rejection
     return _preserved_result(mapping, original, row, (eligible, reasons))
+
+
+def _oracle_validation_row(row, mapping):
+    """Use the common measurement validator only for an equivalent sealed route."""
+    if __package__:
+        from .curate_identity_registry import default_registry, replay_registry_for
+        from .oracle_grounded.source_policy import HISTORICAL_POLICY_SHA256
+    else:
+        from curate_identity_registry import default_registry, replay_registry_for
+        from oracle_grounded.source_policy import HISTORICAL_POLICY_SHA256
+    if row.procedural_policy_sha256 != HISTORICAL_POLICY_SHA256:
+        return row
+    archived = replay_registry_for(mapping).by_path_id.get("oracle-grounded")
+    current = default_registry().by_path_id["oracle-grounded"]
+    if row == archived and _same_oracle_route(row, current):
+        return current
+    return row
+
+
+def _same_oracle_route(row, current) -> bool:
+    return row._replace(
+        procedural_policy_sha256=current.procedural_policy_sha256,
+        catalog_sha256=current.catalog_sha256,
+    ) == current
 
 
 def curate_oracle(original: Any, row: Any, mapping: dict[str, Any]):
@@ -119,7 +146,7 @@ def curate_oracle(original: Any, row: Any, mapping: dict[str, Any]):
     if rejection is not None:
         return rejection
     try:
-        eligible, reasons = natural_eligibility(original, row)
+        eligible, reasons = natural_eligibility(original, _oracle_validation_row(row, mapping))
     except OracleAdmissionError as exc:
         return _materialize.exclude(
             mapping, "identity.oracle_invalid", details=[str(exc)]
@@ -176,7 +203,7 @@ def curate_known_kind(kind: str, original: Any, row: Any, mapping: dict[str, Any
     return None
 
 
-def attach_retained_rights(result, row, source_sha256, registry_sha256):
+def attach_retained_rights(result, row, source_sha256, registry):
     if result.action == "retained":
         if row is None:
             raise IdentityCurationError(
@@ -187,7 +214,7 @@ def attach_retained_rights(result, row, source_sha256, registry_sha256):
                 result.mapping,
                 row,
                 source_sha256=source_sha256,
-                factory_registry_sha256=registry_sha256,
+                registry=registry,
             )
         except RightsPolicyError as exc:
             raise IdentityCurationError(str(exc)) from exc

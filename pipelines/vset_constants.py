@@ -12,15 +12,16 @@ import json
 import re
 import sys
 import unicodedata
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import TYPE_CHECKING, Any
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_constants")
     from . import curate_identity as _identity
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_constants"
     )
@@ -63,6 +64,7 @@ VALIDATING_ORACLE_KINDS = frozenset(
         "human_adjudication",
     }
 )
+SHA256_PREFIX = "sha256:"
 SHA256_RE = r"^sha256:[0-9a-f]{64}$"
 _SHA256 = re.compile(SHA256_RE)
 ERR_ACTOR_FIELDS_INVALID = "vset.actor_fields_invalid"
@@ -90,6 +92,11 @@ IDENTITY_ENV_KEYS = frozenset(
     }
 )
 PACK_SNAPSHOT_ROOTS = ("src", "tests")
+# Intake runs on the host, before the confined process has any resource limits.
+MAX_PACK_ENTRIES = 4096
+MAX_PACK_BYTES = 32 * 1024 * 1024
+MAX_PACK_DEPTH = 64
+PACK_CHUNK_BYTES = 64 * 1024
 RECORD_TOP_LEVEL_KEYS = frozenset(
     (
         "schema_version",
@@ -172,7 +179,7 @@ class VSetValidationError(ValueError):
 
 
 def _sha256_bytes(payload: bytes) -> str:
-    return "sha256:" + hashlib.sha256(payload).hexdigest()
+    return SHA256_PREFIX + hashlib.sha256(payload).hexdigest()
 
 
 def _sha256_text(payload: str) -> str:
@@ -204,47 +211,23 @@ def registry_pin(registry_path: Path | None = None) -> dict[str, str]:
     registry = load_registry(path)
     return {
         "schema_version": registry.schema_version,
-        "sha256": "sha256:" + registry.sha256,
+        "sha256": SHA256_PREFIX + registry.sha256,
         "path": str(path),
     }
 
 
-def _snapshot_excluded(relative: Path) -> bool:
-    parts = relative.parts
-    if not parts:
+def oracle_module_name(relative: str) -> str:
+    """Keep existing result IDs stable across binder and grader validation."""
+    return "vset_oracle_" + relative.replace("/", "_").removesuffix(".py")
+
+
+def snapshot_excluded(parts: tuple[str, ...], *, directory: bool = False) -> bool:
+    """Keep suite admission and the pack inventory on the same exclusion rules."""
+    if not parts or parts[0] in {"tasks", "PACK.json"}:
         return True
-    if parts[0] == "tasks" or parts[0] == "PACK.json":
+    if "__pycache__" in parts:
         return True
-    return "__pycache__" in parts or relative.suffix in {".pyc", ".pyo"}
-
-
-def pack_snapshot_hash(pack_dir: Path) -> str:
-    """Content-bind every file the oracle worktree can execute or read.
-
-    Factory metadata (``PACK.json``), root-level task manifests
-    (``tasks/``), and bytecode are not part of the snapshot. Every other
-    file -- including root-level modules and fixtures a test may import
-    or read -- is hashed so two packs cannot share a pin while running
-    different code. The pin stays stable across ``compileall`` and
-    Python minor versions.
-    """
-
-    pack_dir = Path(pack_dir)
-    rows: list[str] = []
-    for path in sorted(pack_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(pack_dir)
-        if _snapshot_excluded(relative):
-            continue
-        try:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError as exc:
-            raise VSetValidationError(
-                ERR_PAYLOAD_INVALID, f"unreadable pack member {relative.as_posix()}: {exc}"
-            ) from exc
-        rows.append(f"{relative.as_posix()}:{digest}")
-    return _sha256_text("\n".join(rows))
+    return not directory and Path(parts[-1]).suffix in {".pyc", ".pyo"}
 
 
 def _is_sha256(value: Any) -> bool:

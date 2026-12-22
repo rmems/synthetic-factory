@@ -7,7 +7,7 @@ import sys
 from itertools import product
 from pathlib import Path
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -184,6 +184,58 @@ RIGHTS_PROFILE_IDS = frozenset(
 RIGHTS_AUTHORIZATIONS = _compile_authorizations(_RIGHTS_POLICY_DOCUMENT)
 REASON_CODES = frozenset(item["id"] for item in _RIGHTS_POLICY_DOCUMENT["reason_codes"])
 RIGHTS_POLICY = freeze_json(_RIGHTS_POLICY_DOCUMENT)
+
+# Authenticate each registry-policy pair independently of the installed mapping.
+_PRE_HYPERAGENT = "sha256:fce93b33c38456cd6c314a8b7c0773adb4944ea64a7c5b7411d9a864a25e46be"
+_ARCHIVED_REGISTRIES = {
+    "7e6ef2611b857b3f56745d382ee911ab508638845d3c2a7ab5e7ba21d294da94": _PRE_HYPERAGENT,
+    "de327a1550c049b4890e246ecbb1ebf44591a357f235c85f0b3c7641e87df6ea": _PRE_HYPERAGENT,
+    "b05757594353fb9c07575edce2b5b34895e321724d0c869a6f5f2a4bb1393e66":
+        "sha256:2145d061cd7673f9a720ea2e781f206f63178793164db13646010e7015601c71",
+}
+
+
+def archived_registry(digest: str) -> bool:
+    return digest.removeprefix("sha256:") in _ARCHIVED_REGISTRIES
+
+
+def _archived_bytes(registry_digest: str) -> bytes:
+    if TYPE_CHECKING or __package__:
+        from .curate_parity_policy import REGISTRY_HISTORY
+    else:
+        from curate_parity_policy import REGISTRY_HISTORY
+    if registry_digest not in _ARCHIVED_REGISTRIES:
+        raise policy_error(_POLICY_LABEL, "registry has no archived rights mapping")
+    folder = MAPPING_PATH.parent / "parity-history" / REGISTRY_HISTORY[registry_digest]
+    payload = (folder / MAPPING_PATH.name).read_bytes()
+    if sha256_digest(payload) != _ARCHIVED_REGISTRIES[registry_digest]:
+        raise policy_error(_POLICY_LABEL, "archived rights mapping differs from sealed bytes")
+    return payload
+
+
+def registry_rights_digest(registry_digest: str) -> str:
+    """Authenticate the mapping even for native records with no hosted route."""
+    if registry_digest in _ARCHIVED_REGISTRIES:
+        return sha256_digest(_archived_bytes(registry_digest))
+    return RIGHTS_POLICY_SHA256
+
+
+def archived_rules(registry_digest: str, policy_digest: str) -> MappingProxyType:
+    """Evaluate the authenticated historical route without consulting live rules."""
+    raw = _archived_bytes(registry_digest)
+    if sha256_digest(raw) != policy_digest:
+        raise policy_error(_POLICY_LABEL, "archived rights policy binding differs")
+    document = parse_strict_json_bytes(raw)
+    if not isinstance(document, dict):
+        raise policy_error(_POLICY_LABEL, "archived rights policy must be an object")
+    return _compile_authorizations(document)
+
+
+def archived_authorization(registry_digest: str, policy_digest: str, route) -> RightsAuthorization:
+    authorization = archived_rules(registry_digest, policy_digest).get(route)
+    if authorization is None:
+        raise policy_error(_POLICY_LABEL, "route missing from archived rights policy")
+    return authorization
 
 
 if __package__:

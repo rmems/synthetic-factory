@@ -2,35 +2,36 @@
 
 from __future__ import annotations
 
+import array
 import json
 import os
 import sys
-import unittest.mock
-import array
-import uuid
 import tempfile
 import types
 import unittest
+import unittest.mock
+import uuid
 from collections import defaultdict
 from datetime import time, timedelta
 from pathlib import Path, PurePath
 
 _TESTS = Path(__file__).resolve().parent
-if str(_TESTS) not in sys.path:
-    sys.path.insert(0, str(_TESTS))
+for _path in (_TESTS, _TESTS.parent / "pipelines"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
-from vset_testutil import child_timeout, vset  # noqa: E402
-import vset_oracle_bridge as bridge  # noqa: E402
-import vset_oracle_codec as codec  # noqa: E402
-import vset_oracle_collect as collect  # noqa: E402
-import vset_oracle_exc as oracle_exc  # noqa: E402
-import vset_oracle_exec as oracle_exec  # noqa: E402
-import vset_oracle_grade as grade  # noqa: E402
-import vset_oracle_layout as layout  # noqa: E402
-import vset_oracle_record as record  # noqa: E402
-import vset_oracle_remote as remote  # noqa: E402
-import vset_oracle_shape as shape  # noqa: E402
-import vset_oracle_values as values  # noqa: E402
+import vset_oracle_bridge as bridge
+import vset_oracle_codec as codec
+import vset_oracle_collect as collect
+import vset_oracle_exc as oracle_exc
+import vset_oracle_exec as oracle_exec
+import vset_oracle_grade as grade
+import vset_oracle_layout as layout
+import vset_oracle_record as record
+import vset_oracle_remote as remote
+import vset_oracle_shape as shape
+import vset_oracle_values as values
+from vset_testutil import child_timeout, vset
 
 
 class _Client:
@@ -58,7 +59,8 @@ class _Client:
     def shift_environ(self, changed: dict[str, str], dropped: list[str]) -> None:
         self.calls.append(("env", changed, dropped))
 
-    def call(self, oid: int, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
+    @staticmethod
+    def call(oid: int, args: tuple[object, ...], kwargs: dict[str, object]) -> object:
         return (oid, args, kwargs)
 
 
@@ -70,7 +72,8 @@ class _Proc:
         self.stdout = None
         self.waits = 0
 
-    def poll(self) -> int:
+    @staticmethod
+    def poll() -> int:
         return 0
 
     def kill(self) -> None:
@@ -84,7 +87,8 @@ class _Proc:
 
 
 class _Boom:
-    def close(self) -> None:
+    @staticmethod
+    def close() -> None:
         raise OSError("closed")
 
 
@@ -158,7 +162,7 @@ class EdgeTests(unittest.TestCase):
         self.assertEqual(hash(obj), 7)
         self.assertFalse(bool(obj))
         with self.assertRaises(AttributeError):
-            getattr(obj, "missing")
+            _ = obj.missing
         obj.label = "x"
         del obj.label
         self.assertIn(("set", 4, "label", "x"), client.calls)
@@ -177,29 +181,17 @@ class EdgeTests(unittest.TestCase):
     def test_environ_mirror_and_codec_edges(self) -> None:
         client = _Client()
 
-        class StringTarget:
-            in_dict = "os.environ"
-
-        entered = shape._enter_environ((lambda patcher: "in", lambda *_args: "out"), client, StringTarget())
+        hooks = (lambda patcher: "in", lambda *_args: "out")
+        entered = shape._enter_environ(hooks, client, types.SimpleNamespace(in_dict="os.environ"))
         self.assertEqual(entered, "in")
 
-        class LiveTarget:
-            in_dict = os.environ
+        target = types.SimpleNamespace(in_dict=os.environ)
+        shape._enter_environ(hooks, client, target)
 
-        shape._enter_environ((lambda patcher: "in", lambda *_args: "out"), client, LiveTarget())
-
-        class Boom:
-            in_dict = os.environ
-
-            def shift_environ(self, changed: dict[str, str], dropped: list[str]) -> None:
-                raise RuntimeError("shift")
-
-        left = shape._leave_environ(
-            (lambda patcher: "in", lambda *_args: "out"),
-            Boom(),
-            LiveTarget(),
-            (None, None, None),
-        )
+        failing = unittest.mock.Mock(spec=["undo_environ"])
+        failing.undo_environ.side_effect = RuntimeError("undo")
+        left = shape._leave_environ(hooks, failing, target, (None, None, None))
+        failing.undo_environ.assert_called_once_with()
         self.assertEqual(left, "out")
         self.assertEqual(codec._factory_name(None), "")
         self.assertIsNone(codec._factory_name(lambda: None))
@@ -240,7 +232,7 @@ class EdgeTests(unittest.TestCase):
         empty = values.exc_from(client, {"oid": 3, "name": "Empty", "bases": ["nope"]})
         self.assertTrue(issubclass(empty, Exception))
         with self.assertRaises(Exception) as caught:
-            values.interpret(
+            values.interpret_response(
                 client,
                 {
                     "kind": "error",
@@ -255,7 +247,9 @@ class EdgeTests(unittest.TestCase):
             values.interpret(client, [])
         with self.assertRaises(EOFError):
             values.interpret(client, {"kind": "missing"})
-        self.assertIsNone(values.interpret(client, {"kind": "value"}))
+        self.assertIsNone(values.interpret(client, {"kind": "value", "value": None}))
+        with self.assertRaises(values.BadWorkerReply):
+            values.interpret(client, {"kind": "value"})
         self.assertIs(values.interpret(client, {"kind": "notimplemented"}), NotImplemented)
         values.reset_identity()
 
@@ -442,10 +436,10 @@ class EdgeTests(unittest.TestCase):
             obj + 1  # type: ignore[operator]
         meta = values._RemoteMeta("Kid", (values.RemoteObject,), values._namespace(client, 3))
         with self.assertRaises(AttributeError):
-            getattr(meta, "color")
+            _ = meta.color
         meta._vset_client = client
         with self.assertRaises(AttributeError):
-            getattr(meta, "color")
+            _ = meta.color
         meta._vset_oid = 3
         client.get = lambda oid, name: "attr"  # type: ignore[method-assign]
         self.assertEqual(meta.color, "attr")
@@ -460,7 +454,8 @@ class EdgeTests(unittest.TestCase):
 
     def test_payload_edges(self) -> None:
         client = _Client()
-        self.assertEqual(values._mapped(client, {}), {})
+        with self.assertRaises(values.BadWorkerReply):
+            values._mapped(client, {})
         self.assertEqual(
             values.interpret(client, {"kind": "path", "data": "a", "cls": "Nope"}),
             PurePath("a"),
@@ -479,6 +474,30 @@ class EdgeTests(unittest.TestCase):
         kind = values.interpret(client, {"kind": "exc_type", "name": "Mine", "chain": []})
         self.assertTrue(issubclass(kind, Exception))
         values.reset_identity()
+
+    def test_span_rejects_invalid_counts_and_non_object_pieces(self) -> None:
+        for count in (True, "2", None, 257):
+            header = json.dumps({"kind": "span", "n": count})
+            lines = _Lines([header])
+            with self.subTest(count=count), self.assertRaisesRegex(EOFError, "too large"):
+                bridge._read_reply(lines)
+        lines = _Lines(['{"kind":"span","n":1}', "[]"])
+        with self.assertRaisesRegex(EOFError, "too large"):
+            bridge._read_reply(lines)
+
+    def test_failed_mirror_restores_local_patch(self) -> None:
+        client = unittest.mock.Mock()
+        client.patch_module.side_effect = RuntimeError("disconnected")
+        original = uuid.uuid4
+        saved = bridge.install_patches(client)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "disconnected"), unittest.mock.patch.object(
+                uuid, "uuid4"
+            ):
+                self.fail("a disconnected mirror must prevent entry")
+            self.assertIs(uuid.uuid4, original)
+        finally:
+            bridge.restore_patches(saved)
 
     def test_span_reassembles_and_rejects_a_broken_frame(self) -> None:
         text = '{"kind": "value", "value": 7}'

@@ -14,5 +14,6 @@ from counter import Counter
 class HiddenNoneTests(unittest.TestCase):
     def test_add_rejects_none(self) -> None:
         counter = Counter()
-        with self.assertRaises(ValueError):
+        with self.assertRaises((TypeError, ValueError)) as raised:
             counter.add(cast("int", None))
+        self.assertIsInstance(raised.exception, ValueError)

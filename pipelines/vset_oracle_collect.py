@@ -18,11 +18,15 @@ if __package__:  # pragma: no cover - package-child import path
 
     _assert_direct_sibling("vset_oracle_collect")
     from .vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from .vset_oracle_layout import bind_suite_package
+    from .vset_oracle_status import suite_cleanups
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_collect"
     )
     from vset_constants import ERR_ORACLE_EXECUTION_MISMATCH, VSetValidationError
+    from vset_oracle_layout import bind_suite_package
+    from vset_oracle_status import suite_cleanups
 
 
 class _Stub:
@@ -30,21 +34,26 @@ class _Stub:
         return self
 
     def __mro_entries__(self, bases: tuple[object, ...]) -> tuple[type, ...]:
+        _ = self
         # Collection must not import src/. Dropping the stub base lets
         # ``class Square(Base)`` finish so honest tests in the same module
         # still match the source walk. The real base is used when grading.
         return ()
 
     def __getattr__(self, name: str) -> _Stub:
+        _ = self
         return _Stub()
 
 
 class _StubLoader:
     def create_module(self, spec: importlib.machinery.ModuleSpec) -> None:
-        return None
+        _ = (self, spec)
 
     def exec_module(self, module: object) -> None:
+        _ = self
+
         def missing(name: str) -> _Stub:
+            _ = name
             return _Stub()
 
         module.__getattr__ = missing  # type: ignore[attr-defined]
@@ -61,6 +70,7 @@ class _StubFinder:
         path: object = None,
         target: object = None,
     ) -> importlib.machinery.ModuleSpec | None:
+        _ = (path, target)
         root = fullname.split(".", 1)[0]
         if root in sys.stdlib_module_names:
             return None
@@ -89,7 +99,10 @@ def _load_ids(spec: dict[str, str], path: Path) -> set[str]:
 
 
 def _imported_ids(spec: dict[str, str], path: Path) -> set[str]:
-    module_spec = importlib.util.spec_from_file_location(spec["module"], path)
+    name = spec["module"]
+    internal = name.replace(".", "_")
+    fullname = f"{internal}__siblings.{internal}"
+    module_spec = importlib.util.spec_from_file_location(fullname, path)
     if module_spec is None:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH,
@@ -101,11 +114,13 @@ def _imported_ids(spec: dict[str, str], path: Path) -> set[str]:
             f"test module {spec['relative']} failed to load: missing loader",
         )
     module = importlib.util.module_from_spec(module_spec)
-    sys.modules[spec["module"]] = module
+    bind_suite_package(module, path.parent)
+    sys.modules[fullname] = module
     module_spec.loader.exec_module(module)
     found: list[str] = []
     _walk(unittest.defaultTestLoader.loadTestsFromModule(module), found)
-    return set(found)
+    prefix = fullname + "."
+    return {name + "." + item[len(prefix):] if item.startswith(prefix) else item for item in found}
 
 
 def _drop_new(before: set[str]) -> None:
@@ -115,9 +130,8 @@ def _drop_new(before: set[str]) -> None:
 
 
 def _restore_collection(folder: str, finder: _StubFinder, before: set[str]) -> None:
-    if sys.path:
-        if sys.path[0] == folder:
-            del sys.path[0]
+    if sys.path and sys.path[0] == folder:
+        del sys.path[0]
     if finder in sys.meta_path:
         sys.meta_path.remove(finder)
     _drop_new(before)
@@ -135,14 +149,16 @@ def _collect(spec: dict[str, str], sources: dict[str, str]) -> set[str]:
     temp = _write_sources(sources)
     folder = temp.name
     before = set(sys.modules)
-    finder = _StubFinder({Path(name).stem for name in sources})
+    local = {Path(name).stem for name in sources} | {spec["module"].replace(".", "_") + "__siblings"}
+    finder = _StubFinder(local)
     sys.meta_path.insert(0, finder)
     sys.path.insert(0, folder)
     try:
-        return _load_ids(spec, Path(folder) / Path(spec["relative"]).name)
+        with suite_cleanups():
+            return _load_ids(spec, Path(folder) / Path(spec["relative"]).name)
     except VSetValidationError:
         raise
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         raise VSetValidationError(
             ERR_ORACLE_EXECUTION_MISMATCH,
             f"test module {spec['relative']} failed to load: {exc}",
@@ -162,7 +178,12 @@ def require_match(
 ) -> None:
     """Refuse a suite whose source walk and unittest collection disagree."""
 
-    if _collect(spec, sources) == _declared(spec, expected):
+    collected = _collect(spec, sources)
+    if expected and not collected:
+        raise VSetValidationError(
+            ERR_ORACLE_EXECUTION_MISMATCH, f"declared test module {spec['relative']} has no tests"
+        )
+    if collected == _declared(spec, expected):
         return
     raise VSetValidationError(
         ERR_ORACLE_EXECUTION_MISMATCH,

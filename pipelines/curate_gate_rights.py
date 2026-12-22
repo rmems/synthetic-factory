@@ -6,16 +6,19 @@ from __future__ import annotations
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("curate_gate_rights")
     from .curate_identity import SourceRecord, curate_record, replay_identity_mapping
+    from .curate_identity_registry import replay_registry_for
     from .rights_record import training_export_blockers
-else:
+elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)("curate_gate_rights")
     from curate_identity import SourceRecord, curate_record, replay_identity_mapping
+    from curate_identity_registry import replay_registry_for
     from rights_record import training_export_blockers
 
 
@@ -50,7 +53,7 @@ def replay_gate_identity(mapping: Mapping):
     declared = (mapping.get("source_path"), mapping.get("source_line"), mapping.get("source_hash"))
     if declared != (source.get("path"), source.get("line"), source.get("sha256")):
         raise ValueError("identity proof does not match authenticated coordinate")
-    result = replay_identity_mapping(detail)
+    result = replay_identity_mapping(detail, replay_registry_for(detail))
     if result.action != "retained":
         raise ValueError("identity source is not retained")
     return result
@@ -64,9 +67,12 @@ def _replayed_envelope(mapping: Mapping, sources: Mapping):
         return replay_gate_identity(source).mapping.get("rights")
     if mapping.get("source_hash") != source.get("source_hash"):
         raise ValueError("rights source binding differs from authenticated bytes")
-    result = curate_record(SourceRecord(
+    record = SourceRecord(
         source["_source_record"], source["source_path"], source["source_line"], source["source_hash"],
-    ))
+    )
+    detail = source.get("identity_detail")
+    registry = replay_registry_for(detail) if isinstance(detail, Mapping) else None
+    result = curate_record(record, registry=registry)
     if result.action != "retained":
         raise ValueError("rights source does not replay to a retained record")
     return result.mapping.get("rights")

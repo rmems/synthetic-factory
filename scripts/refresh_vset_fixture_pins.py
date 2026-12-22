@@ -37,7 +37,6 @@ from vset_constants import (  # noqa: E402
     CURATION_DECISIONS,
     ORACLE_STATUSES,
     RECORD_KINDS,
-    pack_snapshot_hash,
     registry_pin,
 )
 from vset_manifest import (  # noqa: E402
@@ -45,6 +44,7 @@ from vset_manifest import (  # noqa: E402
     _is_invalid_or_impossible,
     manifest_body_hash,
 )
+from vset_pack_io import pack_snapshot_hash  # noqa: E402
 
 FIXTURES = REPO / "tests" / "fixtures" / "vset"
 PACK = FIXTURES / "repo-pack-counter"

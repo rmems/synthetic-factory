@@ -8,40 +8,58 @@ those values back, and it still cannot report a pass.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import importlib.machinery
 import json
 import logging
+import operator
 import sys
 import types
 import unittest.mock
+from collections.abc import Callable
+from typing import Protocol, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_bridge")
+    from . import vset_oracle_shape as shape
+    from . import vset_oracle_values as values
     from .vset_oracle_codec import encode as _encode
     from .vset_oracle_rebuild import exception_chain as _exception_chain
     from .vset_oracle_record import live_collaborator as _live_collaborator
     from .vset_oracle_record import receive as _receive_replies
-    from . import vset_oracle_shape as shape
-    from . import vset_oracle_values as values
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_bridge"
     )
+    import vset_oracle_shape as shape
+    import vset_oracle_values as values
     from vset_oracle_codec import encode as _encode
     from vset_oracle_rebuild import exception_chain as _exception_chain
     from vset_oracle_record import live_collaborator as _live_collaborator
     from vset_oracle_record import receive as _receive_replies
-    import vset_oracle_shape as shape
-    import vset_oracle_values as values
 
 _REPLY_LIMIT = 1_000_000
 _SPAN_MAX = 256
+_PATCH_CLASS = cast(shape.PatchHooks, type(unittest.mock.patch.object(sys, "stdout")))
+
+
+class _ModuleClient(Protocol):
+    def set_attr(self, oid: int, name: str, value: object) -> None: ...
+    def delete_attr(self, oid: int, name: str) -> None: ...
 
 
 class RemoteModule(types.ModuleType):
     """Candidate module whose attribute writes reach the child."""
+
+    def __init__(self, name: str, client: _ModuleClient) -> None:
+        super().__init__(name)
+        self._vset_client = client
+        self._vset_remote = True
+        self._vset_live = False
+        self._vset_oid = 0
 
     def __setattr__(self, name: str, value: object) -> None:
         if not self.__dict__.get("_vset_live"):
@@ -55,9 +73,8 @@ class RemoteModule(types.ModuleType):
 
     def __delattr__(self, name: str) -> None:
         live = self.__dict__.get("_vset_live")
-        if live:
-            if not name.startswith("_vset_"):
-                self._vset_client.delete_attr(self._vset_oid, name)
+        if live and not name.startswith("_vset_"):
+            self._vset_client.delete_attr(self._vset_oid, name)
         try:
             super().__delattr__(name)
         except AttributeError:
@@ -66,52 +83,44 @@ class RemoteModule(types.ModuleType):
             raise
 
 
-def remote_module(spec: importlib.machinery.ModuleSpec, client: object) -> RemoteModule:
-    module = RemoteModule(spec.name)
-    module._vset_client = client
-    module._vset_remote = True
-    module._vset_live = False
-    module._vset_oid = 0
-    return module
+def remote_module(spec: importlib.machinery.ModuleSpec, client: _ModuleClient) -> RemoteModule:
+    return RemoteModule(spec.name, client)
 
 
 def _read_line(stdout: object) -> object:
     line = stdout.readline(_REPLY_LIMIT)  # type: ignore[attr-defined]
     if not line:
-        raise EOFError("oracle worker exited")
+        raise values.BadWorkerReply("oracle worker exited")
     if len(line) >= _REPLY_LIMIT:
-        raise EOFError("oracle worker reply is too large")
+        raise _invalid_span()
     return json.loads(line)
 
 
-def _span_int(count: object) -> int:
-    if isinstance(count, bool):
-        raise EOFError("oracle worker reply is too large")
-    if not isinstance(count, int):
-        raise EOFError("oracle worker reply is too large")
-    return count
+def _invalid_span() -> EOFError:
+    return values.BadWorkerReply("oracle worker reply is too large")
+
+
+def _integer(value: object, error: EOFError) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise error
+    return value
 
 
 def _span_bounds(count: int) -> int:
-    if count < 1:
-        raise EOFError("oracle worker reply is too large")
-    if count > _SPAN_MAX:
-        raise EOFError("oracle worker reply is too large")
+    if not 1 <= count <= _SPAN_MAX:
+        raise _invalid_span()
     return count
 
 
 def _span_count(count: object) -> int:
-    return _span_bounds(_span_int(count))
+    return _span_bounds(_integer(count, _invalid_span()))
 
 
 def _span_piece(stdout: object) -> str:
-    piece = _read_line(stdout)
-    if not isinstance(piece, dict):
-        raise EOFError("oracle worker reply is too large")
-    data = piece.get("data")
-    if not isinstance(data, str):
-        raise EOFError("oracle worker reply is too large")
-    return data
+    match _read_line(stdout):
+        case {"data": str(data)}:
+            return data
+    raise _invalid_span()
 
 
 def _join_span(stdout: object, count: object) -> object:
@@ -120,20 +129,26 @@ def _join_span(stdout: object, count: object) -> object:
 
 
 def _read_reply(stdout: object) -> object:
-    message = _read_line(stdout)
-    if isinstance(message, dict) and message.get("kind") == "span":
-        return _join_span(stdout, message.get("n"))
-    return message
+    try:
+        message = _read_line(stdout)
+        if isinstance(message, dict) and message.get("kind") == "span":
+            return _join_span(stdout, message.get("n"))
+        return message
+    except (ValueError, RecursionError, OSError) as exc:
+        raise values.BadWorkerReply("invalid worker JSON") from exc
 
 
 def _send(proc: object, payload: dict[str, object]) -> None:
     if proc.poll() is not None:  # type: ignore[attr-defined]
-        raise EOFError("oracle worker exited")
+        raise values.BadWorkerReply("oracle worker exited")
     stdin = proc.stdin  # type: ignore[attr-defined]
     if stdin is None:
-        raise EOFError("oracle worker exited")
-    stdin.write(json.dumps(payload) + "\n")
-    stdin.flush()
+        raise values.BadWorkerReply("oracle worker exited")
+    try:
+        stdin.write(json.dumps(payload) + "\n")
+        stdin.flush()
+    except OSError as exc:
+        raise values.BadWorkerReply("cannot send worker request") from exc
 
 
 def exchange(client: object, payload: dict[str, object]) -> object:
@@ -163,9 +178,10 @@ def _receive(client: object, proc: object) -> object:
 
 
 def _answer(client: object, message: dict[str, object]) -> dict[str, object]:
+    invoke = _callback_request(client, message)
     try:
-        encoded = _encode(_invoke(client, message))
-    except Exception as exc:
+        result = invoke()
+    except Exception as exc:  # noqa: BLE001 - transport arbitrary callback errors to the child
         return {
             "cb_result": True,
             "ok": False,
@@ -174,20 +190,20 @@ def _answer(client: object, message: dict[str, object]) -> dict[str, object]:
             "args": [_encode(arg) for arg in exc.args],
             "message": str(exc),
         }
-    return {"cb_result": True, "ok": True, "value": encoded}
+    return {"cb_result": True, "ok": True, "value": _encode(result)}
 
 
 def _positional(client: object, message: dict[str, object]) -> list[object]:
     args = message.get("args")
     if not isinstance(args, list):
-        return []
+        raise values.BadWorkerReply("invalid callback arguments")
     return [values.interpret(client, item) for item in args]
 
 
 def _named(client: object, message: dict[str, object]) -> dict[str, object]:
     kwargs = message.get("kwargs")
     if not isinstance(kwargs, dict):
-        return {}
+        raise values.BadWorkerReply("invalid callback keywords")
     return {str(key): values.interpret(client, item) for key, item in kwargs.items()}
 
 
@@ -211,11 +227,7 @@ _PROTOCOL = {
 def _closed_name(name: str) -> bool:
     if name in _PROTOCOL:
         return False
-    if name.startswith("_"):
-        return True
-    if name.startswith("assert_"):
-        return True
-    return name in _MOCK_SETTINGS
+    return name.startswith(("_", "assert_")) or name in _MOCK_SETTINGS
 
 
 def _read_collaborator(target: object, name: str) -> object:
@@ -236,23 +248,36 @@ def _write_collaborator(target: object, name: str, value: object) -> None:
     setattr(target, name, value)
 
 
-def _invoke(client: object, message: dict[str, object]) -> object:
-    target = values.take_callback(int(message["cb"]))  # type: ignore[arg-type]
+def _callback_target(message: dict[str, object]) -> object:
+    key = _integer(message.get("cb"), values.BadWorkerReply("invalid callback key"))
+    try:
+        return values.take_callback(key)
+    except KeyError as exc:
+        raise values.BadWorkerReply("unknown callback key") from exc
+
+
+def _callback_request(client: object, message: dict[str, object]) -> Callable[[], object]:
+    target = _callback_target(message)
     op = message.get("op")
+    if op == "call":
+        args = _positional(client, message)
+        kwargs = _named(client, message)
+        return functools.partial(operator.call, cast(Callable[..., object], target), *args, **kwargs)
+    attr = message.get("attr")
+    if not isinstance(attr, str):
+        raise values.BadWorkerReply("invalid callback attribute")
     if op == "get":
-        return _read_collaborator(target, str(message.get("attr")))
+        return functools.partial(_read_collaborator, target, attr)
     if op == "set":
-        _write_collaborator(target, str(message.get("attr")), values.interpret(client, message.get("value")))
-        return None
-    if op != "call":
-        raise TypeError("oracle callback is not readable")
-    return target(*_positional(client, message), **_named(client, message))
+        value = values.interpret(client, message.get("value"))
+        return functools.partial(_write_collaborator, target, attr, value)
+    raise values.BadWorkerReply("invalid callback operation")
 
 
-def install_patches(client: object) -> tuple[object, object]:
+def install_patches(client: object) -> tuple[shape.PatchMethods, shape.PatchMethods]:
     """Mirror stdlib ``mock.patch`` targets into the child for one test."""
 
-    patch_cls = unittest.mock._patch
+    patch_cls = _PATCH_CLASS
     saved = (patch_cls.__enter__, patch_cls.__exit__)
 
     def enter(self: object) -> object:
@@ -265,21 +290,20 @@ def install_patches(client: object) -> tuple[object, object]:
         return entered
 
     def leave(self: object, exc_type: object, exc: object, tb: object) -> object:
-        try:
+        # A disconnected worker must not prevent local patch restoration.
+        with contextlib.suppress(Exception):
             _mirror(client, self, False)
-        except Exception:
-            return saved[1](self, exc_type, exc, tb)
         return saved[1](self, exc_type, exc, tb)
 
-    patch_cls.__enter__ = enter  # type: ignore[method-assign]
-    patch_cls.__exit__ = leave  # type: ignore[method-assign]
+    patch_cls.__enter__ = enter
+    patch_cls.__exit__ = leave
     return saved, shape.install_dict_patches(client)
 
 
-def restore_patches(saved: tuple[object, object]) -> None:
+def restore_patches(saved: tuple[shape.PatchMethods, shape.PatchMethods]) -> None:
     attr, mapping = saved
-    unittest.mock._patch.__enter__ = attr[0]  # type: ignore[index]
-    unittest.mock._patch.__exit__ = attr[1]  # type: ignore[index]
+    _PATCH_CLASS.__enter__ = attr[0]
+    _PATCH_CLASS.__exit__ = attr[1]
     shape.restore_dict_patches(mapping)
 
 
@@ -293,9 +317,8 @@ def _mirror(client: object, patcher: object, install: bool) -> None:
     if name is None or not _child_module(name):
         return
     # Prints already relay to the parent's current sys.stdout.
-    if name == "sys":
-        if patcher.attribute in {"stdout", "stderr"}:  # type: ignore[attr-defined]
-            return
+    if name == "sys" and patcher.attribute in {"stdout", "stderr"}:  # type: ignore[attr-defined]
+        return
     token = id(patcher)
     if not install:
         client.unpatch_module(token)  # type: ignore[attr-defined]
@@ -313,9 +336,8 @@ def _module_name(patcher: object) -> str | None:
     if not isinstance(target, types.ModuleType):
         return None
     name = getattr(target, "__name__", None)
-    if isinstance(name, str):
-        if name != "":
-            return name
+    if isinstance(name, str) and name:
+        return name
     return None
 
 

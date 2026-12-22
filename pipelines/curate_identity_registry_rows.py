@@ -176,6 +176,7 @@ class FactoryRegistry:
     sha256: str
     raw_bytes: bytes
     by_path_id: Mapping[str, FactoryRow]
+    rights_policy_sha256: str
 
 
 _apply_field_rules = _fields.apply_field_rules
@@ -191,7 +192,7 @@ def _is_normalized_token(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip()) and value == value.strip()
 
 
-def _generator_identity(raw: Mapping[str, Any], index: int) -> tuple[str, str]:
+def generator_identity(raw: Mapping[str, Any], index: int) -> tuple[str, str]:
     values: list[str] = []
     for field in ("generator", "generator_version"):
         value = raw[field]
@@ -203,7 +204,7 @@ def _generator_identity(raw: Mapping[str, Any], index: int) -> tuple[str, str]:
     return values[0], values[1]
 
 
-def _legacy_generator_identity(
+def legacy_generator_identity(
     raw: Mapping[str, Any], index: int
 ) -> tuple[str, str]:
     missing = [
@@ -213,7 +214,12 @@ def _legacy_generator_identity(
         raise IdentityCurationError(
             f"factories[{index}] missing fields: {missing}"
         )
-    return _generator_identity(raw, index)
+    return generator_identity(raw, index)
+
+
+
+_generator_identity = generator_identity
+_legacy_generator_identity = legacy_generator_identity
 
 
 def _reviewed_assignment(identity: tuple[str, str], index: int) -> tuple[str, str, str]:
@@ -242,7 +248,10 @@ def _require_reviewed_provider_channel(
 def _require_reviewed_authorization(
     raw: Mapping[str, Any], expected_assignment: tuple[str, str, str], index: int
 ) -> None:
-    authorization = RIGHTS_AUTHORIZATIONS.get(expected_assignment)
+    _check_authorization(raw, RIGHTS_AUTHORIZATIONS.get(expected_assignment), index)
+
+
+def _check_authorization(raw: Mapping, authorization, index: int) -> None:
     if authorization is None:
         raise IdentityCurationError(
             f"factories[{index}] rights fields are not authorized by loaded policy"
@@ -297,7 +306,17 @@ def _hosted_factory_row(raw: Mapping[str, Any], identity: tuple[str, str]) -> Fa
     )
 
 
-def _parse_factory_row(raw: Any, index: int) -> FactoryRow:
+def _validate_row_rights(raw, identity, index, archive_rules) -> None:
+    if archive_rules is not None:
+        # The sealed registry authenticates this generator assignment.
+        route = (raw["provider"], raw["channel"], raw["rights_profile_id"])
+        _check_authorization(raw, archive_rules.get(route), index)
+        return
+    _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)
+    _require_reviewed_rights(raw, identity, index)
+
+
+def _parse_factory_row(raw: Any, index: int, *, archive_rules=None) -> FactoryRow:
     if not isinstance(raw, Mapping):
         raise IdentityCurationError(f"factories[{index}] must be an object")
     missing = [key for key in _REQUIRED_ROW_FIELDS if key not in raw]
@@ -305,8 +324,7 @@ def _parse_factory_row(raw: Any, index: int) -> FactoryRow:
         raise IdentityCurationError(f"factories[{index}] missing fields: {missing}")
     _apply_field_rules(raw, _PATH_RULES, index)
     identity = _generator_identity(raw, index)
-    _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)
-    _require_reviewed_rights(raw, identity, index)
+    _validate_row_rights(raw, identity, index, archive_rules)
     _apply_field_rules(raw, _SHAPE_RULES, index)
     kinds = frozenset(raw["record_kinds"])
     _require_kind_contracts(raw, kinds, index)
@@ -366,30 +384,30 @@ def _source_policy():
     """The procedural route's separately sealed authority, bound lazily as before."""
 
     if __package__:
-        from .code_repair import source_policy
+        from .code_repair import source_policy as policy
     else:
-        from code_repair import source_policy
-    return source_policy
+        from code_repair import source_policy as policy
+    return policy
 
 
 def _model_channel_policy():
     """The model-channel route's separately sealed catalog, bound lazily."""
 
     if __package__:
-        from .model_channel import source_policy
+        from .model_channel import source_policy as policy
     else:
-        from model_channel import source_policy
-    return source_policy
+        from model_channel import source_policy as policy
+    return policy
 
 
 def _oracle_source_policy():
     """The oracle route's separately sealed authority, bound lazily like above."""
 
     if __package__:
-        from .oracle_grounded import source_policy
+        from .oracle_grounded import source_policy as policy
     else:
-        from oracle_grounded import source_policy
-    return source_policy
+        from oracle_grounded import source_policy as policy
+    return policy
 
 
 def _is_procedural_row(raw: Any, schema_version: str) -> bool:
@@ -412,10 +430,10 @@ def _parity_policy():
     return curate_parity_policy
 
 
-def _parse_parity_row(raw, index):
+def _parse_parity_row(raw, index, *, allow_historical=False):
     policy = _parity_policy()
     try:
-        policy.validate_registry_row(raw)
+        policy.validate_registry_row(raw, allow_historical=allow_historical)
     except policy.ParityPolicyError as exc:
         raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
     row = _hosted_factory_row(raw, (raw["generator"], raw["generator_version"]))
@@ -440,22 +458,17 @@ def _registry_row_for_validation(
     return raw
 
 
-def _parse_procedural_row(raw: Any, index: int) -> FactoryRow:
-    try:
-        return _parse_code_repair_procedural_row(raw, index)
-    except IdentityCurationError:
-        return _parse_oracle_procedural_row(raw, index)
+def _parse_procedural_row(raw: Any, index: int, *, allow_historical: bool = False) -> FactoryRow:
+    if raw.get("record_kinds") == ["code_repair"]:
+        return _parse_code_repair_procedural_row(raw, index, allow_historical=allow_historical)
+    return _parse_oracle_procedural_row(raw, index, allow_historical=allow_historical)
 
 
-def _procedural_row(policy: Any, raw: Any, index: int) -> FactoryRow:
-    try:
-        policy.validate_registry_row(raw)
-    except policy.SourcePolicyError as exc:
-        raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
+def _procedural_factory(raw: Mapping[str, Any], policy_id: str) -> FactoryRow:
     return FactoryRow(
         path_id=raw["path_id"], payload_factory=raw["payload_factory"],
         generator=raw["generator"], generator_version=raw["generator_version"],
-        provider=None, channel=None, rights_profile_id=policy.POLICY["policy_id"],
+        provider=None, channel=None, rights_profile_id=policy_id,
         intended_use=raw["intended_use"], project_training_policy=raw["project_training_policy"],
         record_kinds=frozenset(raw["record_kinds"]), identity_authoritative=True,
         publication_target=None, training_ready_policy=raw["training_ready_policy"],
@@ -469,10 +482,12 @@ def _procedural_row(policy: Any, raw: Any, index: int) -> FactoryRow:
     )
 
 
-def _validated_model_channel_row(raw: Any, index: int) -> Mapping:
+def _validated_model_channel_row(
+    raw: Any, index: int, *, allow_historical: bool = False
+) -> Mapping:
     policy = _model_channel_policy()
     try:
-        policy.validate_registry_row(raw)
+        policy.validate_registry_row(raw, allow_historical=allow_historical)
     except policy.SourcePolicyError as exc:
         raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
     if not isinstance(raw, Mapping):
@@ -483,12 +498,13 @@ def _validated_model_channel_row(raw: Any, index: int) -> Mapping:
     return raw
 
 
-def _parse_model_channel_row(raw: Any, index: int) -> FactoryRow:
-    raw = _validated_model_channel_row(raw, index)
+def _parse_model_channel_row(
+    raw: Any, index: int, *, allow_historical: bool = False, archive_rules=None
+) -> FactoryRow:
+    raw = _validated_model_channel_row(raw, index, allow_historical=allow_historical)
     _apply_field_rules(raw, _PATH_RULES, index)
     identity = _generator_identity(raw, index)
-    _apply_field_rules(raw, _MODEL_CHANNEL_RIGHTS_RULES, index)
-    _require_reviewed_rights(raw, identity, index)
+    _validate_row_rights(raw, identity, index, archive_rules)
     _apply_field_rules(raw, _SHAPE_RULES, index)
     kinds = frozenset(raw["record_kinds"])
     _require_kind_contracts(raw, kinds, index)
@@ -522,13 +538,52 @@ def _parse_model_channel_row(raw: Any, index: int) -> FactoryRow:
     )
 
 
-def _parse_code_repair_procedural_row(raw: Any, index: int) -> FactoryRow:
-    return _procedural_row(_source_policy(), raw, index)
+def _parse_code_repair_procedural_row(
+    raw: Mapping[str, Any], index: int, *, allow_historical: bool = False
+) -> FactoryRow:
+    policy = _source_policy()
+    try:
+        profile = policy.registry_policy_id(raw, allow_historical=allow_historical)
+    except policy.SourcePolicyError as exc:
+        raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
+    return _procedural_factory(raw, profile)
 
 
-def _parse_oracle_procedural_row(raw: Any, index: int) -> FactoryRow:
-    return _procedural_row(_oracle_source_policy(), raw, index)
+def _parse_oracle_procedural_row(
+    raw: Mapping[str, Any], index: int, *, allow_historical: bool = False
+) -> FactoryRow:
+    policy = _oracle_source_policy()
+    try:
+        policy.validate_registry_row(raw, allow_historical=allow_historical)
+    except policy.SourcePolicyError as exc:
+        raise IdentityCurationError(f"factories[{index}]: {exc}") from exc
+    return _procedural_factory(raw, policy.POLICY["policy_id"])
 
+
+# Public sibling interface: curate_identity_registry consumes these names while
+# the underscored aliases above remain available for existing internal seams.
+RIGHTS_ROW_FIELDS = _RIGHTS_ROW_FIELDS
+REQUIRED_ROW_FIELDS = _REQUIRED_ROW_FIELDS
+REVIEWED_GENERATOR_RIGHTS = _REVIEWED_GENERATOR_RIGHTS
+apply_field_rules = _apply_field_rules
+PATH_RULES = _PATH_RULES
+RIGHTS_VOCABULARY_RULES = _RIGHTS_VOCABULARY_RULES
+SHAPE_RULES = _SHAPE_RULES
+PREFERENCE_SIDE_RULES = _PREFERENCE_SIDE_RULES
+require_reviewed_rights = _require_reviewed_rights
+require_kind_contracts = _require_kind_contracts
+require_preference_side_kinds = _require_preference_side_kinds
+hosted_factory_row = _hosted_factory_row
+parse_factory_row = _parse_factory_row
+legacy_registry_row = _legacy_registry_row
+source_policy = _source_policy
+is_procedural_row = _is_procedural_row
+is_model_channel_row = _is_model_channel_row
+registry_row_for_validation = _registry_row_for_validation
+parse_procedural_row = _parse_procedural_row
+parse_model_channel_row = _parse_model_channel_row
+parity_policy = _parity_policy
+parse_parity_row = _parse_parity_row
 
 if __package__:
     from . import _expose_package_sibling

@@ -68,10 +68,22 @@ def natural_eligibility(
     This proves pure technical/policy eligibility only. It cannot establish that
     replay just ran, a round was completed, or anything was published/trained.
     """
-    from .validation import validate_record
+    return _eligibility(record, row, _bound_catalog(row, catalog), sp.POLICY)
+
+
+def replay_eligibility(record: Any, row: Any) -> tuple[bool, tuple[str, ...]]:
+    """Reconstruct the original decision only for the sealed, historical repair row."""
+    policy = sp.historical_policy()
+    if findings := _evidence.row_findings(row, archived=policy):
+        raise sp.SourcePolicyError("; ".join(findings))
+    return _eligibility(record, row, _catalog.archived_catalog(policy), policy)
+
+
+def _eligibility(record, row, trusted, policy):
     from .run_validation import record_identity_matches
-    trusted = _bound_catalog(row, catalog)
-    findings = _record_findings(record, row, trusted)
+    from .validation import validate_record
+
+    findings = _record_findings(record, row, trusted, policy=policy)
     findings += validate_record(record, "record", catalog=trusted)
     if findings:
         raise sp.SourcePolicyError("; ".join(findings))

@@ -18,6 +18,9 @@ PIPELINES = REPO / "pipelines"
 
 
 class PipelineImportCatalogContracts(unittest.TestCase):
+    def test_vset_binder_loads_in_both_supported_modes(self):
+        self._assert_loads_in_both_supported_modes("bind_vset_oracle")
+
     def _assert_loads_in_both_supported_modes(self, name):
         sys.path.insert(0, str(PIPELINES))
         try:

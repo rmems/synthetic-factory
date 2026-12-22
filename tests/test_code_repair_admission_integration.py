@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.code_repair_admission_test_support import (
-    REAL_CATALOG, build_generated_admission_evidence, restamp,
+    REAL_CATALOG, audit_archived_repair, build_generated_admission_evidence, restamp,
 )
 from tests.training_audit_test_helpers import thalamic
 from tests.test_curate_identity import identity as ci
@@ -32,6 +32,26 @@ class ProceduralIntegrationTests(unittest.TestCase):
         cls.root, cls.run_dir, cls.records, cls.row = build_generated_admission_evidence()
         # The Catalog is frozen and validation only reads it: parse the real one once.
         cls.real_catalog = catalog.load_catalog(REAL_CATALOG)
+
+    def test_sealed_repair_replays_after_live_policy_changes(self):
+        from pipelines import curate_parity_policy, rights_record
+
+        commit = next(iter(curate_parity_policy.REGISTRY_HISTORY.values()), None)
+        folder = curate_parity_policy.POLICY_PATH.parent / "parity-history" / commit
+        registry = ci.load_historical_registry(folder / "FACTORY-REGISTRY.json")
+        path = f"{self.row.path_id}/batch-r01.jsonl"
+        source = ci.SourceRecord(self.records[0], path, 1)
+        before = ci.curate_record(source, registry=registry)
+        self.assertEqual(before.action, "retained", before.mapping.get("details"))
+        with patch.object(source_policy, "POLICY", dict(source_policy.POLICY, policy_id="future")):
+            replay = ci.replay_identity_mapping(before.mapping, registry)
+            self.assertEqual(replay.mapping, before.mapping)
+            self.assertFalse(rights_record.training_export_blockers(replay.mapping["rights"])[0])
+            report = audit_archived_repair(registry, replay)
+            self.assertEqual(report["code_repair"]["evidence_only_records"], 1)
+            self.assertEqual(report["code_repair"]["invalid_records"], 0)
+            with self.assertRaises(source_policy.SourcePolicyError):
+                admission.natural_eligibility(self.records[0], self.row)
 
     def test_shared_checks_refuse_restamped_upstream_substitutions(self):
         changes = (("repository", "unreviewed/project"), ("commit", "0" * 40),

@@ -22,11 +22,13 @@ if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling  # pylint: disable=cyclic-import
 
     _assert_direct_sibling("training_audit_observe")
+    from .rights_policy import archived_registry
     from .training_audit_axes import AuditAxes
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "training_audit_observe"
     )
+    from rights_policy import archived_registry
     from training_audit_axes import AuditAxes
 
 
@@ -301,44 +303,55 @@ class CorpusAudit(AuditAxes):
         self._observe_admitted(_AdmissionRoute("code_repair", obj, where, factory, bucket))
 
     @staticmethod
-    def _admission_lane(lane, obj):
+    def _admission_lane(lane, obj, *, archived=False):
         """The eligibility callable, error type, and record id of one lane."""
         if lane == "oracle":
             if __package__:
                 from .oracle_grounded.admission import (
                     OracleAdmissionError as error_type,
+                )
+                from .oracle_grounded.admission import (
                     natural_eligibility,
                 )
             else:
                 from oracle_grounded.admission import (
                     OracleAdmissionError as error_type,
+                )
+                from oracle_grounded.admission import (
                     natural_eligibility,
                 )
             return natural_eligibility, error_type, obj.get("id")
         if __package__:
-            from .code_repair.admission import natural_eligibility
+            from .code_repair.admission import natural_eligibility, replay_eligibility
             from .code_repair.source_policy import SourcePolicyError as error_type
         else:
-            from code_repair.admission import natural_eligibility
+            from code_repair.admission import natural_eligibility, replay_eligibility
             from code_repair.source_policy import SourcePolicyError as error_type
-        return natural_eligibility, error_type, obj["id"]
+        return (replay_eligibility if archived else natural_eligibility), error_type, obj["id"]
 
-    def _observe_admitted(self, route):
-        """Shared accounting once a registry admission lane is chosen."""
+    def _admission_registry(self, lane):
         if __package__:
             from .curate_identity import default_registry
         else:
             from curate_identity import default_registry
+        authority = self.rights_audit.registry
+        archived = authority is not None and archived_registry(authority.sha256)
+        registry = authority if archived and lane == "code_repair" else default_registry()
+        return registry, archived
+
+    def _observe_admitted(self, route):
+        """Shared accounting once a registry admission lane is chosen."""
         ledger, reason_counts = (
             (self.oracle, self.oracle_reasons)
             if route.lane == "oracle"
             else (self.code_repair, self.code_repair_reasons)
         )
-        eligibility_of, error_type, checked_id = self._admission_lane(route.lane, route.obj)
+        registry, archived = self._admission_registry(route.lane)
+        eligibility_of, error_type, checked_id = self._admission_lane(route.lane, route.obj, archived=archived)
         self.kinds[route.lane] += 1
         route.bucket["by_kind"][route.lane] += 1
         ledger["records"] += 1
-        row = default_registry().by_path_id.get(route.factory)
+        row = registry.by_path_id.get(route.factory)
         try:
             eligible, reasons = eligibility_of(route.obj, row)
         except error_type as exc:
@@ -347,6 +360,9 @@ class CorpusAudit(AuditAxes):
             return
         self._observe_identity(route.obj, checked_id, route.where)
         self._observe_duplicate(route.obj, route.where)
+        if archived:
+            eligible = False
+            reasons = (*reasons, "archived authority is research-only")
         if not eligible:
             ledger["evidence_only_records"] += 1
             reason_counts.update(reasons)
@@ -371,6 +387,11 @@ class CorpusAudit(AuditAxes):
         self.totals["approx_tokens"] += token_estimate
         bucket["approx_tokens"] += token_estimate
         bucket["record_tokens"].append(token_estimate)
+
+    def observe_record(self, obj, where, factory):
+        """Account one record through the audit observer's public seam."""
+
+        return self._observe_record(obj, where, factory)
 
     def _observe_record(self, obj, where, factory):
         errors, warnings, kind, checked_id = self.api.check_record(

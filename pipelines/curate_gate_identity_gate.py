@@ -314,9 +314,11 @@ def _authenticate_identity_source_claims(
     if not isinstance(source_record, dict):
         raise GateError(f"{label} cannot authenticate identity claims for a non-object source")
     if __package__:
-        from .curate_parity import authenticate, is_native
+        from .curate_parity import is_native
+        from .curate_parity_replay import authenticate
     else:
-        from curate_parity import authenticate, is_native
+        from curate_parity import is_native
+        from curate_parity_replay import authenticate
     if is_native(entry, source_record):
         return authenticate(entry, source_record, label)
     kind = curate_identity.classify_kind(source_record)
@@ -452,6 +454,12 @@ def _check_provenance_state(
         or state.get("sim_or_real") != canonical.get("kind")
     ):
         raise GateError(f"{label}.canonical does not match output state")
+
+
+claimed_identity_source_evidence = _claimed_identity_source_evidence
+IdMappingScope = _IdMappingScope
+check_id_mapping = _check_id_mapping
+check_provenance_mapping = _check_provenance_mapping
 
 
 if __package__:

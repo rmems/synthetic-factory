@@ -22,7 +22,7 @@ def _thaw(value: Any) -> Any:
     return value
 
 
-def _pins_match(loaded: cat.Catalog) -> bool:
+def _pins_match(loaded: cat.Catalog, policy: Mapping) -> bool:
     actual = (
         loaded.programs_sha256,
         loaded.catalog_id,
@@ -30,10 +30,10 @@ def _pins_match(loaded: cat.Catalog) -> bool:
         loaded.meta["upstream"],
     )
     expected = (
-        sp.POLICY["programs_sha256"],
-        sp.POLICY["catalog_id"],
-        sp.POLICY["source_license_evidence"]["license_sha256"],
-        dict(sp.POLICY["source_license_evidence"]),
+        policy["programs_sha256"],
+        policy["catalog_id"],
+        policy["source_license_evidence"]["license_sha256"],
+        dict(policy["source_license_evidence"]),
     )
     return actual == expected
 
@@ -49,13 +49,17 @@ def _immutable_catalog(loaded: cat.Catalog) -> cat.Catalog:
 @cache
 def catalog_snapshot() -> cat.Catalog:
     """Parse and structurally validate the independently pinned catalog once."""
+    return _snapshot(sp.POLICY)
+
+
+def _snapshot(policy: Mapping) -> cat.Catalog:
     from .catalog_check import catalog_structure_findings
 
     try:
-        loaded = cat.load_catalog(sp.ROOT / sp.POLICY["catalog_relative_path"])
+        loaded = cat.load_catalog(sp.ROOT / policy["catalog_relative_path"])
     except ValueError as exc:
         raise sp.SourcePolicyError(f"PROCEDURAL_CATALOG_INVALID: {exc}") from exc
-    if not _pins_match(loaded):
+    if not _pins_match(loaded, policy):
         raise sp.SourcePolicyError("PROCEDURAL_CATALOG_PIN_MISMATCH: loaded source drifted")
     findings = catalog_structure_findings(loaded)
     if findings:
@@ -66,11 +70,15 @@ def catalog_snapshot() -> cat.Catalog:
 def verify_catalog_bytes() -> None:
     """Recheck every sealed file on every admission request."""
 
-    root = sp.ROOT / sp.POLICY["catalog_relative_path"]
+    _verify_bytes(sp.POLICY)
+
+
+def _verify_bytes(policy: Mapping) -> None:
+    root = sp.ROOT / policy["catalog_relative_path"]
     pins = {
-        cat.CATALOG_FILENAME: sp.POLICY["catalog_sha256"],
-        cat.PROGRAMS_FILENAME: sp.POLICY["programs_sha256"],
-        cat.LICENSE_FILENAME: sp.POLICY["source_license_evidence"]["license_sha256"],
+        cat.CATALOG_FILENAME: policy["catalog_sha256"],
+        cat.PROGRAMS_FILENAME: policy["programs_sha256"],
+        cat.LICENSE_FILENAME: policy["source_license_evidence"]["license_sha256"],
     }
     try:
         for filename, digest in pins.items():
@@ -91,6 +99,12 @@ def copy_catalog(snapshot: cat.Catalog) -> cat.Catalog:
             for program in snapshot.programs
         ),
     )
+
+
+def archived_catalog(policy: Mapping) -> cat.Catalog:
+    """Verify the installed catalog against the archived byte pins on every replay."""
+    _verify_bytes(policy)
+    return copy_catalog(_snapshot(policy))
 
 
 def load_trusted_catalog(row: Any = None) -> cat.Catalog:

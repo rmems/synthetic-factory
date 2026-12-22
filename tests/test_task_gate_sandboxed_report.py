@@ -122,7 +122,8 @@ class Records(unittest.TestCase):
 
 
 class Judge(unittest.TestCase):
-    def judged(self, docstring, *bodies, report=None):
+    @staticmethod
+    def judged(docstring, *bodies, report=None):
         examples = examples_of(docstring)
         return sandboxed_judge.judged(examples, sealed(*bodies) if report is None else report, KEY)
 
@@ -253,7 +254,9 @@ class Planning(unittest.TestCase):
         }
         for name, text in shapes.items():
             with self.subTest(name):
-                (test,) = doctest.DocTestFinder(recurse=False).find(compiled_function(text), "f")
+                tests = doctest.DocTestFinder(recurse=False).find(compiled_function(text), "f")
+                self.assertEqual(len(tests), 1)
+                test = tests[0]
                 found = [(e.source, e.want, e.exc_msg, e.options) for e in test.examples]
                 planned = [(e.source, e.want, e.exc_msg, e.options)
                            for e in sandboxed_plan.plan_for(text, "f").examples]
@@ -363,7 +366,7 @@ class ParentReport(unittest.TestCase):
         self.assertEqual(fake.run(PROGRAM, "f"), harness.HarnessResult(cv.OUTCOME_CRASHED, detail="report_missing"))
 
     def test_an_oversize_report_is_a_crash_without_being_parsed(self):
-        flood = "os.write(int(sys.argv[-1]), b'x' * %d)" % (2 * record.REPORT_LIMIT)
+        flood = f"os.write(int(sys.argv[-1]), b'x' * {2 * record.REPORT_LIMIT})"
         fake = sandboxed.SandboxedHarness(5, isolation=PassFdIsolation(attested_script(flood)))
         self.assertEqual(fake.run(PROGRAM, "f").detail, "report_oversize")
 
@@ -511,6 +514,11 @@ class ChildInProcess(unittest.TestCase):
 
 
 class Refusal(unittest.TestCase):
+    def test_unmounted_interpreter_is_refused_before_launch(self):
+        with self.assertRaisesRegex(cv.GateRefusal, "supervisor"):
+            sandboxed.SandboxedHarness(python="/nonexistent/alternate-python")
+
+
     def test_a_sandbox_whose_child_never_attests_still_refuses(self):
         fake = sandboxed.SandboxedHarness(5, isolation=FakeIsolation([sys.executable, "-c", "pass"]))
         self.assertEqual(refused(fake.run, PROGRAM, "f"), cv.REFUSE_HARNESS_UNAVAILABLE)

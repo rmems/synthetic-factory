@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -136,7 +137,7 @@ def replay_manifest_mapping(
             "hash-verified source replay"
         )
     if replay.result.action == "exclude":
-        _identity_json._require_canonical_json_equal(
+        _identity_json.require_canonical_json_equal(
             mapping,
             replay.result.mapping,
             f"IDENTITY-MANIFEST.json[{index}] exclusion mapping",
@@ -222,7 +223,10 @@ def _tree_sidecars(dest: Path) -> tuple[Path, Path]:
 
 def _pinned_tree_registry(sidecar: Path, expected_registry_digest: str | None):
     try:
-        registry = _identity_registry.load_registry(sidecar)
+        if expected_registry_digest is None:
+            registry = _identity_registry.load_registry(sidecar)
+        else:
+            registry = _identity_registry.load_historical_registry(sidecar)
     except IdentityCurationError as exc:
         raise IdentityTreeError(
             f"FACTORY-REGISTRY.json is invalid: {exc}"

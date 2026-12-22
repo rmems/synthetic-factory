@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import sys
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from unittest.mock import patch
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -18,6 +21,29 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_status"
     )
+
+
+@contextmanager
+def suite_cleanups() -> Iterator[None]:
+    """Drain only this import's cleanup callbacks while its files still exist."""
+    # unittest exposes add/drain operations but no public per-module stack.
+    with patch.object(unittest.case, "_module_cleanups", []):
+        try:
+            yield
+        finally:
+            unittest.doModuleCleanups()
+
+
+class OracleResult(unittest.TestResult):
+    """Keep explicit successes so a suite stop cannot manufacture passing cases."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.successes: set[int] = set()
+
+    def addSuccess(self, test: unittest.TestCase) -> None:
+        super().addSuccess(test)
+        self.successes.add(id(test))
 
 
 def _problem_status(result: unittest.TestResult) -> str:
@@ -123,6 +149,8 @@ def case_status(result: unittest.TestResult, test: unittest.case.TestCase) -> st
     pending = _unrun_failure(result)
     if pending:
         return pending
+    if isinstance(result, OracleResult) and id(test) not in result.successes:
+        return "ERROR"
     return "ok"
 
 

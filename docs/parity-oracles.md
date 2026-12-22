@@ -182,7 +182,8 @@ path-guard foundations. A new parity sibling must be added to that inventory
 before generation can proceed. Ordinary refactors therefore change the source
 stamp. Historical acceptance is explicit: `parity_history.py` currently records
 the independently reviewed source/catalog/authorship tuples from commits
-`faad56bc`, `7e6eb343`, `17bca600`, `55cd425d`, `0bbeb5e6`, `b2b5366f`, and `d4f7d53a`. Those records keep their original bytes and remain
+`faad56bc`, `7e6eb343`, `17bca600`, `55cd425d`, `0bbeb5e6`, `b2b5366f`,
+`d4f7d53a`, `c39669bc`, and `3b231f45`. Those records keep their original bytes and remain
 research-only with training blocked. Every current scenario, measurement,
 availability, and catalog validation still runs; an old source hash alone does
 not authorize a record, and unreviewed historical stamps remain refused.

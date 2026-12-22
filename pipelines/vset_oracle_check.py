@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping, cast
+from typing import Any, cast
 
 if __package__:  # pragma: no cover - package-child import path
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("vset_oracle_check")
-    from .vset_oracle_exec import execution_result_hash as _execution_result_hash
     from .vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         ERR_ORACLE_SELF_CERTIFIED,
@@ -22,12 +22,12 @@ if __package__:  # pragma: no cover - package-child import path
         _is_sha256,
         _mapping_or_empty,
         normalize_identity,
-)
+    )
+    from .vset_oracle_exec import execution_result_hash as _execution_result_hash
 else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "vset_oracle_check"
     )
-    from vset_oracle_exec import execution_result_hash as _execution_result_hash
     from vset_constants import (
         ERR_ORACLE_EXECUTION_MISMATCH,
         ERR_ORACLE_SELF_CERTIFIED,
@@ -39,7 +39,8 @@ else:
         _is_sha256,
         _mapping_or_empty,
         normalize_identity,
-)
+    )
+    from vset_oracle_exec import execution_result_hash as _execution_result_hash
 
 
 def oracle_errors(
@@ -48,7 +49,7 @@ def oracle_errors(
     errors: list[VSetValidationError] = []
     status = oracle.get("status")
     kind = oracle.get("kind")
-    if status not in ORACLE_STATUSES:
+    if not isinstance(status, str) or status not in ORACLE_STATUSES:
         errors.append(
             VSetValidationError(
                 "vset.oracle_status_invalid",
