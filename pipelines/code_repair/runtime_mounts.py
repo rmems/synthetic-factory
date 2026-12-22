@@ -59,7 +59,9 @@ def seccomp_library() -> Path:
     ctypes.CDLL(name)
     for entry in ctypes.util.dllist():
         path = Path(entry)
-        if path.name == name and path.is_absolute() and path.is_file():
+        if path.name != name:
+            continue
+        if path.is_absolute() and path.is_file():
             return path
     raise OSError(f"loader did not resolve {name}")
 

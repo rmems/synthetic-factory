@@ -60,19 +60,29 @@ def _check_scope(scope: Path) -> None:
         raise RuntimeError("oracle cgroup exceeds CPU quota")
 
 
+def _require_bubblewrap(binary: Path) -> None:
+    if binary.name != "bwrap" or not binary.is_absolute():
+        raise ValueError("expected absolute bubblewrap path")
+
+
+def _bubblewrap_command(command: object) -> list[str]:
+    if not isinstance(command, list) or not command:
+        raise ValueError("missing confinement arguments")
+    if not all(isinstance(arg, str) for arg in command):
+        raise ValueError("invalid confinement arguments")
+    _require_bubblewrap(Path(command[0]))
+    return command
+
+
 def _launch() -> None:
     import resource
 
     _check_scope(_current_scope())
     resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    # Only the supervisor writes this private descriptor. Do not forward CLI arguments.
-    command = json.load(sys.stdin)
-    if not isinstance(command, list) or not command or not all(isinstance(arg, str) for arg in command):
-        raise ValueError("invalid confinement arguments")
-    if Path(command[0]).name != "bwrap" or not Path(command[0]).is_absolute():
-        raise ValueError("expected absolute bubblewrap path")
-    os.execv(command[0], command)  # nosec B606
+    command = _bubblewrap_command(json.load(sys.stdin))
+    # The supervisor supplies only its prebuilt confinement argv over a private file.
+    os.execv(command[0], command)  # nosec B606  # nosemgrep: python.lang.security.audit.dangerous-os-exec-audit.dangerous-os-exec-audit, python_exec_rule-start-process-with-no-shell
 
 
 if __package__:

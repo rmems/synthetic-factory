@@ -96,7 +96,8 @@ class HistoricalParityPolicyTests(unittest.TestCase):
     def test_archived_oracle_replays_measurements_but_blocks_training(self):
         from tests.test_oracle_curation_wiring import SOURCE_PATH, _build
 
-        registry = parity_replay.replay_registry(next(published_cases())[0]["mapping"])
+        cases, _ = published_cases()
+        registry = parity_replay.replay_registry(cases[0]["mapping"])
         record = _build()
         result = identity.curate_record(identity.SourceRecord(record, SOURCE_PATH, 1), registry=registry)
         self.assertEqual(result.action, "retained", result.mapping.get("details"))

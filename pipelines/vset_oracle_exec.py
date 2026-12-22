@@ -34,7 +34,6 @@ if __package__:  # pragma: no cover - package-child import path
         _mapping_or_empty,
         _sha256_text,
         oracle_module_name,
-        pack_snapshot_hash,
     )
     from .vset_oracle_grade import grade_suite as _grade_suite
     from .vset_oracle_ids import declared_ids_from_text as _declared_ids_from_text
@@ -60,7 +59,7 @@ if __package__:  # pragma: no cover - package-child import path
         src_names as _src_names,
     )
     from .vset_oracle_route import routed_names as _routed_names
-    from .vset_pack_io import copy_bounded_pack, tree_digest
+    from .vset_pack_io import copy_bounded_pack, pack_snapshot_hash, tree_digest
     from .vset_patch import apply_patch, escapes_work, illegal_work_relative, in_candidate_source
 elif not TYPE_CHECKING:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
@@ -74,7 +73,6 @@ elif not TYPE_CHECKING:
         _mapping_or_empty,
         _sha256_text,
         oracle_module_name,
-        pack_snapshot_hash,
     )
     from vset_oracle_grade import grade_suite as _grade_suite
     from vset_oracle_ids import declared_ids_from_text as _declared_ids_from_text
@@ -100,7 +98,7 @@ elif not TYPE_CHECKING:
         src_names as _src_names,
     )
     from vset_oracle_route import routed_names as _routed_names
-    from vset_pack_io import copy_bounded_pack, tree_digest
+    from vset_pack_io import copy_bounded_pack, pack_snapshot_hash, tree_digest
     from vset_patch import apply_patch, escapes_work, illegal_work_relative, in_candidate_source
 
 

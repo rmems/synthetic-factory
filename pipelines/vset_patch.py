@@ -83,15 +83,20 @@ def _check_patch_write(relative: Any, contents: Any, protected: frozenset[str]) 
         raise VSetValidationError(ERR_PAYLOAD_INVALID, f"patch file {relative} must be a string")
 
 
-def patch_writes(
-    work: Path, patch: Any, *, protected: Iterable[str] = ()
-) -> dict[Path, str]:
-    """Resolve the complete write set before serialization or any file writes."""
+def _patch_files(patch: Any) -> Mapping[str, str]:
     if not isinstance(patch, Mapping):
         raise VSetValidationError(ERR_PAYLOAD_INVALID, "patch must be an object")
     files = patch.get("files")
     if not isinstance(files, Mapping) or not files:
         raise VSetValidationError(ERR_PAYLOAD_INVALID, "patch.files must be a non-empty object")
+    return files
+
+
+def patch_writes(
+    work: Path, patch: Any, *, protected: Iterable[str] = ()
+) -> dict[Path, str]:
+    """Resolve the complete write set before serialization or any file writes."""
+    files = _patch_files(patch)
     protected_keys = frozenset(_patch_path_key(item) for item in protected)
     writes: dict[Path, str] = {}
     for relative, contents in files.items():

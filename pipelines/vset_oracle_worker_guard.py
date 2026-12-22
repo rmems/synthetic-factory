@@ -144,7 +144,7 @@ def _start_grader() -> None:
         os.execv(_UNSHARE, worker_command("", os.getcwd(), -1))  # nosec B606
     job = Path(__file__).with_name("vset_oracle_job.py")
     grader = [sys.executable, "-S", "-B", str(job), "oracle-job.json"]
-    os.execv(sys.executable, grader)  # nosec B606
+    os.execv(sys.executable, grader)  # nosec B606  # nosemgrep: python.lang.security.audit.dangerous-os-exec-audit.dangerous-os-exec-audit, python_exec_rule-start-process-with-no-shell
 
 
 if __package__:

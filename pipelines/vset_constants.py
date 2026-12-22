@@ -223,18 +223,11 @@ def oracle_module_name(relative: str) -> str:
 
 def snapshot_excluded(parts: tuple[str, ...], *, directory: bool = False) -> bool:
     """Keep suite admission and the pack inventory on the same exclusion rules."""
-    if not parts or parts[0] in {"tasks", "PACK.json"} or "__pycache__" in parts:
+    if not parts or parts[0] in {"tasks", "PACK.json"}:
+        return True
+    if "__pycache__" in parts:
         return True
     return not directory and Path(parts[-1]).suffix in {".pyc", ".pyo"}
-
-
-def pack_snapshot_hash(pack_dir: Path) -> str:
-    """Public pin API shared by validators and fixture tooling."""
-    if TYPE_CHECKING or __package__:
-        from . import vset_pack_io
-    else:
-        import vset_pack_io
-    return vset_pack_io.pack_snapshot_hash(pack_dir)
 
 
 def _is_sha256(value: Any) -> bool:

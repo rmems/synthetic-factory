@@ -25,7 +25,6 @@ if __package__:  # pragma: no cover - package-child import path
     from .vset_constants import (
         normalize_identity,
         oracle_module_name,
-        pack_snapshot_hash,
         snapshot_excluded,
     )
     from .vset_manifest_entry_oracle import is_invalid_or_impossible
@@ -37,6 +36,7 @@ if __package__:  # pragma: no cover - package-child import path
         run_oracle_isolated,
     )
     from .vset_oracle_remote import child_environment
+    from .vset_pack_io import pack_snapshot_hash
     from .vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from .vset_record import validate_record
 elif not TYPE_CHECKING:
@@ -46,7 +46,6 @@ elif not TYPE_CHECKING:
     from vset_constants import (
         normalize_identity,
         oracle_module_name,
-        pack_snapshot_hash,
         snapshot_excluded,
     )
     from vset_manifest_entry_oracle import is_invalid_or_impossible
@@ -58,6 +57,7 @@ elif not TYPE_CHECKING:
         run_oracle_isolated,
     )
     from vset_oracle_remote import child_environment
+    from vset_pack_io import pack_snapshot_hash
     from vset_patch import in_candidate_source, patch_writes, pre_patches, record_patch
     from vset_record import validate_record
 
@@ -246,23 +246,12 @@ def _require_executable_task(
             f"oracle actor identity is conflated with {conflated}",
             pack_snapshot_hash=snapshot,
         )
-    if not isinstance(payload, Mapping):
-        return
-    if payload.get("outcome") == "impossible" or is_invalid_or_impossible(record):
+    outcome = payload.get("outcome") if isinstance(payload, Mapping) else None
+    if outcome == "impossible" or is_invalid_or_impossible(record):
         raise _Unbound("impossible task is not executed", pack_snapshot_hash=snapshot)
 
 
-def _binding_context(
-    record: Any, pack_dir: Path | str | None, oracle_actor: Mapping[str, str], pack: Path
-) -> _BindingContext:
-    _require_actor(oracle_actor)
-    record_map, oracle, env, payload = _record_envelopes(record)
-    if isinstance(record_map, Mapping):
-        for role in ("task_author", "solver"):
-            _role_identity(record_map, role)
-    source, snapshot = _require_pack(pack_dir, env)
-    _copy_pack(source, pack)
-    _require(pack_snapshot_hash(pack) == snapshot, "copied pack snapshot mismatch")
+def _validate_snapshot(record: Mapping[str, Any], pack: Path, snapshot: str) -> None:
     try:
         validation_errors = validate_record(record, pack_dir=pack)
     except UnicodeEncodeError as exc:
@@ -278,6 +267,19 @@ def _binding_context(
         "schema-invalid records are not executed",
         validation_error=str(validation_errors[0]) if validation_errors else None,
     )
+
+
+def _binding_context(
+    record: Any, pack_dir: Path | str | None, oracle_actor: Mapping[str, str], pack: Path
+) -> _BindingContext:
+    _require_actor(oracle_actor)
+    record_map, oracle, env, payload = _record_envelopes(record)
+    for role in ("task_author", "solver"):
+        _role_identity(record_map, role)
+    source, snapshot = _require_pack(pack_dir, env)
+    _copy_pack(source, pack)
+    _require(pack_snapshot_hash(pack) == snapshot, "copied pack snapshot mismatch")
+    _validate_snapshot(record_map, pack, snapshot)
     reference, hidden = _require_declared_suites(oracle)
     declared = set(reference + hidden)
     _require_snapshot_coverage(reference + hidden, snapshot)

@@ -65,7 +65,8 @@ class JobProtocolTests(unittest.TestCase):
 
 
 class WorkerProtocolTests(unittest.TestCase):
-    def _run(self, suite: str, candidate: str = "") -> dict:
+    @staticmethod
+    def _run(suite: str, candidate: str = "") -> dict:
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp)
             (pack / "src").mkdir()

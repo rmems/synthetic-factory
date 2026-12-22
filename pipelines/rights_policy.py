@@ -225,7 +225,10 @@ def archived_authorization(registry_digest: str, policy_digest: str, route) -> R
     raw = _archived_bytes(registry_digest)
     if sha256_digest(raw) != policy_digest:
         raise policy_error(_POLICY_LABEL, "archived rights policy binding differs")
-    authorization = _compile_authorizations(parse_strict_json_bytes(raw)).get(route)
+    document = parse_strict_json_bytes(raw)
+    if not isinstance(document, dict):
+        raise policy_error(_POLICY_LABEL, "archived rights policy must be an object")
+    authorization = _compile_authorizations(document).get(route)
     if authorization is None:
         raise policy_error(_POLICY_LABEL, "route missing from archived rights policy")
     return authorization

@@ -69,17 +69,21 @@ def _pack_members(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
                     pending.append(relative)
 
 
+def _require_budget(path: Path, count: int, total: int) -> None:
+    if count > limits.MAX_PACK_ENTRIES or len(path.parts) > limits.MAX_PACK_DEPTH:
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack exceeds entry or depth limit")
+    if total > limits.MAX_PACK_BYTES:
+        raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack exceeds total byte limit")
+
+
 def _pack_inventory(root: Path) -> dict[Path, os.stat_result]:
     """Bound enumeration itself, including empty directories and ignored metadata."""
     members: dict[Path, os.stat_result] = {}
     total = 0
     for count, (relative, info) in enumerate(_pack_members(root), 1):
-        if count > limits.MAX_PACK_ENTRIES or len(relative.parts) > limits.MAX_PACK_DEPTH:
-            raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack exceeds entry or depth limit")
         if stat.S_ISREG(info.st_mode):
             total += info.st_size
-        if total > limits.MAX_PACK_BYTES:
-            raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack exceeds total byte limit")
+        _require_budget(relative, count, total)
         members[relative] = info
     return members
 
@@ -125,45 +129,77 @@ def _stream_member(
             raise VSetValidationError(ERR_PAYLOAD_INVALID, "pack member exceeds its declared size")
 
 
+def _included_members(root: Path, *, staged: bool = False) -> Iterator[tuple[Path, os.stat_result]]:
+    for path, info in sorted(_pack_inventory(root).items()):
+        if staged or not limits.snapshot_excluded(path.parts, directory=stat.S_ISDIR(info.st_mode)):
+            yield path, info
+
+
+def _stage_member(root: Path, dest: Path, path: Path, info: os.stat_result) -> None:
+    target = dest / path
+    if stat.S_ISDIR(info.st_mode):
+        target.mkdir()
+    else:
+        with target.open("xb") as output:
+            _stream_member(root, path, info, output.write)
+    target.chmod(_staged_mode(info.st_mode))
+
+
 def copy_bounded_pack(pack_dir: Path, destination: Path) -> None:
     """Copy only preflighted snapshot members, with a byte budget fixed before opening."""
-    members = _pack_inventory(pack_dir)
+    members = list(_included_members(pack_dir))
     destination.mkdir()
-    for relative, info in members.items():
-        if limits.snapshot_excluded(relative.parts, directory=stat.S_ISDIR(info.st_mode)):
-            continue
-        target = destination / relative
-        if stat.S_ISDIR(info.st_mode):
-            target.mkdir()
-            target.chmod(0o755)
-        else:
-            with target.open("xb") as output:
-                _stream_member(pack_dir, relative, info, output.write)
-            target.chmod(_staged_mode(info.st_mode))
+    for path, info in members:
+        _stage_member(pack_dir, destination, path, info)
 
 
 def _staged_mode(mode: int) -> int:
     return 0o755 if stat.S_ISDIR(mode) else 0o644 | (mode & 0o111)
 
 
+_Row = tuple[str, int, str | None]
+
+
+def _inventory_row(root: Path, path: Path, info: os.stat_result, staged: bool) -> _Row:
+    mode = info.st_mode
+    permissions = stat.S_IMODE(mode) if staged else _staged_mode(mode)
+    if stat.S_ISDIR(mode):
+        return path.as_posix(), permissions, None
+    digest = hashlib.sha256()
+    _stream_member(root, path, info, digest.update)
+    return path.as_posix(), permissions, digest.hexdigest()
+
+
+def _legacy_row(row: _Row, parents: set[str]) -> bool:
+    name, permissions, content = row
+    if "\n" in name:
+        return False
+    if content is None:
+        return name in parents
+    return permissions == 0o644
+
+
+def _legacy_compatible(rows: list[_Row]) -> bool:
+    """File paths imply all non-empty parent directories and default modes."""
+    parents = {Path(name).parent.as_posix() for name, _, _ in rows}
+    return all(_legacy_row(row, parents) for row in rows)
+
+
+def _inventory_digest(rows: list[_Row], staged: bool) -> str:
+    # Replay old pins only when the file-only encoding loses no staged properties.
+    if not staged and _legacy_compatible(rows):
+        files = (f"{name}:{digest}" for name, _, digest in rows if digest is not None)
+        data = "\n".join(files).encode()
+    else:
+        data = b"vset-tree-v2\0" + json.dumps(rows, separators=(",", ":")).encode()
+    return limits.SHA256_PREFIX + hashlib.sha256(data).hexdigest()
+
+
 def tree_digest(root: Path, *, staged: bool) -> str:
-    """Bind path, kind, permissions and content with unambiguous JSON rows."""
-    members = _pack_inventory(root)
-    snapshot = hashlib.sha256()
-    for relative, info in sorted(members.items()):
-        mode = info.st_mode
-        if not staged and limits.snapshot_excluded(relative.parts, directory=stat.S_ISDIR(mode)):
-            continue
-        content = None
-        if stat.S_ISREG(mode):
-            digest = hashlib.sha256()
-            _stream_member(root, relative, info, digest.update)
-            content = digest.hexdigest()
-        permissions = stat.S_IMODE(mode) if staged else _staged_mode(mode)
-        row = (relative.as_posix(), permissions, content)
-        snapshot.update(json.dumps(row, separators=(",", ":")).encode())
-        snapshot.update(b"\n")
-    return limits.SHA256_PREFIX + snapshot.hexdigest()
+    """Pin the normalized pack before staging or the exact patched tree afterward."""
+    rows = [_inventory_row(root, path, info, staged)
+            for path, info in _included_members(root, staged=staged)]
+    return _inventory_digest(rows, staged)
 
 
 def pack_snapshot_hash(pack_dir: Path) -> str:

@@ -13,6 +13,7 @@ from pipelines import bind_vset_oracle as binder
 from pipelines import vset_constants as packs
 from pipelines import vset_oracle_exec as oracle_exec
 from pipelines.vset_oracle_isolated import _copy_pack
+from pipelines.vset_pack_io import pack_snapshot_hash
 from tests.vset_testutil import ACCEPT, load_record
 
 
@@ -31,7 +32,7 @@ class PackLimits(unittest.TestCase):
                 mock.patch.object(packs.hashlib, "sha256") as digest,
                 self.assertRaisesRegex(packs.VSetValidationError, "byte limit"),
             ):
-                packs.pack_snapshot_hash(self.pack)
+                pack_snapshot_hash(self.pack)
             digest.assert_not_called()
             with self.assertRaisesRegex(packs.VSetValidationError, "byte limit"):
                 _copy_pack(self.pack, self.stage)
@@ -55,7 +56,7 @@ class PackLimits(unittest.TestCase):
         helper.chmod(0o644)
 
         def pins():
-            return packs.pack_snapshot_hash(self.pack), oracle_exec._tree_hash(self.pack)
+            return pack_snapshot_hash(self.pack), oracle_exec._tree_hash(self.pack)
 
         before = pins()
         (self.pack / "empty").mkdir()
@@ -75,21 +76,21 @@ class PackLimits(unittest.TestCase):
         (self.pack / "tasks").mkdir()
         with mock.patch.object(packs, "MAX_PACK_ENTRIES", 2, create=True):
             with self.assertRaisesRegex(packs.VSetValidationError, "entry"):
-                packs.pack_snapshot_hash(self.pack)
+                pack_snapshot_hash(self.pack)
             with self.assertRaisesRegex(packs.VSetValidationError, "entry"):
                 _copy_pack(self.pack, self.stage)
             self.assertFalse(self.stage.exists())
 
-    def test_exact_limit_streams_canonical_snapshot(self) -> None:
+    def test_exact_limit_streams_with_unchanged_snapshot_pin(self) -> None:
         content = b"abc" * 50_000
         (self.pack / "module").write_bytes(content)
-        expected = f'["module",420,"{hashlib.sha256(content).hexdigest()}"]\n'
+        expected = f"module:{hashlib.sha256(content).hexdigest()}"
         pin = "sha256:" + hashlib.sha256(expected.encode()).hexdigest()
         with (
             mock.patch.object(packs, "MAX_PACK_BYTES", len(content), create=True),
             mock.patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file read")),
         ):
-            self.assertEqual(packs.pack_snapshot_hash(self.pack), pin)
+            self.assertEqual(pack_snapshot_hash(self.pack), pin)
             _copy_pack(self.pack, self.stage)
         self.assertEqual((self.stage / "module").read_bytes(), content)
 
@@ -122,4 +123,4 @@ class PackLimits(unittest.TestCase):
     def test_special_file_refused_without_opening(self) -> None:
         os.mkfifo(self.pack / "pipe")
         with self.assertRaisesRegex(packs.VSetValidationError, "regular files"):
-            packs.pack_snapshot_hash(self.pack)
+            pack_snapshot_hash(self.pack)

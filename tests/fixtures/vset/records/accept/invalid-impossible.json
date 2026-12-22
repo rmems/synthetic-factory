@@ -32,7 +32,7 @@
     ]
   },
   "environment": {
-    "repo_snapshot_hash": "sha256:49bfcc38f65c83591fea5d6c6c918f279a618c341119380829ad32cd32bad578",
+    "repo_snapshot_hash": "sha256:fabb47bf3a1658df6e563e222d5f111c7581e329e2a45e560b563b2234a53d27",
     "task_id": "vset-counter-v1.impossible-halting",
     "repo_pack_id": "vset-counter-v1"
   },
