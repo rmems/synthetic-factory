@@ -167,15 +167,13 @@ def _claims_research_record(record, factory):
 
 
 def _observation_registry(audit, obj):
-    if audit.rights_audit.registry is not None:
-        return audit.rights_audit.registry
-    if audit.parity_proofs and (detail := audit.parity_proofs.get(sha256_json(obj))):
+    if audit.parity_proofs and (digest := sha256_json(obj)) in audit.parity_proofs:
         if __package__:
             from .curate_parity_replay import observation_registry
         else:
             from curate_parity_replay import observation_registry
-        return observation_registry(detail, obj)
-    return default_registry()
+        return observation_registry(audit.parity_proofs[digest], obj)
+    return audit.rights_audit.registry or default_registry()
 
 
 def observe_research(audit, obj, where, factory):

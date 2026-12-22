@@ -181,7 +181,8 @@ def _pack_binding_errors(
     env = _mapping_or_empty(record.get("environment"))
     oracle = cast(dict[str, Any], _mapping_or_empty(record.get("oracle")))
     errors = _pack_id_errors(pack_id, env, oracle)
-    if isinstance(pack_id, str) or (pack_dir / "tasks").is_dir():
+    has_metadata = isinstance(pack_id, str) or (pack_dir / "tasks").is_dir()
+    if bind_suites or has_metadata:
         manifest = _task_manifest(pack_dir, env.get("task_id"))
         errors.extend(_task_binding_errors(record, manifest, dict(oracle)))
         if bind_suites and not errors:

@@ -48,7 +48,7 @@ def _check_detail_replay(detail, record):
 def observation_registry(detail, record):
     """Bind the integrated audit to this output only, never to its whole lane."""
     try:
-        _check_detail_replay(detail, record)
+        _replayed_detail({"identity_detail": detail}, record)
     except GateError as exc:
         raise ValueError(str(exc)) from exc
     return _replay_registry(detail)

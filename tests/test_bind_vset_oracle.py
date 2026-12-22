@@ -19,6 +19,7 @@ for _path in (str(_TESTS), str(_PIPELINES)):
 
 import bind_vset_oracle as binder
 import verify_execution
+import vset_oracle
 import vset_oracle_exec as oracle_exec
 import vset_oracle_isolated as isolated
 import vset_oracle_remote as remote
@@ -97,6 +98,19 @@ class VSetOracleBinderTests(unittest.TestCase):
                 execute.assert_not_called()
                 self.assertEqual(evidence["status_supported"], "unbound")
                 self.assertIn(f"oracle.{field} does not match", evidence["reason"])
+
+    def test_snapshot_without_task_metadata_cannot_bind_suites(self) -> None:
+        record = self.record()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(binder, "_execute_binding") as execute:
+            snapshot = Path(tmp) / "snapshot"
+            binder._copy_pack(PACK, snapshot)
+            self.assertFalse((snapshot / "tasks").exists())
+            self.assertFalse((snapshot / "PACK.json").exists())
+            self.assertFalse(vset_oracle._pack_binding_errors(record, snapshot))
+            evidence = self.bind(record, snapshot)
+            execute.assert_not_called()
+            self.assertEqual(evidence["status_supported"], "unbound")
+            self.assertIn("not declared", evidence["reason"])
 
     def test_unknown_task_id_is_refused_before_grading(self) -> None:
         record = self.record()

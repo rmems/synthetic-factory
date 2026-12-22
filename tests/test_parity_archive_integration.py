@@ -4,6 +4,7 @@ import copy
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from pipelines import curate_parity as parity
@@ -15,6 +16,24 @@ from tests.test_parity_policy_history import published_cases
 
 
 class ParityArchiveIntegrationTests(unittest.TestCase):
+    def test_output_proof_takes_precedence_over_lane_registry(self):
+        earlier, later = list(published_cases())
+        lane = parity_replay.replay_registry(earlier[0]["mapping"])
+        detail = copy.deepcopy(later[0]["mapping"])
+        record = later[0]["record"]
+        audit = SimpleNamespace(rights_audit=SimpleNamespace(registry=lane), parity_proofs={})
+        self.assertIs(parity._observation_registry(audit, record), lane)
+        audit.parity_proofs[detail["output_sha256"]] = detail
+        selected = parity._observation_registry(audit, record)
+        self.assertNotEqual(selected.sha256, lane.sha256)
+        self.assertEqual(selected.sha256, detail["registry"]["sha256"])
+        detail["rights"] = {}
+        with self.assertRaises(ValueError):
+            parity._observation_registry(audit, record)
+        detail.clear()
+        with self.assertRaisesRegex(ValueError, "complete source mapping"):
+            parity._observation_registry(audit, record)
+
     def test_integrated_archive_observes_only_the_authenticated_output(self):
         from pipelines import curate_gate_gates as gates
 
