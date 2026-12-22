@@ -67,8 +67,9 @@ def _target(module: ast.Module, function: str) -> ast.FunctionDef | ast.AsyncFun
 
 def _docstring_of(target: ast.FunctionDef | ast.AsyncFunctionDef | None) -> ast.Expr | None:
     first = None if target is None else target.body[0]
-    is_text = isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
-    return first if is_text and isinstance(first.value.value, str) else None
+    if not isinstance(first, ast.Expr) or not isinstance(first.value, ast.Constant):
+        return None
+    return first if isinstance(first.value.value, str) else None
 
 
 def _docstring_node(module: ast.Module | None, function: str) -> ast.Expr | None:
@@ -80,7 +81,9 @@ _INNER_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
-def _comprehension_parts(node: ast.AST) -> list[ast.AST]:
+def _comprehension_parts(
+    node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+) -> list[ast.AST]:
     """What a comprehension evaluates, minus its iteration targets (which are its own).
 
     A ``:=`` inside the result, a condition or an iterable still binds in the enclosing scope.
@@ -97,7 +100,9 @@ def _arguments_header(args: ast.arguments) -> list[ast.AST]:
     return [*args.defaults, *(value for value in args.kw_defaults if value is not None)]
 
 
-def _header_parts(node: ast.AST) -> list[ast.AST]:
+def _header_parts(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda,
+) -> list[ast.AST]:
     """What an inner scope's header evaluates in the enclosing scope; its body is its own.
 
     Decorators, defaults, class bases and keywords run where the statement runs, so a ``:=``
@@ -122,7 +127,8 @@ def _scope_children(node: ast.AST) -> list[ast.AST]:
 def _module_scope(module: ast.Module, skip: ast.AST) -> list[ast.AST]:
     """Every node evaluated in module scope, without descending into inner scopes."""
 
-    found, stack = [], [node for node in module.body if node is not skip]
+    found: list[ast.AST] = []
+    stack: list[ast.AST] = [node for node in module.body if node is not skip]
     while stack:
         node = stack.pop()
         found.append(node)
@@ -171,6 +177,8 @@ def _line_starts(data: bytes) -> list[int]:
 def _redacted(text: str, node: ast.Expr) -> str:
     """``text`` with the docstring node replaced by ``("")`` spanning the same lines."""
 
+    if node.end_lineno is None or node.end_col_offset is None:
+        return text  # The caller refuses a docstring that was not withheld.
     data = text.encode("utf-8")
     starts = _line_starts(data)
     begin = starts[node.lineno - 1] + node.col_offset
@@ -183,7 +191,9 @@ def _withheld(text: str, function: str) -> bool:
     """True when ``text`` parses and its target's docstring is the empty string."""
 
     node = _docstring_node(_parsed(text), function)
-    return node is not None and node.value.value == ""
+    if node is None or not isinstance(node.value, ast.Constant):
+        return False
+    return node.value.value == ""
 
 
 def _skipped(example: doctest.Example) -> bool:
@@ -211,7 +221,9 @@ def plan_for(program_text: str, function: str) -> Plan:
     """The plan for one run; a program that cannot be planned runs as is with no examples."""
 
     module = _parsed(program_text)
-    target = None if module is None else _target(module, function)
+    if module is None:
+        return Plan(program_text)
+    target = _target(module, function)
     if target is not None and _rebinds(module, target):
         return Plan(program_text, outcome=cv.OUTCOME_CRASHED, detail="target_binding")
     node = _docstring_of(target)

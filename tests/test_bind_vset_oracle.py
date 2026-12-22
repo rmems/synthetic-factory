@@ -57,7 +57,7 @@ class VSetOracleBinderTests(unittest.TestCase):
     def test_binding_compares_both_transitions_without_a_host_sandbox(self) -> None:
         def execution(ok: bool, tree: str) -> dict:
             report = {
-                "ok": ok, "tests": [{"status": "ok" if ok else "FAIL"}],
+                "ok": ok, "tests": [{"status": "ok" if ok else "FAIL"}], "graded_tree_hash": tree,
                 "errors": 0, "result_hash": "pass" if ok else "fail",
             }
             return {"reference": report, "hidden": report, "patched_tree_hash": tree}
@@ -401,6 +401,13 @@ class VSetOracleBinderTests(unittest.TestCase):
         with mock.patch.object(oracle_exec, "_run_modules", side_effect=grade):
             execution = oracle_exec.run_oracle(PACK, patch=self.record()["payload"]["patch"])
         self.assertEqual(execution["patched_tree_hash"], observed[0])
+
+    def test_restored_sibling_cannot_change_the_graded_tree(self) -> None:
+        report = {"patched_tree_hash": "patched", "reference": {"graded_tree_hash": "restored"}}
+        with mock.patch.object(binder, "run_oracle_isolated", return_value=report):
+            evidence = self.bind(self.record())
+        self.assertEqual(evidence["status_supported"], "unbound")
+        self.assertIn("graded suite differs", evidence["reason"])
 
     def test_pre_and_post_patch_tree_mismatch_fails_closed(self) -> None:
         result = {"patched_tree_hash": "sha256:reference"}

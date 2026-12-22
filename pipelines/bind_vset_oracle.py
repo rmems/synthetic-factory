@@ -296,6 +296,10 @@ def _binding_context(
 
 def _execution_suite(execution: Mapping[str, Any], key: str) -> dict[str, Any]:
     result = dict(execution[key])
+    _require(
+        result.get("graded_tree_hash") == execution["patched_tree_hash"],
+        "graded suite differs from the patched worktree",
+    )
     result["patched_tree_hash"] = execution["patched_tree_hash"]
     return result
 

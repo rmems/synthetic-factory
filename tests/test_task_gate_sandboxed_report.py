@@ -122,7 +122,8 @@ class Records(unittest.TestCase):
 
 
 class Judge(unittest.TestCase):
-    def judged(self, docstring, *bodies, report=None):
+    @staticmethod
+    def judged(docstring, *bodies, report=None):
         examples = examples_of(docstring)
         return sandboxed_judge.judged(examples, sealed(*bodies) if report is None else report, KEY)
 
