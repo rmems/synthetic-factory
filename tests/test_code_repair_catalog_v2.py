@@ -91,6 +91,21 @@ class CatalogV2Tests(unittest.TestCase):
             with self.assertRaisesRegex(RepairRefusal, "lineage"):
                 catalog.load_catalog(copy)
 
+    def test_reader_rejects_a_rehashed_program_id_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "v2"
+            shutil.copytree(V2, copy)
+            programs = copy / "programs.jsonl"
+            # A one-byte transcription error in the new source ID, followed by a fresh file receipt.
+            data = programs.read_bytes().replace(b"tap-b294f8a1b93bb5b0", b"tap-b294f8a1b93bb5b1")
+            programs.write_bytes(data)
+            manifest = copy / "CATALOG.json"
+            meta = json.loads(manifest.read_bytes())
+            meta["programs_sha256"] = hashlib.sha256(data).hexdigest()
+            manifest.write_text(json.dumps(meta), encoding="utf-8")
+            with self.assertRaisesRegex(RepairRefusal, "reviewed v2 seed artifact"):
+                catalog.load_catalog(copy)
+
     def test_raw_destination_is_refused(self):
         raw = catalog_v2_inputs.ROOT / "outputs/raw/catalog-v2"
         with self.assertRaisesRegex(ComposeError, "immutable raw"):

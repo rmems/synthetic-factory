@@ -8,7 +8,7 @@ The candidate seed catalog is `python-repair-v2`. It contains 163 training progr
 | Reviewed Factory eval denylist | `89337a1af94e81bc0a4fe8e7ac1dcbe35bef3e7e9bff0611a0bbf4202193b7cd` |
 | Final programs.jsonl | `bb9675e6ad249fbe5e8877b6d19c41b1ccd9d744ee1c802e6f42c921ce5d8801` |
 
-Every row carries the catalog payload hash and denylist hash in `lineage`. The payload hash covers the ordered UTF-8 JSON lines before adding lineage, with sorted object keys, compact separators and a final LF per row. The manifest also pins the exact distributed bytes after adding lineage.
+Every row carries the catalog payload hash and denylist hash in `lineage`. The payload hash covers the ordered UTF-8 JSON lines before adding lineage, with sorted object keys, compact separators and a final LF per row. The manifest also pins the exact distributed bytes after adding lineage. The reader checks that file digest against the independently reviewed v2 pin in Factory. Changing a seed or its source ID requires reviewing the new artifact pin.
 
 ## Source evidence
 

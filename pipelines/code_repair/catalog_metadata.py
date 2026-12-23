@@ -12,6 +12,8 @@ from . import vocabulary as cv
 from ._contract import bind_import_twin
 
 V2_FORMAT = "code-repair-catalog/2"
+# Reviewed seed bytes, including every canonical program ID, source and split.
+REVIEWED_V2_PROGRAMS = "bb9675e6ad249fbe5e8877b6d19c41b1ccd9d744ee1c802e6f42c921ce5d8801"
 
 
 def _missing_code(where: str) -> str:
@@ -97,6 +99,8 @@ def require_catalog_identity(meta: dict) -> None:
         digest = required_field(meta, key, str, cat.CATALOG_FILENAME)
         cv.refuse_when(re.fullmatch(r"[0-9a-f]{64}", digest) is None,
                        cv.FINDING_CATALOG_FIELD_INVALID, f"invalid {key}")
+    cv.refuse_when(meta["programs_sha256"] != REVIEWED_V2_PROGRAMS, cv.FINDING_PROGRAMS_SHA_MISMATCH,
+                   "programs_sha256 differs from the reviewed v2 seed artifact")
     required_field(meta, "split_policy", dict, cat.CATALOG_FILENAME)
     _v2_sources(meta)
 
