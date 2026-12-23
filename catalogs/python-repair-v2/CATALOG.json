@@ -1,0 +1,40 @@
+{
+  "catalog_id": "python-repair-v2",
+  "catalog_sha256": "6718bd6f50eeb515404436d707eccb92ab1655055ab64c65b1951051aa585c40",
+  "denylist_sha256": "89337a1af94e81bc0a4fe8e7ac1dcbe35bef3e7e9bff0611a0bbf4202193b7cd",
+  "format": "code-repair-catalog/2",
+  "parent_programs_sha256": "fbd012638c92cbad072553405c545e5f8dc26bc677100a11e693d61b7bf9d904",
+  "program_count": 179,
+  "programs_sha256": "bb9675e6ad249fbe5e8877b6d19c41b1ccd9d744ee1c802e6f42c921ce5d8801",
+  "sources": [
+    {
+      "commit": "2067ce6dfb3b0426a88c7a40531e355a5c703cff",
+      "license": "MIT",
+      "license_bytes": 1095,
+      "license_sha256": "4395a1dc4bda1d6054c45b4d1230c709c7398e6d66f1d0aff4b22d95973bea56",
+      "repository": "TheAlgorithms/Python"
+    },
+    {
+      "commit": "c23dbdadb6fecdf505eb4231559561913b84c13f",
+      "license": "BSD-3-Clause",
+      "license_bytes": 1512,
+      "license_sha256": "63ebafd624a2047c87e5c6f5a73e3d365169d53a34c96b89d64662aa40dbae7e",
+      "repository": "mahmoud/boltons"
+    }
+  ],
+  "split_policy": {
+    "algorithm": "sha256-atomic-bucket-v1",
+    "salt": "python-repair-v1",
+    "seed": 20260908,
+    "weights": {
+      "held_out": 10,
+      "train": 80,
+      "validation": 10
+    }
+  },
+  "split_policy_sha256": "89401d6eae3f971376aae4def58b491a1f7649e55319b1c6f7e2fa62455627aa",
+  "upstream": {
+    "license": "MIT AND BSD-3-Clause",
+    "license_sha256": "9b9157e677f3f6a4c7e52b7b57cfb3b701cafed3ad0f3075d98dbbf91ba690ca"
+  }
+}

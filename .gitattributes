@@ -28,3 +28,8 @@ pipelines/tool_world/**/*.py text eol=lf
 tests/fixtures/tool-world-run/**/*.jsonl text eol=lf
 tests/fixtures/tool-world-run/**/*.json text eol=lf
 tests/fixtures/tool-world-run/**/*.md text eol=lf
+# Repair catalog inputs and receipts are verified byte-for-byte on checkout.
+catalogs/python-repair-v1/** text eol=lf
+catalogs/python-repair-v2/** text eol=lf
+config/eval-exclusion/eval-denylist.json text eol=lf
+rust/repair-catalog/inputs/*.txt text eol=lf

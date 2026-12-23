@@ -1,0 +1,85 @@
+"""The materialized seed catalog must preserve frozen rows and exclude evaluation IDs."""
+
+import hashlib
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from pipelines import repair_catalog_v2_inputs as catalog_v2_inputs
+from pipelines.code_repair import catalog, catalog_check, executor
+from pipelines.code_repair.vocabulary import RepairRefusal
+from pipelines.task_gate import denylist, vocabulary
+
+V1 = catalog_v2_inputs.V1
+V2 = V1.with_name("python-repair-v2")
+
+
+def rows(path):
+    return {
+        row["program_id"]: row
+        for row in map(json.loads, (path / "programs.jsonl").read_bytes().splitlines())
+    }
+
+
+class CatalogV2Tests(unittest.TestCase):
+    def test_membership_and_frozen_content(self):
+        parent, selected = rows(V1), rows(V2)
+        denied = denylist.load_denylist(None)
+        held_out = {key for key, row in parent.items() if row["split"] == "held_out"}
+        self.assertTrue(held_out)
+        self.assertLessEqual(held_out, denied.program_ids)
+        self.assertTrue(selected.keys().isdisjoint(denied.program_ids | held_out))
+        self.assertEqual(parent.keys() & selected.keys(), parent.keys() - denied.program_ids)
+        self.assertEqual(selected.keys() - parent.keys(), {"tap-b294f8a1b93bb5b0"})
+        manifest = json.loads((V2 / "CATALOG.json").read_bytes())
+        self.assertEqual(manifest["parent_programs_sha256"],
+                         hashlib.sha256((V1 / "programs.jsonl").read_bytes()).hexdigest())
+        for key, row in selected.items():
+            self.assertEqual(row.pop("lineage"), {
+                "catalog_sha256": manifest["catalog_sha256"], "denylist_sha256": denied.sha256,
+            })
+            if key in parent:
+                self.assertEqual(row, parent[key], key)
+
+    def test_second_source_loads_and_replays(self):
+        loaded = catalog.load_catalog(V2)
+        program = loaded.program("tap-b294f8a1b93bb5b0")
+        self.assertEqual(program.split, "train")
+        self.assertEqual(program.upstream["license"], "BSD-3-Clause")
+        self.assertEqual(program.text.encode(), catalog_v2_inputs.EXCERPT.read_bytes())
+        self.assertEqual((len(program.examples), len(program.cases)), (3, 4))
+        self.assertEqual(catalog_check.original_findings(program, executor.Executor()), [])
+
+    def test_loader_rejects_detached_lineage_and_notice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "catalog"
+            shutil.copytree(V2, copy)
+            manifest = copy / "CATALOG.json"
+            data = json.loads(manifest.read_bytes())
+            data["sources"][1]["license_sha256"] = "0" * 64
+            manifest.write_text(json.dumps(data))
+            with self.assertRaisesRegex(RepairRefusal, "source notice"):
+                catalog.load_catalog(copy)
+            data = json.loads((V2 / "CATALOG.json").read_bytes())
+            data["denylist_sha256"] = "0" * 64
+            manifest.write_text(json.dumps(data))
+            with self.assertRaisesRegex(RepairRefusal, "lineage"):
+                catalog.load_catalog(copy)
+
+    def test_missing_malformed_and_stale_denylist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "eval-denylist.json"
+            with self.assertRaises(vocabulary.GateRefusal):
+                catalog_v2_inputs.exclusions(path)
+            path.write_bytes(b"{")
+            with self.assertRaises(vocabulary.GateRefusal):
+                catalog_v2_inputs.exclusions(path)
+            # Still a valid, reviewed exclusion document, with one real exclusion missing.
+            data = json.loads(denylist.VENDORED_DENYLIST.read_bytes())
+            data["program_ids"].pop()
+            path.write_bytes((json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
+            self.assertTrue(denylist.load_denylist(path).program_ids)
+            with self.assertRaisesRegex(ValueError, "changed eval denylist"):
+                catalog_v2_inputs.exclusions(path)
