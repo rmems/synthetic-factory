@@ -1,9 +1,16 @@
 //! Assemble the pinned catalog in memory for the Factory directory writer.
 mod assembly;
 
+use clap::Parser;
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::BTreeSet, error::Error, fs, path::Path, process::Command};
+use std::{
+    collections::BTreeSet,
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -36,12 +43,36 @@ fn catalog_files() -> Result<assembly::Catalog> {
     )
 }
 
-fn main() -> Result<()> {
-    let catalog = catalog_files()?;
-    let files = serde_json::json!({
+#[derive(Parser)]
+struct Args {
+    /// New catalog directory, outside the immutable raw tree.
+    destination: PathBuf,
+}
+
+fn encoded_files(catalog: assembly::Catalog) -> Result<Value> {
+    Ok(serde_json::json!({
         "programs.jsonl": String::from_utf8(catalog.programs)?,
         "LICENSE.upstream": String::from_utf8(catalog.license)?,
         "CATALOG.json": serde_json::to_string_pretty(&catalog.manifest)? + "\n"
-    });
-    Ok(serde_json::to_writer(std::io::stdout().lock(), &files)?)
+    }))
+}
+
+fn publish(destination: &Path, files: Value) -> Result<()> {
+    let mut writer = Command::new("python3")
+        .args(["-m", "pipelines.build_repair_catalog_v2"])
+        .arg(destination)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let pipe = writer.stdin.take().ok_or("publisher stdin unavailable")?;
+    let sent = serde_json::to_writer(pipe, &files);
+    let status = writer.wait()?;
+    if !status.success() {
+        return Err(format!("catalog publication failed: {status}").into());
+    }
+    Ok(sent?)
+}
+
+fn main() -> Result<()> {
+    let destination = Args::parse().destination;
+    publish(&destination, encoded_files(catalog_files()?)?)
 }
