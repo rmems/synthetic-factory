@@ -81,14 +81,23 @@ class CatalogV2Tests(unittest.TestCase):
             with self.assertRaisesRegex(RepairRefusal, "split_policy"):
                 catalog.load_catalog(copy)
             data = json.loads((V2 / "CATALOG.json").read_bytes())
-            data["sources"][1]["license_sha256"] = "0" * 64
+            # Both source receipts and the bundle receipt agree with the wrong notices.
+            notices = [b"upstream notice A\n", b"upstream notice B\n"]
+            bundle = b"\n".join(notices)
+            (copy / "LICENSE.upstream").write_bytes(bundle)
+            for source, notice in zip(data["sources"], notices, strict=True):
+                source["license_sha256"] = hashlib.sha256(notice).hexdigest()
+                source["license_bytes"] = len(notice)
+            data["upstream"]["license_sha256"] = hashlib.sha256(bundle).hexdigest()
             manifest.write_text(json.dumps(data), encoding="utf-8")
-            with self.assertRaisesRegex(RepairRefusal, "source notice"):
+            with self.assertRaisesRegex(RepairRefusal, "reviewed v2 manifest"):
                 catalog.load_catalog(copy)
-            data = json.loads((V2 / "CATALOG.json").read_bytes())
-            data["denylist_sha256"] = "0" * 64
-            manifest.write_text(json.dumps(data), encoding="utf-8")
-            with self.assertRaisesRegex(RepairRefusal, "lineage"):
+            shutil.copyfile(V2 / "CATALOG.json", manifest)
+            shutil.copyfile(V2 / "LICENSE.upstream", copy / "LICENSE.upstream")
+            programs = copy / "programs.jsonl"
+            pin = data["denylist_sha256"].encode("ascii")
+            programs.write_bytes(programs.read_bytes().replace(pin, b"0" * 64, 1))
+            with self.assertRaisesRegex(RepairRefusal, "lineage contradicts"):
                 catalog.load_catalog(copy)
 
     def test_reader_rejects_a_rehashed_program_id_change(self):
@@ -103,7 +112,7 @@ class CatalogV2Tests(unittest.TestCase):
             meta = json.loads(manifest.read_bytes())
             meta["programs_sha256"] = hashlib.sha256(data).hexdigest()
             manifest.write_text(json.dumps(meta), encoding="utf-8")
-            with self.assertRaisesRegex(RepairRefusal, "reviewed v2 seed artifact"):
+            with self.assertRaisesRegex(RepairRefusal, "reviewed v2 manifest"):
                 catalog.load_catalog(copy)
 
     def test_raw_destination_is_refused(self):

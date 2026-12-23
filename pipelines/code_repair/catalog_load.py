@@ -239,7 +239,7 @@ def _programs(directory: Path, meta: dict) -> tuple[tuple[cat.Program, ...], str
 
 def _read_catalog_text(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_bytes().decode("utf-8")
     except OSError as exc:
         message = f"{path} could not be read: {exc}"
         raise cv.RepairRefusal(cv.FINDING_CATALOG_FILE_MISSING, message) from exc
@@ -260,8 +260,12 @@ def _parse_catalog_json(raw: str, path: Path) -> dict[str, Any]:
 def _meta(directory: Path) -> dict[str, Any]:
     path = directory / cat.CATALOG_FILENAME
     cv.refuse_when(not path.is_file(), cv.FINDING_CATALOG_FILE_MISSING, f"{path} is missing")
-    meta = _parse_catalog_json(_read_catalog_text(path), path)
+    raw = _read_catalog_text(path)
+    meta = _parse_catalog_json(raw, path)
     metadata.require_catalog_identity(meta)
+    if meta["format"] == metadata.V2_FORMAT:
+        cv.refuse_when(cat.sha256_text(raw) != metadata.REVIEWED_V2_MANIFEST,
+                       cv.FINDING_CATALOG_FIELD_INVALID, "catalog differs from reviewed v2 manifest")
     return meta
 
 
