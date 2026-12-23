@@ -12,7 +12,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import io
-import json
 import tokenize
 from collections.abc import Mapping
 from pathlib import Path
@@ -20,44 +19,13 @@ from types import MappingProxyType
 from typing import Any
 
 from . import catalog as cat
+from . import catalog_metadata as metadata
 from . import lineage
 from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json, oc
+from .catalog_metadata import _field
 
 __all__ = ["load_catalog"]
-
-V2_FORMAT = "code-repair-catalog/2"
-
-
-def _missing_code(where: str) -> str:
-    """Catalog metadata and program rows are told apart by the code, not only the prose."""
-
-    if where.startswith(cat.CATALOG_FILENAME):
-        return cv.FINDING_CATALOG_FIELD_MISSING
-    return cv.FINDING_PROGRAM_FIELD_MISSING
-
-
-def _invalid_code(where: str) -> str:
-    if where.startswith(cat.CATALOG_FILENAME):
-        return cv.FINDING_CATALOG_FIELD_INVALID
-    return cv.FINDING_PROGRAM_FIELD_INVALID
-
-
-def _field(mapping: Any, key: str, kinds: type | tuple[type, ...], where: str) -> Any:
-    """A required field of the expected type; refuses with a coded finding."""
-
-    cv.refuse_when(
-        not isinstance(mapping, dict), cv.FINDING_INPUT_NOT_AN_OBJECT, f"{where} must be an object"
-    )
-    cv.refuse_when(key not in mapping, _missing_code(where), f"{where}.{key} is missing")
-    value = mapping[key]
-    cv.refuse_when(
-        (not isinstance(value, kinds)) or (isinstance(value, bool) and kinds is not bool),
-        _invalid_code(where),
-        f"{where}.{key} has the wrong type",
-    )
-    return value
-
 
 def _module_text(row: dict[str, Any], where: str) -> tuple[str, str]:
     module = _field(row, "module", dict, where)
@@ -237,26 +205,6 @@ def program_from_row(row: Any, lineno: int = 0) -> cat.Program:
     )
 
 
-def _provenance_agrees(program: cat.Program, meta: dict[str, Any]) -> None:
-    """A program's upstream must be the catalog's upstream (Greptile on #196)."""
-
-    sources = meta["sources"] if meta["format"] == V2_FORMAT else [meta["upstream"]]
-    keys = ("repository", "commit", "license")
-    cv.refuse_when(
-        not any(all(program.upstream[k] == source[k] for k in keys) for source in sources),
-        cv.FINDING_CATALOG_FIELD_INVALID,
-        f"{program.program_id}: upstream contradicts {cat.CATALOG_FILENAME}",
-    )
-
-
-def _payload_line(row: dict, meta: dict) -> bytes:
-    pins = {key: meta[key] for key in ("catalog_sha256", "denylist_sha256")}
-    cv.refuse_when(row.get("lineage") != pins, cv.FINDING_CATALOG_FIELD_INVALID,
-                   f"{row['program_id']}: lineage contradicts {cat.CATALOG_FILENAME}")
-    content = {k: v for k, v in row.items() if k != "lineage"}
-    return (json.dumps(content, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-
-
 def _programs(directory: Path, meta: dict) -> tuple[tuple[cat.Program, ...], str]:
     path = directory / cat.PROGRAMS_FILENAME
     cv.refuse_when(not path.is_file(), cv.FINDING_CATALOG_FILE_MISSING, f"{path} is missing")
@@ -275,15 +223,15 @@ def _programs(directory: Path, meta: dict) -> tuple[tuple[cat.Program, ...], str
             f"programs.jsonl:{lineno} is not strict JSON",
         )
         program = program_from_row(parsed, lineno)
-        if meta["format"] == V2_FORMAT:
-            payload.update(_payload_line(parsed, meta))
+        if meta["format"] == metadata.V2_FORMAT:
+            payload.update(metadata._payload_line(parsed, meta))
         cv.refuse_when(
             program.program_id in seen, cv.FINDING_PROGRAM_ID_DUPLICATE,
             f"programs.jsonl:{lineno} repeats {program.program_id}",
         )
         seen.add(program.program_id)
         programs.append(program)
-    if meta["format"] == V2_FORMAT:
+    if meta["format"] == metadata.V2_FORMAT:
         cv.refuse_when(payload.hexdigest() != meta["catalog_sha256"], cv.FINDING_PROGRAMS_SHA_MISMATCH,
                        "catalog_sha256 does not match the catalog payload")
     return tuple(programs), digest
@@ -309,39 +257,11 @@ def _parse_catalog_json(raw: str, path: Path) -> dict[str, Any]:
     return parsed
 
 
-def _require_catalog_identity(meta: dict[str, Any]) -> None:
-    for key, kinds in (("format", str), ("catalog_id", str), ("upstream", dict),
-                       ("programs_sha256", str), ("program_count", int)):
-        _field(meta, key, kinds, cat.CATALOG_FILENAME)
-    cv.refuse_when(
-        meta["format"] not in (cv.CATALOG_FORMAT, V2_FORMAT), cv.FINDING_CATALOG_FIELD_INVALID,
-        f"unsupported catalog format {meta['format']!r}",
-    )
-    sources = [meta["upstream"]]
-    if meta["format"] == V2_FORMAT:
-        sources = _field(meta, "sources", list, cat.CATALOG_FILENAME)
-        cv.refuse_when(len(sources) < 2, cv.FINDING_CATALOG_FIELD_INVALID, "v2 requires two sources")
-        for key in ("catalog_sha256", "denylist_sha256"):
-            digest = _field(meta, key, str, cat.CATALOG_FILENAME)
-            cv.refuse_when(len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest),
-                           cv.FINDING_CATALOG_FIELD_INVALID, f"invalid {key}")
-        for key in ("license", "license_sha256"):
-            _field(meta["upstream"], key, str, f"{cat.CATALOG_FILENAME}.upstream")
-    for source in sources:
-        for key in ("repository", "commit", "license", "license_sha256"):
-            _field(source, key, str, cat.CATALOG_FILENAME)
-    if meta["format"] == V2_FORMAT:
-        licenses = " AND ".join(dict.fromkeys(source["license"] for source in sources))
-        repositories = {source["repository"] for source in sources}
-        cv.refuse_when(len(repositories) != len(sources) or licenses != meta["upstream"]["license"],
-                       cv.FINDING_CATALOG_FIELD_INVALID, "inconsistent multi-source manifest")
-
-
 def _meta(directory: Path) -> dict[str, Any]:
     path = directory / cat.CATALOG_FILENAME
     cv.refuse_when(not path.is_file(), cv.FINDING_CATALOG_FILE_MISSING, f"{path} is missing")
     meta = _parse_catalog_json(_read_catalog_text(path), path)
-    _require_catalog_identity(meta)
+    metadata._require_catalog_identity(meta)
     return meta
 
 
@@ -370,23 +290,9 @@ def _license_sha256(directory: Path, meta: dict[str, Any]) -> str:
         digest != meta["upstream"]["license_sha256"], cv.FINDING_CATALOG_FIELD_INVALID,
         f"{cat.CATALOG_FILENAME}.upstream.license_sha256 does not match {cat.LICENSE_FILENAME}",
     )
-    if meta["format"] == V2_FORMAT:
-        _check_source_notices(data, meta["sources"])
+    if meta["format"] == metadata.V2_FORMAT:
+        metadata._check_source_notices(data, meta["sources"])
     return digest
-
-
-def _check_source_notices(data: bytes, sources: list) -> None:
-    notices = []
-    offset = 0
-    for source in sources:
-        size = _field(source, "license_bytes", int, cat.CATALOG_FILENAME)
-        notice = data[offset:offset + size]
-        cv.refuse_when(size <= 0 or len(notice) != size or hashlib.sha256(notice).hexdigest() != source["license_sha256"],
-                       cv.FINDING_CATALOG_FIELD_INVALID, "source notice digest mismatch")
-        notices.append(notice)
-        offset += size + 1
-    cv.refuse_when(b"\n".join(notices) != data, cv.FINDING_CATALOG_FIELD_INVALID,
-                   "source notices do not reproduce the license bundle")
 
 
 def load_catalog(directory: Path | str) -> cat.Catalog:
@@ -397,7 +303,7 @@ def load_catalog(directory: Path | str) -> cat.Catalog:
     programs, digest = _programs(root, meta)
     groups: dict[str, str | None] = {}
     for program in programs:
-        _provenance_agrees(program, meta)
+        metadata._provenance_agrees(program, meta)
         if program.group_id is not None:
             cv.refuse_when(
                 program.group_id in groups and groups[program.group_id] != program.split,

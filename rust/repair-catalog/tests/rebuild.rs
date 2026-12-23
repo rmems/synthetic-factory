@@ -1,17 +1,13 @@
 //! Factory's Python gate uses Linux directory descriptors.
 #![cfg(target_os = "linux")]
 
-use std::{env, fs, path::Path, process::Command, time::SystemTime};
+use std::{fs, path::Path, process::Command};
 
 #[test]
 fn offline_rebuild_matches_every_distributed_file() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let nonce = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let destination =
-        env::temp_dir().join(format!("repair-catalog-{}-{nonce}", std::process::id()));
+    let temp = tempfile::tempdir().unwrap();
+    let destination = temp.path().join("v2");
     let command = || {
         Command::new(env!("CARGO_BIN_EXE_repair-catalog"))
             .current_dir(&root)
@@ -38,5 +34,4 @@ fn offline_rebuild_matches_every_distributed_file() {
             file.file_name()
         );
     }
-    fs::remove_dir_all(destination).unwrap();
 }

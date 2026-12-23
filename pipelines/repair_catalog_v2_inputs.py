@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from pipelines.code_repair import catalog, catalog_build, lineage
+from pipelines.raw_tree_guard import is_under_raw
 from pipelines.task_gate.denylist import load_denylist
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,9 +73,13 @@ def second_source(policy: lineage.SplitPolicy) -> tuple[dict, str]:
     }, notice
 
 
-def inputs() -> dict:
+def inputs(destination: Path) -> dict:
+    if is_under_raw(destination):
+        raise ValueError("catalog destination is inside the immutable raw output tree")
     denied = exclusions()
     parent = catalog.load_catalog(V1)
+    if parent.split_policy is None:
+        raise ValueError("frozen v1 split policy is missing")
     extra, notice = second_source(parent.split_policy)
     return {
         "denied": sorted(denied.program_ids), "denylist_sha256": denied.sha256,
@@ -82,4 +88,4 @@ def inputs() -> dict:
 
 
 if __name__ == "__main__":
-    print(json.dumps(inputs()))
+    print(json.dumps(inputs(Path(sys.argv[1]))))

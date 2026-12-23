@@ -45,6 +45,7 @@ class CatalogV2Tests(unittest.TestCase):
 
     def test_second_source_loads_and_replays(self):
         loaded = catalog.load_catalog(V2)
+        self.assertEqual(catalog_check.catalog_structure_findings(loaded), [])
         program = loaded.program("tap-b294f8a1b93bb5b0")
         self.assertEqual(program.split, "train")
         self.assertEqual(program.upstream["license"], "BSD-3-Clause")
@@ -59,14 +60,19 @@ class CatalogV2Tests(unittest.TestCase):
             manifest = copy / "CATALOG.json"
             data = json.loads(manifest.read_bytes())
             data["sources"][1]["license_sha256"] = "0" * 64
-            manifest.write_text(json.dumps(data))
+            manifest.write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(RepairRefusal, "source notice"):
                 catalog.load_catalog(copy)
             data = json.loads((V2 / "CATALOG.json").read_bytes())
             data["denylist_sha256"] = "0" * 64
-            manifest.write_text(json.dumps(data))
+            manifest.write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(RepairRefusal, "lineage"):
                 catalog.load_catalog(copy)
+
+    def test_raw_destination_is_refused(self):
+        raw = catalog_v2_inputs.ROOT / "outputs/raw/catalog-v2"
+        with self.assertRaisesRegex(ValueError, "immutable raw"):
+            catalog_v2_inputs.inputs(raw)
 
     def test_missing_malformed_and_stale_denylist(self):
         with tempfile.TemporaryDirectory() as tmp:

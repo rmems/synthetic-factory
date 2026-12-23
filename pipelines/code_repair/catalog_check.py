@@ -153,7 +153,13 @@ def _empty_split_findings(catalog: cat.Catalog) -> list[dict[str, str]]:
         return []
     present = {p.split for p in catalog.programs}
     weights = catalog.split_policy.weights
-    missing = [name for name in lineage.SPLITS if weights[name] > 0 and name not in present]
+    required = lineage.SPLITS
+    if catalog.meta.get("format") == "code-repair-catalog/2":
+        if "held_out" in present:
+            return [{"code": cv.CHECK_SPLIT_DRIFT, "program_id": "*",
+                     "detail": "v2 contains a held-out program"}]
+        required = ("train", "validation")
+    missing = [name for name in required if weights[name] > 0 and name not in present]
     if not missing:
         return []
     where = cat.CATALOG_FILENAME
