@@ -27,6 +27,32 @@ def rows(path):
 
 
 class CatalogV2Tests(unittest.TestCase):
+    def test_builder_inputs_reproduce_second_source_and_exclusions(self):
+        inputs = catalog_v2_inputs.inputs()
+        expected = rows(V2)["tap-b294f8a1b93bb5b0"]
+        receipt = expected.pop("lineage")
+        self.assertEqual(inputs["extra"], expected)
+        self.assertEqual(inputs["denylist_sha256"], receipt["denylist_sha256"])
+        self.assertEqual(inputs["denied"], sorted(denylist.load_denylist(None).program_ids))
+        self.assertEqual(inputs["parent"], json.loads((V1 / "CATALOG.json").read_bytes()))
+        bundle = (V1 / "LICENSE.upstream").read_bytes() + b"\n" + inputs["notice"].encode()
+        self.assertEqual(bundle, (V2 / "LICENSE.upstream").read_bytes())
+
+    def test_publication_rolls_back_wrong_catalog_and_accepts_retry(self):
+        def files(directory):
+            return {name: (directory / name).read_text(encoding="utf-8")
+                    for name in build_repair_catalog_v2.FILES}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "seeds"
+            wrong_catalog = files(V1)
+            with self.assertRaisesRegex(ValueError, "wrong catalog"):
+                build_repair_catalog_v2.publish(destination, wrong_catalog)
+            self.assertFalse(destination.exists())
+            build_repair_catalog_v2.publish(destination, files(V2))
+            for name in build_repair_catalog_v2.FILES:
+                self.assertEqual((destination / name).read_bytes(), (V2 / name).read_bytes())
+
     def test_membership_and_frozen_content(self):
         parent, selected = rows(V1), rows(V2)
         denied = denylist.load_denylist(None)
@@ -65,8 +91,8 @@ class CatalogV2Tests(unittest.TestCase):
             ({"split": "held_out"}, "frozen assignment"),
             ({"split": "validation" if program.split == "train" else "train"}, "frozen assignment"),
         ):
+            changed = replace(loaded, programs=(replace(program, **change), *rest))
             with self.subTest(change=change), self.assertRaisesRegex(RepairRefusal, reason):
-                changed = replace(loaded, programs=(replace(program, **change), *rest))
                 catalog_eligibility.require_eligible(changed)
 
     def test_loader_rejects_detached_lineage_and_notice(self):
