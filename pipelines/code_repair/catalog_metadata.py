@@ -86,6 +86,8 @@ def require_catalog_identity(meta: dict) -> None:
     for key, kinds in (("format", str), ("catalog_id", str), ("upstream", dict),
                        ("programs_sha256", str), ("program_count", int)):
         required_field(meta, key, kinds, cat.CATALOG_FILENAME)
+    cv.refuse_when(meta["catalog_id"] == "python-repair-v2" and meta["format"] != V2_FORMAT,
+                   cv.FINDING_CATALOG_FIELD_INVALID, "python-repair-v2 requires the v2 format")
     if meta["format"] == cv.CATALOG_FORMAT:
         _source_fields(meta["upstream"])
         return

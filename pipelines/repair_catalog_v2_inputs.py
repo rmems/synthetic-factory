@@ -4,26 +4,29 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
-from pipelines.code_repair import catalog, catalog_build, lineage
-from pipelines.task_gate.denylist import load_denylist
+if __package__:
+    from . import _assert_direct_sibling, _expose_package_sibling
+
+    _assert_direct_sibling("repair_catalog_v2_inputs")
+    from .code_repair import catalog, catalog_build, lineage
+    from .code_repair.catalog_eligibility import exclusions
+else:
+    getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
+        "repair_catalog_v2_inputs"
+    )
+    from code_repair import catalog, catalog_build, lineage
+    from code_repair.catalog_eligibility import exclusions
 
 ROOT = Path(__file__).resolve().parents[1]
 V1 = ROOT / "catalogs/python-repair-v1"
-DENYLIST_SHA256 = "89337a1af94e81bc0a4fe8e7ac1dcbe35bef3e7e9bff0611a0bbf4202193b7cd"
 EXCERPT = ROOT / "rust/repair-catalog/inputs/a10n.py.txt"
 EXCERPT_SHA256 = "42b0f09239a3365a5cea23848e881b14e428977fd2b02f1e5685ba265df697ee"
 BOLTONS = catalog_build.Upstream(
     "mahmoud/boltons", "c23dbdadb6fecdf505eb4231559561913b84c13f", "BSD-3-Clause", "",
 )
-
-
-def exclusions(path: Path | None = None):
-    denied = load_denylist(path)
-    if denied.sha256 != DENYLIST_SHA256:
-        raise ValueError(f"review the changed eval denylist before rebuilding: {denied.sha256}")
-    return denied
 
 
 def second_source(policy: lineage.SplitPolicy) -> tuple[dict, str]:
@@ -85,3 +88,6 @@ def inputs() -> dict:
 
 if __name__ == "__main__":
     print(json.dumps(inputs()))
+
+if __package__:
+    _expose_package_sibling(__name__)

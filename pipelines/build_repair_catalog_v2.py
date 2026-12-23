@@ -5,22 +5,29 @@ import json
 import sys
 from pathlib import Path
 
-from pipelines import compose_destination
-from pipelines.code_repair import catalog
-from pipelines.code_repair.catalog_metadata import V2_FORMAT
-from pipelines.repair_catalog_v2_inputs import V1, exclusions
+if __package__:
+    from . import _assert_direct_sibling, _expose_package_sibling
+
+    _assert_direct_sibling("build_repair_catalog_v2")
+    from . import compose_destination
+    from .code_repair import catalog
+    from .repair_catalog_v2_inputs import V1
+else:
+    getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
+        "build_repair_catalog_v2"
+    )
+    import compose_destination
+    from code_repair import catalog
+    from repair_catalog_v2_inputs import V1
 
 FILES = ("programs.jsonl", "LICENSE.upstream", "CATALOG.json")
 
 
 def verify_catalog(directory: Path) -> None:
     built = catalog.load_catalog(directory)
-    denied = exclusions()
-    identity = (built.catalog_id, built.meta.get("format"), built.meta.get("denylist_sha256"))
-    if identity != ("python-repair-v2", V2_FORMAT, denied.sha256):
-        raise ValueError("catalog identity or denylist pin differs from the reviewed build")
-    if any(p.program_id in denied or p.split == "held_out" for p in built.programs):
-        raise ValueError("assembled catalog contains excluded programs")
+    if built.catalog_id != "python-repair-v2":
+        raise ValueError("assembled the wrong catalog")
+
 
 
 def publish(destination: Path, files: dict[str, str]) -> None:
@@ -40,3 +47,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="new directory outside outputs/raw")
     publish(parser.parse_args().destination, json.load(sys.stdin.buffer))
+
+if __package__:
+    _expose_package_sibling(__name__)

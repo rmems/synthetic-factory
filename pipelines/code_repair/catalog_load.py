@@ -319,9 +319,14 @@ def load_catalog(directory: Path | str) -> cat.Catalog:
         (len(programs) != meta["program_count"], cv.FINDING_CATALOG_FIELD_INVALID,
          f"{cat.CATALOG_FILENAME}.program_count is not the number of programs"),
     ))
-    return cat.Catalog(
+    loaded = cat.Catalog(
         meta["catalog_id"], root, meta, digest, _license_sha256(root, meta), programs, _split_policy(meta)
     )
+    if meta["format"] == metadata.V2_FORMAT:
+        from .catalog_eligibility import require_eligible
+
+        require_eligible(loaded)
+    return loaded
 
 
 bind_import_twin(__name__)

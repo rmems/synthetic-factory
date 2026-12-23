@@ -5,11 +5,12 @@ import json
 import shutil
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from pipelines import build_repair_catalog_v2
 from pipelines import repair_catalog_v2_inputs as catalog_v2_inputs
-from pipelines.code_repair import catalog, catalog_check, executor
+from pipelines.code_repair import catalog, catalog_check, catalog_eligibility, executor
 from pipelines.code_repair.vocabulary import RepairRefusal
 from pipelines.compose_contract import ComposeError
 from pipelines.task_gate import denylist, vocabulary
@@ -54,6 +55,19 @@ class CatalogV2Tests(unittest.TestCase):
         self.assertEqual(program.text.encode(), catalog_v2_inputs.EXCERPT.read_bytes())
         self.assertEqual((len(program.examples), len(program.cases)), (3, 4))
         self.assertEqual(catalog_check.original_findings(program, executor.Executor()), [])
+
+    def test_seed_reader_enforces_program_ids_and_split_assignments(self):
+        loaded = catalog.load_catalog(V2)
+        program, *rest = loaded.programs
+        denied_id = next(iter(denylist.load_denylist(None).program_ids))
+        for change, reason in (
+            ({"program_id": denied_id}, "excluded program"),
+            ({"split": "held_out"}, "frozen assignment"),
+            ({"split": "validation" if program.split == "train" else "train"}, "frozen assignment"),
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(RepairRefusal, reason):
+                changed = replace(loaded, programs=(replace(program, **change), *rest))
+                catalog_eligibility.require_eligible(changed)
 
     def test_loader_rejects_detached_lineage_and_notice(self):
         with tempfile.TemporaryDirectory() as tmp:
