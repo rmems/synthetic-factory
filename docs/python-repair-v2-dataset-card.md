@@ -22,7 +22,7 @@ Both notices ship in `LICENSE.upstream`. The earlier synth-repair priority-sort 
 From the Factory root on Linux, use Cargo and the repository's Python runtime on PATH as `python3`. Supply a new directory with an existing parent. With locked Cargo dependencies cached, the build and replay work offline.
 
 ```sh
-cargo run --locked --offline --manifest-path rust/repair-catalog/Cargo.toml -- /tmp/python-repair-v2
+CARGO_NET_OFFLINE=true python3 -m pipelines.build_repair_catalog_v2 /tmp/python-repair-v2
 diff -r catalogs/python-repair-v2 /tmp/python-repair-v2
 python3 -m unittest discover -s tests -p test_code_repair_catalog_v2.py
 ```

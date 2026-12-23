@@ -28,7 +28,7 @@ def _invalid_code(where: str) -> str:
     return cv.FINDING_PROGRAM_FIELD_INVALID
 
 
-def _field(mapping: Any, key: str, kinds: type | tuple[type, ...], where: str) -> Any:
+def required_field(mapping: Any, key: str, kinds: type | tuple[type, ...], where: str) -> Any:
     """A required field of the expected type; refuses with a coded finding."""
 
     cv.refuse_when(
@@ -44,7 +44,7 @@ def _field(mapping: Any, key: str, kinds: type | tuple[type, ...], where: str) -
     return value
 
 
-def _provenance_agrees(program: cat.Program, meta: dict[str, Any]) -> None:
+def require_matching_source(program: cat.Program, meta: dict[str, Any]) -> None:
     """A program's upstream must be the catalog's upstream (Greptile on #196)."""
 
     sources = meta["sources"] if meta["format"] == V2_FORMAT else [meta["upstream"]]
@@ -56,7 +56,7 @@ def _provenance_agrees(program: cat.Program, meta: dict[str, Any]) -> None:
     )
 
 
-def _payload_line(row: dict, meta: dict) -> bytes:
+def payload_line(row: dict, meta: dict) -> bytes:
     pins = {key: meta[key] for key in ("catalog_sha256", "denylist_sha256")}
     cv.refuse_when(row.get("lineage") != pins, cv.FINDING_CATALOG_FIELD_INVALID,
                    f"{row['program_id']}: lineage contradicts {cat.CATALOG_FILENAME}")
@@ -66,11 +66,11 @@ def _payload_line(row: dict, meta: dict) -> bytes:
 
 def _source_fields(source: dict) -> None:
     for key in ("repository", "commit", "license", "license_sha256"):
-        _field(source, key, str, cat.CATALOG_FILENAME)
+        required_field(source, key, str, cat.CATALOG_FILENAME)
 
 
 def _v2_sources(meta: dict) -> None:
-    sources = _field(meta, "sources", list, cat.CATALOG_FILENAME)
+    sources = required_field(meta, "sources", list, cat.CATALOG_FILENAME)
     for source in sources:
         _source_fields(source)
     repositories = {source["repository"] for source in sources}
@@ -79,30 +79,31 @@ def _v2_sources(meta: dict) -> None:
                    cv.FINDING_CATALOG_FIELD_INVALID, "v2 requires distinct sources")
     cv.refuse_when(licenses != meta["upstream"].get("license"), cv.FINDING_CATALOG_FIELD_INVALID,
                    "inconsistent multi-source license")
-    _field(meta["upstream"], "license_sha256", str, cat.CATALOG_FILENAME)
+    required_field(meta["upstream"], "license_sha256", str, cat.CATALOG_FILENAME)
 
 
-def _require_catalog_identity(meta: dict) -> None:
+def require_catalog_identity(meta: dict) -> None:
     for key, kinds in (("format", str), ("catalog_id", str), ("upstream", dict),
                        ("programs_sha256", str), ("program_count", int)):
-        _field(meta, key, kinds, cat.CATALOG_FILENAME)
+        required_field(meta, key, kinds, cat.CATALOG_FILENAME)
     if meta["format"] == cv.CATALOG_FORMAT:
         _source_fields(meta["upstream"])
         return
     cv.refuse_when(meta["format"] != V2_FORMAT, cv.FINDING_CATALOG_FIELD_INVALID,
                    f"unsupported catalog format {meta['format']!r}")
     for key in ("catalog_sha256", "denylist_sha256"):
-        digest = _field(meta, key, str, cat.CATALOG_FILENAME)
+        digest = required_field(meta, key, str, cat.CATALOG_FILENAME)
         cv.refuse_when(re.fullmatch(r"[0-9a-f]{64}", digest) is None,
                        cv.FINDING_CATALOG_FIELD_INVALID, f"invalid {key}")
+    required_field(meta, "split_policy", dict, cat.CATALOG_FILENAME)
     _v2_sources(meta)
 
 
-def _check_source_notices(data: bytes, sources: list) -> None:
+def check_source_notices(data: bytes, sources: list) -> None:
     notices = []
     offset = 0
     for source in sources:
-        size = _field(source, "license_bytes", int, cat.CATALOG_FILENAME)
+        size = required_field(source, "license_bytes", int, cat.CATALOG_FILENAME)
         notice = data[offset:offset + size]
         cv.refuse_when(size <= 0 or len(notice) != size or hashlib.sha256(notice).hexdigest() != source["license_sha256"],
                        cv.FINDING_CATALOG_FIELD_INVALID, "source notice digest mismatch")

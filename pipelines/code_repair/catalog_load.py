@@ -23,7 +23,7 @@ from . import catalog_metadata as metadata
 from . import lineage
 from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json, oc
-from .catalog_metadata import _field
+from .catalog_metadata import required_field as _field
 
 __all__ = ["load_catalog"]
 
@@ -224,7 +224,7 @@ def _programs(directory: Path, meta: dict) -> tuple[tuple[cat.Program, ...], str
         )
         program = program_from_row(parsed, lineno)
         if meta["format"] == metadata.V2_FORMAT:
-            payload.update(metadata._payload_line(parsed, meta))
+            payload.update(metadata.payload_line(parsed, meta))
         cv.refuse_when(
             program.program_id in seen, cv.FINDING_PROGRAM_ID_DUPLICATE,
             f"programs.jsonl:{lineno} repeats {program.program_id}",
@@ -261,7 +261,7 @@ def _meta(directory: Path) -> dict[str, Any]:
     path = directory / cat.CATALOG_FILENAME
     cv.refuse_when(not path.is_file(), cv.FINDING_CATALOG_FILE_MISSING, f"{path} is missing")
     meta = _parse_catalog_json(_read_catalog_text(path), path)
-    metadata._require_catalog_identity(meta)
+    metadata.require_catalog_identity(meta)
     return meta
 
 
@@ -291,7 +291,7 @@ def _license_sha256(directory: Path, meta: dict[str, Any]) -> str:
         f"{cat.CATALOG_FILENAME}.upstream.license_sha256 does not match {cat.LICENSE_FILENAME}",
     )
     if meta["format"] == metadata.V2_FORMAT:
-        metadata._check_source_notices(data, meta["sources"])
+        metadata.check_source_notices(data, meta["sources"])
     return digest
 
 
@@ -303,7 +303,7 @@ def load_catalog(directory: Path | str) -> cat.Catalog:
     programs, digest = _programs(root, meta)
     groups: dict[str, str | None] = {}
     for program in programs:
-        metadata._provenance_agrees(program, meta)
+        metadata.require_matching_source(program, meta)
         if program.group_id is not None:
             cv.refuse_when(
                 program.group_id in groups and groups[program.group_id] != program.split,

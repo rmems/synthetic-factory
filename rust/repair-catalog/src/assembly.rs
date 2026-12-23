@@ -33,14 +33,19 @@ fn selected(inputs: &Inputs, parent: &[u8]) -> Result<Vec<Value>> {
             rows.push(row);
         }
     }
+    require_training_seed(inputs)?;
+    rows.push(inputs.extra.clone());
+    Ok(rows)
+}
+
+fn require_training_seed(inputs: &Inputs) -> Result<()> {
     let extra_id = inputs.extra["program_id"]
         .as_str()
         .ok_or("missing second source id")?;
     if inputs.denied.contains(extra_id) || inputs.extra["split"] != "train" {
         return Err("second source is ineligible for training".into());
     }
-    rows.push(inputs.extra.clone());
-    Ok(rows)
+    Ok(())
 }
 
 fn jsonl(rows: &[Value]) -> Result<Vec<u8>> {

@@ -9,7 +9,8 @@ fn offline_rebuild_matches_every_distributed_file() {
     let temp = tempfile::tempdir().unwrap();
     let destination = temp.path().join("v2");
     let command = || {
-        Command::new(env!("CARGO_BIN_EXE_repair-catalog"))
+        Command::new("python3")
+            .args(["-m", "pipelines.build_repair_catalog_v2"])
             .current_dir(&root)
             .arg(&destination)
             .output()

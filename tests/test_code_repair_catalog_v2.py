@@ -7,9 +7,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pipelines import build_repair_catalog_v2
 from pipelines import repair_catalog_v2_inputs as catalog_v2_inputs
 from pipelines.code_repair import catalog, catalog_check, executor
 from pipelines.code_repair.vocabulary import RepairRefusal
+from pipelines.compose_contract import ComposeError
 from pipelines.task_gate import denylist, vocabulary
 
 V1 = catalog_v2_inputs.V1
@@ -59,6 +61,12 @@ class CatalogV2Tests(unittest.TestCase):
             shutil.copytree(V2, copy)
             manifest = copy / "CATALOG.json"
             data = json.loads(manifest.read_bytes())
+            del data["split_policy"]
+            del data["split_policy_sha256"]
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(RepairRefusal, "split_policy"):
+                catalog.load_catalog(copy)
+            data = json.loads((V2 / "CATALOG.json").read_bytes())
             data["sources"][1]["license_sha256"] = "0" * 64
             manifest.write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(RepairRefusal, "source notice"):
@@ -71,8 +79,8 @@ class CatalogV2Tests(unittest.TestCase):
 
     def test_raw_destination_is_refused(self):
         raw = catalog_v2_inputs.ROOT / "outputs/raw/catalog-v2"
-        with self.assertRaisesRegex(ValueError, "immutable raw"):
-            catalog_v2_inputs.inputs(raw)
+        with self.assertRaisesRegex(ComposeError, "immutable raw"):
+            build_repair_catalog_v2.publish(raw, {})
 
     def test_missing_malformed_and_stale_denylist(self):
         with tempfile.TemporaryDirectory() as tmp:

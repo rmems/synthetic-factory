@@ -153,7 +153,7 @@ def _empty_split_findings(catalog: cat.Catalog) -> list[dict[str, str]]:
         return []
     present = {p.split for p in catalog.programs}
     weights = catalog.split_policy.weights
-    required = lineage.SPLITS
+    required: tuple[str, ...] = lineage.SPLITS
     if catalog.meta.get("format") == "code-repair-catalog/2":
         if "held_out" in present:
             return [{"code": cv.CHECK_SPLIT_DRIFT, "program_id": "*",
