@@ -296,6 +296,7 @@ _PACKAGE_SIBLING_NAMES = frozenset((
     "hardware_parity_validate_quantization",
     "hardware_parity_validate_result",
     "hardware_parity_views",
+    "hyperagent_metadata",
     "neuro_oracle",
     "neuro_oracle_adapter",
     "neuro_oracle_availability",

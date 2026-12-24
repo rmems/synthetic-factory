@@ -1,30 +1,44 @@
 """Offline checks for the direct Hyperagent metadata contract."""
 
-import copy
 import json
+import re
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from pipelines.hyperagent_metadata import validate_metadata
+from pipelines import hyperagent_metadata
+
+MODEL_LABELS = (
+    "DeepSeek V4.1 Flash 1214",
+    "DeepSeek V4.1 Flash",
+    "DeepSeek V4 Pro",
+    "DeepSeek V4 Flash",
+)
 
 
 class HyperagentMetadataTests(unittest.TestCase):
     def setUp(self):
-        guide = Path(__file__).resolve().parents[1] / "docs/hyperagent-artifact-metadata.md"
-        self.metadata = json.loads(
-            guide.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0]
-        )
+        self.metadata = {
+            "schema": "hyperagent-artifact-metadata-v1",
+            "channel": "hyperagent",
+            "model_identity": MODEL_LABELS[0],
+            "record_model_identities": [MODEL_LABELS[0]],
+            "generated_at": "2026-12-17T12:00:00Z",
+            "task_pack_sha256": "1" * 64,
+            "artifact_sha256": "2" * 64,
+            "manifest_sha256": "3" * 64,
+            "project_training_policy": "blocked",
+            "export_policy": "blocked",
+        }
 
     def test_exact_deepseek_labels(self):
-        for label in (
-            "DeepSeek V4.1 Flash 1214",
-            "DeepSeek V4.1 Flash",
-            "DeepSeek V4 Pro",
-            "DeepSeek V4 Flash",
-        ):
+        for label in MODEL_LABELS:
             with self.subTest(label=label):
-                self.metadata.update(model_identity=label, record_model_identities=[label])
-                self.assertEqual(validate_metadata(self.metadata), label)
+                metadata = dict(
+                    self.metadata, model_identity=label, record_model_identities=[label]
+                )
+                self.assertEqual(hyperagent_metadata.validate_metadata(metadata), label)
 
     def test_invalid_metadata(self):
         for overrides in (
@@ -32,27 +46,81 @@ class HyperagentMetadataTests(unittest.TestCase):
             {"channel": "openrouter_api"},
             {"model_identity": "DeepSeek V4.1 Flash 1214 "},
             {"model_identity": "deepseek/deepseek-v4.1-flash-1017"},
-            {"record_model_identities": ["DeepSeek V4.1 Flash 1214", "DeepSeek V4.1 Flash"]},
+            {"record_model_identities": list(MODEL_LABELS[:2])},
             {"record_model_identities": []},
             {"artifact_sha256": "x" * 64},
-            {"generated_at": "2026-12-17T12:00:00"},
+            {"thread_id": " "},
             {"evidence": {"serving_route": "unbound provider string"}},
+            {"evidence": {"model_rights": "a" * 64}},
             {"project_training_policy": "allowed"},
             {"export_policy": "allowed"},
             {"generation_surface": "hyperagent_mcp_thread"},
         ):
             with self.subTest(overrides=overrides), self.assertRaises(ValueError):
-                validate_metadata(self.metadata | overrides)
+                hyperagent_metadata.validate_metadata(self.metadata | overrides)
+
+    def test_timestamp_format(self):
+        for timestamp in (
+            "2026-12-17T12:00:00",
+            "2026-12-17X12:00:00Z",
+            "2026-12-17 12:00:00+00:00",
+            "2026-12-17T12:00:00+00:60",
+            "2026-02-30T12:00:00Z",
+            "2026-12-17T25:00:00Z",
+        ):
+            with (
+                self.subTest(timestamp=timestamp),
+                self.assertRaisesRegex(ValueError, "generated_at"),
+            ):
+                hyperagent_metadata.validate_metadata(self.metadata | {"generated_at": timestamp})
+        timestamp = "2026-12-17T12:00:00.123-05:30"
+        self.assertEqual(
+            hyperagent_metadata.validate_metadata(self.metadata | {"generated_at": timestamp}),
+            MODEL_LABELS[0],
+        )
 
     def test_separate_evidence_references_do_not_lift_blocks(self):
-        metadata = copy.deepcopy(self.metadata)
-        metadata["evidence"] = {
-            "model_revision": "a" * 64,
-            "serving_route": "b" * 64,
-            "generation_rights": "c" * 64,
-            "distillation_rights": "d" * 64,
-            "redistribution_rights": "e" * 64,
-        }
-        self.assertEqual(validate_metadata(metadata), "DeepSeek V4.1 Flash 1214")
-        with self.assertRaises(ValueError):
-            validate_metadata(metadata | {"export_policy": "allowed"})
+        metadata = dict(
+            self.metadata,
+            evidence={
+                "model_revision": "a" * 64,
+                "serving_route": "b" * 64,
+                "generation_rights": "c" * 64,
+                "distillation_rights": "d" * 64,
+                "redistribution_rights": "e" * 64,
+            },
+        )
+        self.assertEqual(hyperagent_metadata.validate_metadata(metadata), MODEL_LABELS[0])
+        with self.assertRaisesRegex(ValueError, "export_policy must be blocked"):
+            hyperagent_metadata.validate_metadata(metadata | {"export_policy": "allowed"})
+
+    def test_invalid_roster(self):
+        roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            roster_path = Path(directory) / "roster.json"
+            with patch.object(hyperagent_metadata, "ROSTER_PATH", roster_path):
+                for field in (
+                    "schema",
+                    "channel",
+                    "models",
+                    "project_training_policy",
+                    "export_policy",
+                ):
+                    with self.subTest(missing=field), self.assertRaisesRegex(ValueError, "roster"):
+                        roster_path.write_text(
+                            json.dumps({k: v for k, v in roster.items() if k != field})
+                        )
+                        hyperagent_metadata.validate_metadata(self.metadata)
+                for field in ("project_training_policy", "export_policy"):
+                    with self.subTest(allowed=field), self.assertRaisesRegex(ValueError, "roster"):
+                        roster_path.write_text(json.dumps(roster | {field: "allowed"}))
+                        hyperagent_metadata.validate_metadata(self.metadata)
+
+    def test_documentation_example(self):
+        guide = Path(__file__).resolve().parents[1] / "docs/hyperagent-artifact-metadata.md"
+        _, heading, section = guide.read_text(encoding="utf-8").partition("\n## Metadata example\n")
+        self.assertTrue(heading, "missing Metadata example section")
+        section = section.partition("\n## ")[0]
+        blocks = re.findall(r"^```json[ \t]*\n(.*?)^```[ \t]*$", section, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(blocks), 1, "expected one fenced JSON metadata example")
+        self.assertIn(hyperagent_metadata.validate_metadata(json.loads(blocks[0])), MODEL_LABELS)

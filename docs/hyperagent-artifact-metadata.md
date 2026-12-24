@@ -9,11 +9,14 @@ separate. OpenRouter's pinned 1017 route remains a separate fallback and
 comparison channel.
 
 Preserve the original task pack, returned artifact, and manifest. Record their
-SHA-256 digests, the generation timestamp with its offset, and the thread or run
-ID when available. Record independent references for model revision and serving
+SHA-256 digests, the generation timestamp (`YYYY-MM-DDTHH:MM:SS`) with
+optional fractional seconds and either `Z` or a signed `HH:MM` offset. Record
+the thread or run ID when available. Record independent references for model revision and serving
 route separately from references for generation, distillation, and
 redistribution rights. A picker label does not establish a revision or provider.
 Omit references that are unavailable.
+
+## Metadata example
 
 This invented example represents the metadata shape for an educational
 artifact. The digests are placeholders.
