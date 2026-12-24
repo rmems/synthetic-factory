@@ -79,10 +79,8 @@ def _validate_models(payload: dict, allowed_labels: frozenset[str]) -> str:
     record_models = _require_type(
         payload.get("record_model_identities"), list, "record_model_identities"
     )
-    if not record_models:
-        raise ValueError("metadata must list at least one reported record model")
-    if record_models.count(model) != len(record_models):
-        raise ValueError("record models must match the batch model exactly")
+    if set(record_models) != {model}:
+        raise ValueError("metadata must report the exact batch model on at least one record")
     return model
 
 
@@ -120,10 +118,9 @@ def _validate_evidence(value: object) -> None:
         _validate_digest(digest, field)
 
 
-def validate_metadata(payload: object) -> str:
+def validate_metadata(document: object) -> str:
     """Check descriptive metadata and return the exact recorded model label."""
-    if not isinstance(payload, dict):
-        raise TypeError("metadata must be a JSON object")
+    payload = _require_type(document, dict, "metadata")
     if payload.keys() - METADATA_FIELDS:
         raise ValueError("metadata contains unknown fields")
     _require_fields(
