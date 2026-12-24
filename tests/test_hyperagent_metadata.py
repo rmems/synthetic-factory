@@ -122,6 +122,30 @@ class HyperagentMetadataTests(unittest.TestCase):
                         roster_path.write_text(json.dumps(roster | {field: "allowed"}))
                         hyperagent_metadata.validate_metadata(self.metadata)
 
+    def test_malformed_roster_entries(self):
+        roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            roster_path = Path(directory) / "roster.json"
+            with patch.object(hyperagent_metadata, "ROSTER_PATH", roster_path):
+                for label, status in (
+                    ("", None),
+                    ("  ", "unmapped"),
+                    (MODEL_LABELS[0], None),
+                    (MODEL_LABELS[0], []),
+                    (MODEL_LABELS[0], "approved"),
+                ):
+                    with (
+                        self.subTest(label=label, status=status),
+                        self.assertRaisesRegex(ValueError, "roster model"),
+                    ):
+                        roster_path.write_text(
+                            json.dumps(roster | {"models": {label: status}}), encoding="utf-8"
+                        )
+                        metadata = dict(
+                            self.metadata, model_identity=label, record_model_identities=[label]
+                        )
+                        hyperagent_metadata.validate_metadata(metadata)
+
     def test_documentation_example(self):
         guide = Path(__file__).resolve().parents[1] / "docs/hyperagent-artifact-metadata.md"
         _, heading, section = guide.read_text(encoding="utf-8").partition("\n## Metadata example\n")

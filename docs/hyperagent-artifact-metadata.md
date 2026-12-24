@@ -11,10 +11,14 @@ comparison channel.
 Preserve the original task pack, returned artifact, and manifest. Record their
 SHA-256 digests, the generation timestamp (`YYYY-MM-DDTHH:MM:SS`) with
 optional fractional seconds and either `Z` or a signed `HH:MM` offset. Record
-the thread or run ID when available. Record independent references for model revision and serving
-route separately from references for generation, distillation, and
-redistribution rights. A picker label does not establish a revision or provider.
-Omit references that are unavailable.
+the thread or run ID when available. A picker label does not establish a
+revision or provider.
+
+The optional `evidence` object accepts five keys. Use `model_revision` and
+`serving_route` for independent model and route evidence. Use `generation_rights`,
+`distillation_rights`, and `redistribution_rights` for the corresponding rights
+evidence. Each value is the lowercase, 64-character SHA-256 digest of the
+evidence file. Omit entries when the corresponding evidence is unavailable.
 
 ## Metadata example
 
@@ -32,6 +36,9 @@ artifact. The digests are placeholders.
   "task_pack_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
   "artifact_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
   "manifest_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "evidence": {
+    "serving_route": "4444444444444444444444444444444444444444444444444444444444444444"
+  },
   "project_training_policy": "blocked",
   "export_policy": "blocked"
 }

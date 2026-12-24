@@ -17,6 +17,7 @@ METADATA_SCHEMA = "hyperagent-artifact-metadata-v1"
 BLOCKED_POLICIES = {"project_training_policy": "blocked", "export_policy": "blocked"}
 REQUIRED_DIGESTS = ("task_pack_sha256", "artifact_sha256", "manifest_sha256")
 OPTIONAL_IDS = frozenset({"thread_id", "run_id"})
+ROSTER_STATUSES = ("unmapped", "scope_review_required")
 EVIDENCE_FIELDS = frozenset(
     {
         "model_revision",
@@ -51,6 +52,11 @@ def _require_type[T](value: object, expected: type[T], field: str) -> T:
     return value
 
 
+def _require_nonblank(value: object, field: str) -> None:
+    if not _require_type(value, str, field).strip():
+        raise ValueError(f"{field} must be nonempty")
+
+
 def _require_fields(document: dict, expected: dict[str, str], name: str) -> None:
     for field, value in expected.items():
         if document.get(field) != value:
@@ -69,6 +75,10 @@ def _load_model_labels() -> frozenset[str]:
     models = _require_type(roster.get("models"), dict, "roster models")
     if not models:
         raise ValueError("roster models must be nonempty")
+    for label, status in models.items():
+        _require_nonblank(label, "roster model label")
+        if status not in ROSTER_STATUSES:
+            raise ValueError(f"roster model {label!r} has an invalid status")
     return frozenset(models)
 
 
@@ -104,9 +114,7 @@ def _validate_artifact_metadata(payload: dict) -> None:
     for field in REQUIRED_DIGESTS:
         _validate_digest(payload.get(field), field)
     for field in payload.keys() & OPTIONAL_IDS:
-        value = _require_type(payload[field], str, field)
-        if not value.strip():
-            raise ValueError(f"{field} must be nonempty when supplied")
+        _require_nonblank(payload[field], field)
     _validate_timestamp(payload.get("generated_at"))
 
 
