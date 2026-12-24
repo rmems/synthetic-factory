@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pipelines import hyperagent_metadata
+from scripts import hyperagent_metadata
 
 MODEL_LABELS = (
     "DeepSeek V4.1 Flash 1214",
@@ -106,13 +106,19 @@ class HyperagentMetadataTests(unittest.TestCase):
                     "project_training_policy",
                     "export_policy",
                 ):
-                    with self.subTest(missing=field), self.assertRaisesRegex(ValueError, "roster"):
+                    with (
+                        self.subTest(missing=field),
+                        self.assertRaisesRegex((TypeError, ValueError), "roster"),
+                    ):
                         roster_path.write_text(
                             json.dumps({k: v for k, v in roster.items() if k != field})
                         )
                         hyperagent_metadata.validate_metadata(self.metadata)
                 for field in ("project_training_policy", "export_policy"):
-                    with self.subTest(allowed=field), self.assertRaisesRegex(ValueError, "roster"):
+                    with (
+                        self.subTest(allowed=field),
+                        self.assertRaisesRegex((TypeError, ValueError), "roster"),
+                    ):
                         roster_path.write_text(json.dumps(roster | {field: "allowed"}))
                         hyperagent_metadata.validate_metadata(self.metadata)
 

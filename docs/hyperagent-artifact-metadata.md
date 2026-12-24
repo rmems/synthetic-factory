@@ -38,7 +38,7 @@ artifact. The digests are placeholders.
 ```
 
 From the repository root, run
-`python -m pipelines.hyperagent_metadata metadata.json`.
+`python -m scripts.hyperagent_metadata metadata.json`.
 The check reads the metadata and local roster only. It checks digest syntax and
 label consistency. Artifact-byte binding, rights review, and candidate import
 are separate steps.

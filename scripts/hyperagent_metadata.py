@@ -4,29 +4,19 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from datetime import datetime
 from pathlib import Path
 
-if __package__:
-    from . import _assert_direct_sibling, _expose_package_sibling
-    from .tag_jsonutil import load_strict_json
-
-    _assert_direct_sibling("hyperagent_metadata")
-else:
-    getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
-        "hyperagent_metadata"
-    )
-    from tag_jsonutil import load_strict_json
+from pipelines.tag_jsonutil import load_strict_json
 
 ROSTER_PATH = (
     Path(__file__).resolve().parents[1] / "config/model-channel/hyperagent-deepseek-roster.json"
 )
 CHANNEL = "hyperagent"
 METADATA_SCHEMA = "hyperagent-artifact-metadata-v1"
-POLICY_FIELDS = ("project_training_policy", "export_policy")
+BLOCKED_POLICIES = {"project_training_policy": "blocked", "export_policy": "blocked"}
 REQUIRED_DIGESTS = ("task_pack_sha256", "artifact_sha256", "manifest_sha256")
-OPTIONAL_IDS = ("thread_id", "run_id")
+OPTIONAL_IDS = frozenset({"thread_id", "run_id"})
 EVIDENCE_FIELDS = frozenset(
     {
         "model_revision",
@@ -46,7 +36,7 @@ METADATA_FIELDS = frozenset(
         "evidence",
         *REQUIRED_DIGESTS,
         *OPTIONAL_IDS,
-        *POLICY_FIELDS,
+        *BLOCKED_POLICIES,
     }
 )
 TIMESTAMP_PATTERN = re.compile(
@@ -55,65 +45,76 @@ TIMESTAMP_PATTERN = re.compile(
 )
 
 
-def _require_blocked(document: dict, name: str) -> None:
-    for field in POLICY_FIELDS:
-        if document.get(field) != "blocked":
-            raise ValueError(f"{name} {field} must be blocked")
+def _require_type[T](value: object, expected: type[T], field: str) -> T:
+    if not isinstance(value, expected):
+        raise TypeError(f"{field} must be of type {expected.__name__}")
+    return value
+
+
+def _require_fields(document: dict, expected: dict[str, str], name: str) -> None:
+    for field, value in expected.items():
+        if document.get(field) != value:
+            raise ValueError(f"{name} {field} must be {value}")
 
 
 def _load_model_labels() -> frozenset[str]:
-    roster = load_strict_json(ROSTER_PATH.read_text(encoding="utf-8"))
-    if not isinstance(roster, dict) or roster.get("schema") != "hyperagent-deepseek-roster-v1":
-        raise ValueError("roster must use the Hyperagent DeepSeek roster schema")
-    if roster.get("channel") != CHANNEL:
-        raise ValueError("roster channel must be hyperagent")
-    _require_blocked(roster, "roster")
-    models = roster.get("models")
-    if not isinstance(models, dict) or not models:
-        raise ValueError("roster models must be a nonempty object")
+    roster = _require_type(
+        load_strict_json(ROSTER_PATH.read_text(encoding="utf-8")), dict, "roster"
+    )
+    _require_fields(
+        roster,
+        {"schema": "hyperagent-deepseek-roster-v1", "channel": CHANNEL, **BLOCKED_POLICIES},
+        "roster",
+    )
+    models = _require_type(roster.get("models"), dict, "roster models")
+    if not models:
+        raise ValueError("roster models must be nonempty")
     return frozenset(models)
 
 
 def _validate_models(payload: dict, allowed_labels: frozenset[str]) -> str:
-    model = payload.get("model_identity")
-    if not isinstance(model, str) or model not in allowed_labels:
+    model = _require_type(payload.get("model_identity"), str, "model_identity")
+    if model not in allowed_labels:
         raise ValueError("model_identity must match an exact DeepSeek picker label")
-    record_models = payload.get("record_model_identities")
-    if not isinstance(record_models, list) or not record_models:
+    record_models = _require_type(
+        payload.get("record_model_identities"), list, "record_model_identities"
+    )
+    if not record_models:
         raise ValueError("metadata must list at least one reported record model")
-    if any(record_model != model for record_model in record_models):
+    if record_models.count(model) != len(record_models):
         raise ValueError("record models must match the batch model exactly")
     return model
 
 
 def _validate_timestamp(value: object) -> None:
-    if not isinstance(value, str) or TIMESTAMP_PATTERN.fullmatch(value) is None:
+    timestamp = _require_type(value, str, "generated_at")
+    if TIMESTAMP_PATTERN.fullmatch(timestamp) is None:
         raise ValueError("generated_at must use YYYY-MM-DDTHH:MM:SS with Z or a UTC offset")
     try:
-        datetime.fromisoformat(value)
+        datetime.fromisoformat(timestamp)
     except ValueError as exc:
         raise ValueError("generated_at has an invalid calendar date or time") from exc
 
 
 def _validate_digest(value: object, field: str) -> None:
-    if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+    digest = _require_type(value, str, field)
+    if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
         raise ValueError(f"{field} must be a lowercase SHA-256 digest")
 
 
 def _validate_artifact_metadata(payload: dict) -> None:
     for field in REQUIRED_DIGESTS:
         _validate_digest(payload.get(field), field)
-    for field in OPTIONAL_IDS:
-        if field not in payload:
-            continue
-        value = payload[field]
-        if not isinstance(value, str) or not value.strip():
+    for field in payload.keys() & OPTIONAL_IDS:
+        value = _require_type(payload[field], str, field)
+        if not value.strip():
             raise ValueError(f"{field} must be nonempty when supplied")
     _validate_timestamp(payload.get("generated_at"))
 
 
-def _validate_evidence(evidence: object) -> None:
-    if not isinstance(evidence, dict) or evidence.keys() - EVIDENCE_FIELDS:
+def _validate_evidence(value: object) -> None:
+    evidence = _require_type(value, dict, "evidence")
+    if evidence.keys() - EVIDENCE_FIELDS:
         raise ValueError("evidence must contain only named model, route, or rights references")
     for field, digest in evidence.items():
         _validate_digest(digest, field)
@@ -123,11 +124,11 @@ def validate_metadata(payload: object) -> str:
     """Check descriptive metadata and return the exact recorded model label."""
     if not isinstance(payload, dict):
         raise TypeError("metadata must be a JSON object")
-    if payload.get("schema") != METADATA_SCHEMA or payload.get("channel") != CHANNEL:
-        raise ValueError("metadata must use the direct Hyperagent channel and schema")
     if payload.keys() - METADATA_FIELDS:
         raise ValueError("metadata contains unknown fields")
-    _require_blocked(payload, "metadata")
+    _require_fields(
+        payload, {"schema": METADATA_SCHEMA, "channel": CHANNEL, **BLOCKED_POLICIES}, "metadata"
+    )
     model = _validate_models(payload, _load_model_labels())
     _validate_artifact_metadata(payload)
     _validate_evidence(payload.get("evidence", {}))
@@ -147,5 +148,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-elif __package__:
-    _expose_package_sibling(__name__)
