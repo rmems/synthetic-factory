@@ -8,7 +8,7 @@
       "https://github.com/rmems/synthetic-factory/issues/186#issuecomment-7157635939",
       "https://github.com/rmems/synthetic-factory/issues/186#issuecomment-7429344524"
     ],
-    "scope": "The replies discuss small open models and public datasets from open-weight Hyperagent output without distinguishing transports. They do not establish a checkpoint or serving provider."
+    "scope": "Issue comment 7157635939 records an October reply about using only open-weight Hyperagent catalog models to produce software-engineering agent trajectories for small open-model fine-tuning and possible dataset publication. Issue comment 7429344524 records a November reply about agent-built datasets from open-weight models, with model and harness monitoring and review of flagged use, and separately records the owner's December report of DeepSeek distillation approval without a separate pinned reference. The comments do not establish a checkpoint, serving provider, or rights for the educational example."
   },
   "models": {
     "DeepSeek V4.1 Flash 1214": "unmapped",

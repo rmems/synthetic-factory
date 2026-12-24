@@ -50,8 +50,11 @@ The check reads the metadata and local roster only. It checks digest syntax and
 label consistency. Artifact-byte binding, rights review, and candidate import
 are separate steps.
 
-The provider replies cited in the roster discuss the V4.1 Flash use case and
-do not specify a transport. The historical transport restriction in the
+The October reply cited in the roster concerns software-engineering agent
+trajectories for small open-model fine-tuning and possible publication. The
+December issue comment records a November reply about agent-built datasets and
+the owner's separate report of DeepSeek distillation approval. The educational
+example above illustrates the format only. The historical transport restriction in the
 repository is a policy field. The other three DeepSeek labels have no mapped
 approval in this roster. Launch requires owner-reviewed model and serving-route
 evidence, use-specific rights for the exact model and repository, and a separately
