@@ -1,12 +1,16 @@
 # Hyperagent website artifact ingestion
 
+This page describes the legacy artifact format shipped in #561. See the
+[direct Hyperagent metadata contract](hyperagent-artifact-metadata.md) for the
+current DeepSeek roster and owner decision.
+
 This workflow uses the Hyperagent website as the generation surface and treats
 Synthetic Factory as the independent ingest, validation, curation, and export
 boundary. It is separate from `hyperagent_mcp_thread`: web artifacts carry
 `generation_surface: hyperagent_web` and cannot reuse the MCP lane's exact
 `deepseek/deepseek-v4.1-flash-1017` identity.
 
-The website currently displays only `DeepSeek V4.1 Flash`; it does not expose
+The legacy importer accepts only `DeepSeek V4.1 Flash`; it does not expose
 the 1017 checkpoint revision. Web-ingested records therefore remain
 `research_only` / training-blocked unless separately captured evidence resolves
 the actual revision and serving provider. Unknown provenance is never replaced
@@ -109,9 +113,10 @@ SHA-256, source, and capture timestamp so the `independently_evidenced` /
 ## Rights scope
 
 `config/model-channel/evidence/hyperagent-web-scope-review.json` records the
-review of the existing written approval. That approval is pinned to
+historical repository review. The repository approval artifact encodes
 `hyperagent_mcp_thread` and does not establish website-generation,
-redistribution, or distillation scope. Web records therefore use the separate
+redistribution, or distillation scope in that importer. The provider replies did not specify a transport.
+Legacy web records use the separate
 `hyperagent-web-deepseek-v4.1-flash-factory` registry identity with the
 fail-closed unknown-provenance rights profile. The existing project exclusion
 of OpenAI-, Anthropic-, xAI-, and Meta-generated training content is unchanged;

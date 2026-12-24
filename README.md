@@ -70,7 +70,9 @@ Raw-run audits remain structural diagnostics and do not grant export authority. 
 replay, and completed-round gates; approved model-channel rows carry
 `allowed` as channel eligibility, not a publish or training-ready claim, while
 unresolved web-ingestion rows remain `research_only` / `blocked`
-([docs/hyperagent-web-ingestion.md](docs/hyperagent-web-ingestion.md)).
+([legacy import](docs/hyperagent-web-ingestion.md)). The
+[direct Hyperagent metadata contract](docs/hyperagent-artifact-metadata.md)
+records the four DeepSeek picker labels under one channel.
 Project policy and provider training
 status are independent: both must be `allowed`, with reviewed evidence and an
 exact source-byte binding, before a record can enter a training-ready export.

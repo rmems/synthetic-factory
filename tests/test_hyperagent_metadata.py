@@ -1,0 +1,222 @@
+"""Offline checks for the direct Hyperagent metadata contract."""
+
+import io
+import json
+import re
+import runpy
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts import hyperagent_metadata
+
+MODEL_LABELS = (
+    "DeepSeek V4.1 Flash 1214",
+    "DeepSeek V4.1 Flash",
+    "DeepSeek V4 Pro",
+    "DeepSeek V4 Flash",
+)
+
+
+class HyperagentMetadataTests(unittest.TestCase):
+    def setUp(self):
+        self.metadata = {
+            "schema": "hyperagent-artifact-metadata-v1",
+            "channel": "hyperagent",
+            "model_identity": MODEL_LABELS[0],
+            "record_model_identities": [MODEL_LABELS[0]],
+            "generated_at": "2026-12-17T12:00:00Z",
+            "task_pack_sha256": "1" * 64,
+            "artifact_sha256": "2" * 64,
+            "manifest_sha256": "3" * 64,
+            "project_training_policy": "blocked",
+            "export_policy": "blocked",
+        }
+
+    def test_exact_deepseek_labels(self):
+        for label in MODEL_LABELS:
+            with self.subTest(label=label):
+                metadata = dict(
+                    self.metadata, model_identity=label, record_model_identities=[label]
+                )
+                self.assertEqual(hyperagent_metadata.validate_metadata(metadata), label)
+
+    def test_invalid_metadata(self):
+        for overrides in (
+            {"channel": "hyperagent_web"},
+            {"channel": "openrouter_api"},
+            {"model_identity": "DeepSeek V4.1 Flash 1214 "},
+            {"model_identity": "deepseek/deepseek-v4.1-flash-1017"},
+            {"record_model_identities": list(MODEL_LABELS[:2])},
+            {"record_model_identities": []},
+            {"artifact_sha256": "x" * 64},
+            {"thread_id": " "},
+            {"evidence": {"serving_route": "unbound provider string"}},
+            {"evidence": {"model_rights": "a" * 64}},
+            {"project_training_policy": "allowed"},
+            {"export_policy": "allowed"},
+            {"generation_surface": "hyperagent_mcp_thread"},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                hyperagent_metadata.validate_metadata(self.metadata | overrides)
+
+    def test_timestamp_format(self):
+        for timestamp in (
+            "2026-12-17T12:00:00",
+            "2026-12-17X12:00:00Z",
+            "2026-12-17 12:00:00+00:00",
+            "2026-12-17T12:00:00+00:60",
+            "2026-02-30T12:00:00Z",
+            "2026-12-17T25:00:00Z",
+        ):
+            with (
+                self.subTest(timestamp=timestamp),
+                self.assertRaisesRegex(ValueError, "generated_at"),
+            ):
+                hyperagent_metadata.validate_metadata(self.metadata | {"generated_at": timestamp})
+        timestamp = "2026-12-17T12:00:00.123-05:30"
+        self.assertEqual(
+            hyperagent_metadata.validate_metadata(self.metadata | {"generated_at": timestamp}),
+            MODEL_LABELS[0],
+        )
+
+    def test_separate_evidence_references_do_not_lift_blocks(self):
+        metadata = dict(
+            self.metadata,
+            evidence={
+                "model_revision": "a" * 64,
+                "serving_route": "b" * 64,
+                "generation_rights": "c" * 64,
+                "distillation_rights": "d" * 64,
+                "redistribution_rights": "e" * 64,
+            },
+        )
+        self.assertEqual(hyperagent_metadata.validate_metadata(metadata), MODEL_LABELS[0])
+        with self.assertRaisesRegex(ValueError, "export_policy must be blocked"):
+            hyperagent_metadata.validate_metadata(metadata | {"export_policy": "allowed"})
+
+    def test_invalid_roster(self):
+        roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            roster_path = Path(directory) / "roster.json"
+            with patch.object(hyperagent_metadata, "ROSTER_PATH", roster_path):
+                for field in (
+                    "schema",
+                    "channel",
+                    "models",
+                    "project_training_policy",
+                    "export_policy",
+                ):
+                    with (
+                        self.subTest(missing=field),
+                        self.assertRaisesRegex((TypeError, ValueError), "roster"),
+                    ):
+                        roster_path.write_text(
+                            json.dumps({k: v for k, v in roster.items() if k != field})
+                        )
+                        hyperagent_metadata.validate_metadata(self.metadata)
+                for field in ("project_training_policy", "export_policy"):
+                    with (
+                        self.subTest(allowed=field),
+                        self.assertRaisesRegex((TypeError, ValueError), "roster"),
+                    ):
+                        roster_path.write_text(json.dumps(roster | {field: "allowed"}))
+                        hyperagent_metadata.validate_metadata(self.metadata)
+
+                with self.assertRaisesRegex(ValueError, "roster models must be nonempty"):
+                    roster_path.write_text(json.dumps(roster | {"models": {}}), encoding="utf-8")
+                    hyperagent_metadata.validate_metadata(self.metadata)
+
+    def test_cli_reports_valid_metadata_and_blocked_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metadata.json"
+            path.write_text(json.dumps(self.metadata), encoding="utf-8")
+            with (
+                patch("sys.argv", ["hyperagent_metadata", str(path)]),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                runpy.run_path(hyperagent_metadata.__file__, run_name="__main__")
+        self.assertEqual(
+            output.getvalue(),
+            f"Valid metadata for {MODEL_LABELS[0]}. Training and export blocked.\n",
+        )
+
+    def test_cli_reports_invalid_or_missing_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metadata.json"
+            for contents, message in (
+                (None, "metadata.json"),
+                ('{"channel":"hyperagent","channel":"hyperagent"}', "duplicate"),
+                ("[]", "metadata must be of type dict"),
+                (
+                    json.dumps(self.metadata | {"export_policy": "allowed"}),
+                    "export_policy must be blocked",
+                ),
+            ):
+                with self.subTest(message=message):
+                    if contents is not None:
+                        path.write_text(contents, encoding="utf-8")
+                    with (
+                        patch("sys.argv", ["hyperagent_metadata", str(path)]),
+                        redirect_stdout(io.StringIO()) as output,
+                        redirect_stderr(io.StringIO()) as errors,
+                        self.assertRaises(SystemExit) as result,
+                    ):
+                        runpy.run_path(hyperagent_metadata.__file__, run_name="__main__")
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertIn(message, errors.getvalue())
+
+    def test_cli_reports_decoder_recursion_as_an_argument_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metadata.json"
+            path.write_text(json.dumps(self.metadata), encoding="utf-8")
+            with (
+                patch("sys.argv", ["hyperagent_metadata", str(path)]),
+                patch.object(
+                    hyperagent_metadata,
+                    "load_strict_json",
+                    side_effect=RecursionError("decoder limit"),
+                ),
+                redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as result,
+            ):
+                hyperagent_metadata.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("error: decoder limit", errors.getvalue())
+        self.assertNotIn("Traceback", errors.getvalue())
+
+    def test_malformed_roster_entries(self):
+        roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            roster_path = Path(directory) / "roster.json"
+            with patch.object(hyperagent_metadata, "ROSTER_PATH", roster_path):
+                for label, status in (
+                    ("", None),
+                    ("  ", "unmapped"),
+                    (MODEL_LABELS[0], None),
+                    (MODEL_LABELS[0], []),
+                    (MODEL_LABELS[0], "approved"),
+                ):
+                    with (
+                        self.subTest(label=label, status=status),
+                        self.assertRaisesRegex(ValueError, "roster model"),
+                    ):
+                        roster_path.write_text(
+                            json.dumps(roster | {"models": {label: status}}), encoding="utf-8"
+                        )
+                        metadata = dict(
+                            self.metadata, model_identity=label, record_model_identities=[label]
+                        )
+                        hyperagent_metadata.validate_metadata(metadata)
+
+    def test_documentation_example(self):
+        guide = Path(__file__).resolve().parents[1] / "docs/hyperagent-artifact-metadata.md"
+        _, heading, section = guide.read_text(encoding="utf-8").partition("\n## Metadata example\n")
+        self.assertTrue(heading, "missing Metadata example section")
+        section = section.partition("\n## ")[0]
+        blocks = re.findall(r"^```json[ \t]*\n(.*?)^```[ \t]*$", section, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(blocks), 1, "expected one fenced JSON metadata example")
+        self.assertIn(hyperagent_metadata.validate_metadata(json.loads(blocks[0])), MODEL_LABELS)
