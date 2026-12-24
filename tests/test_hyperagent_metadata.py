@@ -1,9 +1,12 @@
 """Offline checks for the direct Hyperagent metadata contract."""
 
+import io
 import json
 import re
+import runpy
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -121,6 +124,50 @@ class HyperagentMetadataTests(unittest.TestCase):
                     ):
                         roster_path.write_text(json.dumps(roster | {field: "allowed"}))
                         hyperagent_metadata.validate_metadata(self.metadata)
+
+                with self.assertRaisesRegex(ValueError, "roster models must be nonempty"):
+                    roster_path.write_text(json.dumps(roster | {"models": {}}), encoding="utf-8")
+                    hyperagent_metadata.validate_metadata(self.metadata)
+
+    def test_cli_reports_valid_metadata_and_blocked_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metadata.json"
+            path.write_text(json.dumps(self.metadata), encoding="utf-8")
+            with (
+                patch("sys.argv", ["hyperagent_metadata", str(path)]),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                runpy.run_path(hyperagent_metadata.__file__, run_name="__main__")
+        self.assertEqual(
+            output.getvalue(),
+            f"Valid metadata for {MODEL_LABELS[0]}. Training and export blocked.\n",
+        )
+
+    def test_cli_reports_invalid_or_missing_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metadata.json"
+            for contents, message in (
+                (None, "metadata.json"),
+                ('{"channel":"hyperagent","channel":"hyperagent"}', "duplicate"),
+                ("[]", "metadata must be of type dict"),
+                (
+                    json.dumps(self.metadata | {"export_policy": "allowed"}),
+                    "export_policy must be blocked",
+                ),
+            ):
+                with self.subTest(message=message):
+                    if contents is not None:
+                        path.write_text(contents, encoding="utf-8")
+                    with (
+                        patch("sys.argv", ["hyperagent_metadata", str(path)]),
+                        redirect_stdout(io.StringIO()) as output,
+                        redirect_stderr(io.StringIO()) as errors,
+                        self.assertRaises(SystemExit) as result,
+                    ):
+                        runpy.run_path(hyperagent_metadata.__file__, run_name="__main__")
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertIn(message, errors.getvalue())
 
     def test_malformed_roster_entries(self):
         roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
