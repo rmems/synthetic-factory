@@ -146,7 +146,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         model = validate_metadata(load_strict_json(args.metadata.read_text(encoding="utf-8")))
-    except (OSError, TypeError, ValueError) as exc:
+    except (OSError, RecursionError, TypeError, ValueError) as exc:
         parser.error(str(exc))
     print(f"Valid metadata for {model}. Training and export blocked.")
 

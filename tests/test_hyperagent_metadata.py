@@ -169,6 +169,25 @@ class HyperagentMetadataTests(unittest.TestCase):
                     self.assertEqual(output.getvalue(), "")
                     self.assertIn(message, errors.getvalue())
 
+    def test_cli_reports_decoder_recursion_as_an_argument_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metadata.json"
+            path.write_text(json.dumps(self.metadata), encoding="utf-8")
+            with (
+                patch("sys.argv", ["hyperagent_metadata", str(path)]),
+                patch.object(
+                    hyperagent_metadata,
+                    "load_strict_json",
+                    side_effect=RecursionError("decoder limit"),
+                ),
+                redirect_stderr(io.StringIO()) as errors,
+                self.assertRaises(SystemExit) as result,
+            ):
+                hyperagent_metadata.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("error: decoder limit", errors.getvalue())
+        self.assertNotIn("Traceback", errors.getvalue())
+
     def test_malformed_roster_entries(self):
         roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as directory:
