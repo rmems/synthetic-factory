@@ -1,0 +1,21 @@
+{
+  "schema": "hyperagent-deepseek-roster-v1",
+  "channel": "hyperagent",
+  "catalog_source": "https://github.com/rmems/synthetic-factory/issues/186",
+  "catalog_observed_on": "2026-12-17",
+  "rights_evidence": {
+    "flash_display_label": [
+      "https://github.com/rmems/synthetic-factory/issues/186#issuecomment-7157635939",
+      "https://github.com/rmems/synthetic-factory/issues/186#issuecomment-7429344524"
+    ],
+    "scope": "The replies discuss small open models and public datasets from open-weight Hyperagent output without distinguishing transports. They do not establish a checkpoint or serving provider."
+  },
+  "models": {
+    "DeepSeek V4.1 Flash 1214": "unmapped",
+    "DeepSeek V4.1 Flash": "scope_review_required",
+    "DeepSeek V4 Pro": "unmapped",
+    "DeepSeek V4 Flash": "unmapped"
+  },
+  "project_training_policy": "blocked",
+  "export_policy": "blocked"
+}
