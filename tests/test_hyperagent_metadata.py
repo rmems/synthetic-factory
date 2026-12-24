@@ -1,5 +1,6 @@
 """Offline checks for the direct Hyperagent metadata contract."""
 
+import hashlib
 import io
 import json
 import re
@@ -34,6 +35,74 @@ class HyperagentMetadataTests(unittest.TestCase):
             "project_training_policy": "blocked",
             "export_policy": "blocked",
         }
+
+    def worksheet_receipt(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        task = root / "task.json"
+        worksheet = root / "worksheet.txt"
+        manifest = root / "manifest.json"
+        task.write_bytes(b'{"topic":"adding fractions","problem_count":1}')
+        worksheet.write_bytes(b"Add 1/4 and 2/4.\nAnswer: 3/4.\n")
+        manifest.write_bytes(b'{"filename":"worksheet.txt","problem_count":1}')
+        files = (task, worksheet, manifest)
+        digests = {
+            field: hashlib.sha256(path.read_bytes()).hexdigest()
+            for field, path in zip(
+                ("task_pack_sha256", "artifact_sha256", "manifest_sha256"), files, strict=True
+            )
+        }
+        metadata = self.metadata | digests
+        envelope = root / "metadata.json"
+        envelope.write_text(json.dumps(metadata), encoding="utf-8")
+        command = ["hyperagent_metadata", str(envelope), "--receipt", *map(str, files)]
+        return metadata, files, command
+
+    def test_receipt_requires_artifact_even_when_metadata_is_valid(self):
+        metadata, (_, worksheet, _), command = self.worksheet_receipt()
+        worksheet.unlink()
+        self.assertEqual(hyperagent_metadata.validate_metadata(metadata), MODEL_LABELS[0])
+        self.assert_receipt_error(command, worksheet.name)
+
+    def test_receipt_rejects_each_file_digest_mismatch(self):
+        for index, field in enumerate(("task_pack_sha256", "artifact_sha256", "manifest_sha256")):
+            with self.subTest(field=field):
+                _, files, command = self.worksheet_receipt()
+                files[index].write_bytes(b"Changed worksheet handoff file.\n")
+                self.assert_receipt_error(command, f"{field} does not match")
+
+    def assert_receipt_error(self, command, message):
+        with (
+            patch("sys.argv", command),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as errors,
+            self.assertRaises(SystemExit) as result,
+        ):
+            hyperagent_metadata.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn(message, errors.getvalue())
+
+    def test_matching_receipt_is_review_only(self):
+        metadata, _, command = self.worksheet_receipt()
+        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+            hyperagent_metadata.main()
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {
+                "channel": "hyperagent",
+                "model_identity": MODEL_LABELS[0],
+                "task_pack_sha256": metadata["task_pack_sha256"],
+                "artifact_sha256": metadata["artifact_sha256"],
+                "manifest_sha256": metadata["manifest_sha256"],
+                "status": "review_only",
+                "rights_status": "unresolved",
+                "eligible": 0,
+                "admitted": 0,
+                "exported": 0,
+            },
+        )
 
     def test_exact_deepseek_labels(self):
         for label in MODEL_LABELS:
