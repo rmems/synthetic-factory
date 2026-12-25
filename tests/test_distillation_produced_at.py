@@ -3,10 +3,9 @@
 import json
 import unittest
 
-from test_energy_preferences import FakeMeter
-
 from pipelines import energy_preferences, moe_router
 from pipelines.oracle_grounded.distill_contract import ContractError
+from tests.test_energy_preferences import FakeMeter
 
 
 def energy_records(stamp):
