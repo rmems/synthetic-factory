@@ -13,14 +13,14 @@ import hashlib
 import random
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
     sys.path.insert(0, str(_PIPELINES))
 
-from oracle_grounded import distill_contract as oc  # noqa: E402
-
+from oracle_grounded import distill_contract as oc
+from oracle_grounded.distill_timestamp import resolve_produced_at
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -29,9 +29,9 @@ if __package__:
     from .moe_featurizer import (
         COMPACT_DIM,
         CONTEXT_TEMPLATES,
+        FAMILY,
         FEATURE_DIM,
         FEATURIZER_ID,
-        FAMILY,
         GENERATOR_NAME,
         GENERATOR_VERSION,
         TEMPLATE_ADJECTIVES,
@@ -48,9 +48,9 @@ else:
     from moe_featurizer import (
         COMPACT_DIM,
         CONTEXT_TEMPLATES,
+        FAMILY,
         FEATURE_DIM,
         FEATURIZER_ID,
-        FAMILY,
         GENERATOR_NAME,
         GENERATOR_VERSION,
         TEMPLATE_ADJECTIVES,
@@ -141,17 +141,28 @@ def _routing_result(
     )
 
 
+class RecordOptions(TypedDict, total=False):
+    id_prefix: str
+    produced_at: str | None
+
+
+def _record_settings(
+    *, id_prefix: str = "mr", produced_at: str | None = None,
+) -> tuple[str, dict[str, Any]]:
+    stamp = resolve_produced_at(produced_at)
+    return id_prefix, oc.new_provenance("pipelines/moe_router.py", produced_at=stamp)
+
+
 def build_records(
     seed: int,
     count: int,
     *,
     oracle: RouterOracle | None = None,
-    id_prefix: str = "mr",
-    produced_at: str | None = None,
+    **options: Unpack[RecordOptions],
 ) -> list[dict[str, Any]]:
     """Route every proposed context through a router oracle that actually ran."""
 
-    provenance = oc.new_provenance("pipelines/moe_router.py", produced_at=produced_at)
+    id_prefix, provenance = _record_settings(**options)
     engine = oracle or ReferenceMoERouter()
     ok, detail = engine.available()
     if not ok:

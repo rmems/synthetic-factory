@@ -321,17 +321,10 @@ def _refuse_result_shape(status: str, readings: list[Any], abstention_reason: st
     ))
 
 
-def new_provenance(
-    producer: str, *, produced_at: str | None = None, **fields: Any,
-) -> dict[str, Any]:
-    """Build provenance with a supplied timestamp or the current UTC time."""
+def new_provenance(producer: str, **fields: Any) -> dict[str, Any]:
+    """Build the provenance block with a UTC production timestamp."""
 
-    stamp = envelope.utc_now_iso() if produced_at is None else produced_at
-    _refuse(((
-        not isinstance(stamp, str) or not envelope.ISO_8601_RE.fullmatch(stamp),
-        "produced_at must be an ISO-8601 timestamp with timezone",
-    ),))
-    payload: dict[str, Any] = {"producer": producer, "produced_at": stamp}
+    payload: dict[str, Any] = {"producer": producer, "produced_at": envelope.utc_now_iso()}
     payload.update(_copied(fields, "provenance"))
     return payload
 

@@ -14,15 +14,17 @@ import hashlib
 import platform
 import random
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
     sys.path.insert(0, str(_PIPELINES))
 
-from oracle_grounded import distill_contract as oc  # noqa: E402
+from oracle_grounded import distill_contract as oc
+from oracle_grounded.distill_timestamp import resolve_produced_at
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -547,7 +549,7 @@ def build_records(
     _check_run_knobs(spec)
     provenance = oc.new_provenance(
         "pipelines/energy_preferences.py",
-        produced_at=produced_at,
+        produced_at=resolve_produced_at(produced_at),
         host={
             "platform": platform.platform(),
             "machine": platform.machine(),
