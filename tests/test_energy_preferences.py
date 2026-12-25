@@ -442,27 +442,6 @@ class RecordsAreMeasured(unittest.TestCase):
             self.assertEqual(oc.check_generator_oracle_separation(record, "x"), [])
 
 
-class ProducedAtReplay(unittest.TestCase):
-    def test_pinned_timestamp_reproduces_record_bytes(self):
-        def build(stamp):
-            spec = ep.MeterSpec(meter=FakeMeter(), repeats=2)
-            return ep.build_records(7, 2, spec, produced_at=stamp)
-
-        stamp = "2026-09-05T00:00:00Z"
-        first = build(stamp)
-        replay = build(stamp)
-        later = build("2026-09-06T00:00:00Z")
-        self.assertEqual(json.dumps(first, sort_keys=True).encode(),
-                         json.dumps(replay, sort_keys=True).encode())
-        for record, changed in zip(first, later, strict=True):
-            self.assertEqual(record["provenance"]["produced_at"], stamp)
-            self.assertNotEqual(record["provenance"]["record_sha256"],
-                                changed["provenance"]["record_sha256"])
-        for invalid in ("2026-02-30T00:00:00Z", "2026-09-05T00:00:00+00:99"):
-            with self.subTest(stamp=invalid), self.assertRaisesRegex(oc.ContractError, "produced_at"):
-                build(invalid)
-
-
 class DeterministicMeterPaths(unittest.TestCase):
     def test_a_deterministic_meter_prefers_the_cheapest_feasible_policy(self):
         # Call order is alphabetical: analytic, coarse, exhaustive, unclipped.

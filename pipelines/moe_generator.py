@@ -20,12 +20,12 @@ if str(_PIPELINES) not in sys.path:
     sys.path.insert(0, str(_PIPELINES))
 
 from oracle_grounded import distill_contract as oc
-from oracle_grounded.distill_vocabulary import is_timestamp
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("moe_generator")
+    from .distillation_timestamps import resolve_produced_at
     from .moe_featurizer import (
         COMPACT_DIM,
         CONTEXT_TEMPLATES,
@@ -45,6 +45,7 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "moe_generator"
     )
+    from distillation_timestamps import resolve_produced_at
     from moe_featurizer import (
         COMPACT_DIM,
         CONTEXT_TEMPLATES,
@@ -149,9 +150,7 @@ class RecordOptions(TypedDict, total=False):
 def _record_settings(
     *, id_prefix: str = "mr", produced_at: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    stamp = oc.utc_now_iso() if produced_at is None else produced_at
-    if not is_timestamp(stamp) or (not stamp.endswith("Z") and int(stamp[-2:]) > 59):
-        raise oc.ContractError("produced_at must be an ISO-8601 timestamp with timezone")
+    stamp = resolve_produced_at(produced_at)
     return id_prefix, oc.new_provenance("pipelines/moe_router.py", produced_at=stamp)
 
 
