@@ -1,0 +1,42 @@
+"""Offline replay for the reference router and deterministic energy test meter."""
+
+import json
+import unittest
+
+from pipelines import energy_preferences, moe_router
+from pipelines.oracle_grounded.distill_contract import ContractError
+from tests.test_energy_preferences import FakeMeter
+
+
+def energy_records(stamp):
+    # The deterministic meter fixes the readings. Host metadata is environment-bound.
+    spec = energy_preferences.MeterSpec(meter=FakeMeter(), repeats=2)
+    return energy_preferences.build_records(7, 2, spec, produced_at=stamp)
+
+
+def moe_records(stamp):
+    return moe_router.build_records(11, 2, produced_at=stamp)
+
+
+class ProducedAtReplay(unittest.TestCase):
+    def test_pinned_timestamp_reproduces_record_bytes(self):
+        for build in (moe_records, energy_records):
+            with self.subTest(builder=build.__name__):
+                stamp = "2026-09-05T00:00:00Z"
+                first, replay = build(stamp), build(stamp)
+                later = build("2026-09-06T00:00:00Z")
+                self.assertEqual(json.dumps(first, sort_keys=True).encode(),
+                                 json.dumps(replay, sort_keys=True).encode())
+                for record, changed in zip(first, later, strict=True):
+                    self.assertEqual(record["provenance"]["produced_at"], stamp)
+                    self.assertNotEqual(record["provenance"]["record_sha256"],
+                                        changed["provenance"]["record_sha256"])
+
+    def test_rejects_invalid_timestamp(self):
+        for build in (moe_records, energy_records):
+            for stamp in ("2026-02-30T00:00:00Z", "2026-09-05T00:00:00+00:99"):
+                with (
+                    self.subTest(builder=build.__name__, stamp=stamp),
+                    self.assertRaisesRegex(ContractError, "produced_at"),
+                ):
+                    build(stamp)

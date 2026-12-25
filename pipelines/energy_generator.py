@@ -14,20 +14,22 @@ import hashlib
 import platform
 import random
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
     sys.path.insert(0, str(_PIPELINES))
 
-from oracle_grounded import distill_contract as oc  # noqa: E402
+from oracle_grounded import distill_contract as oc
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
 
     _assert_direct_sibling("energy_generator")
+    from .distillation_timestamps import resolve_produced_at
     from .energy_contract import (
         ABSTAIN_NO_FEASIBLE,
         DECISION_RULE,
@@ -57,6 +59,7 @@ else:
     getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
         "energy_generator"
     )
+    from distillation_timestamps import resolve_produced_at
     from energy_contract import (
         ABSTAIN_NO_FEASIBLE,
         DECISION_RULE,
@@ -540,11 +543,21 @@ def _scenario_result(run: _MeterRun, scenario: dict[str, Any]) -> dict[str, Any]
 
 
 def build_records(
-    seed: int, count: int, spec: MeterSpec = MeterSpec()
+    seed: int, count: int, spec: MeterSpec = MeterSpec(), *, produced_at: str | None = None,
 ) -> list[dict[str, Any]]:
     """Execute every candidate policy, meter it, and build measured records."""
 
     _check_run_knobs(spec)
+    stamp = resolve_produced_at(produced_at)
+    provenance = oc.new_provenance(
+        "pipelines/energy_preferences.py",
+        produced_at=stamp,
+        host={
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python": platform.python_version(),
+        },
+    )
     meter, probe = _resolve_meter(spec.meter, spec.meter_probe)
     run = _MeterRun(meter=meter, probe=probe, protocol=spec)
     generator = oc.new_generator(
@@ -562,14 +575,7 @@ def build_records(
                 ),
                 proposal=oc.Proposal(generator=generator, scenario=scenario),
                 verdict=oc.Verdict(oracle=oracle, result=_scenario_result(run, scenario)),
-                provenance=oc.new_provenance(
-                    "pipelines/energy_preferences.py",
-                    host={
-                        "platform": platform.platform(),
-                        "machine": platform.machine(),
-                        "python": platform.python_version(),
-                    },
-                ),
+                provenance=provenance,
             )
         )
     return records

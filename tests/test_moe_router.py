@@ -8,15 +8,13 @@ import math
 import sys
 import tempfile
 import unittest
-
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "pipelines"))
 
-import moe_router as mr  # noqa: E402
-from oracle_grounded import distill_contract as oc  # noqa: E402
-
+import moe_router as mr
+from oracle_grounded import distill_contract as oc
 
 # A model id no checkpoint will ever have. Recordings built in these tests
 # exercise the replay plumbing; their routing numbers are the reference
