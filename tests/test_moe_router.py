@@ -230,6 +230,25 @@ class RecordedTeacher(unittest.TestCase):
             self.assertTrue(oracle.route("from disk").layers)
 
 
+class ProducedAtReplay(unittest.TestCase):
+    def test_pinned_timestamp_reproduces_record_bytes(self):
+        def build(stamp):
+            return mr.build_records(11, 2, produced_at=stamp)
+
+        stamp = "2026-09-05T00:00:00Z"
+        first = build(stamp)
+        replay = build(stamp)
+        later = build("2026-09-06T00:00:00Z")
+        self.assertEqual(json.dumps(first, sort_keys=True).encode(),
+                         json.dumps(replay, sort_keys=True).encode())
+        for record, changed in zip(first, later, strict=True):
+            self.assertEqual(record["provenance"]["produced_at"], stamp)
+            self.assertNotEqual(record["provenance"]["record_sha256"],
+                                changed["provenance"]["record_sha256"])
+        with self.assertRaisesRegex(oc.ContractError, "produced_at"):
+            build("invalid-date")
+
+
 class RealTeacherIsAbsentNotFaked(unittest.TestCase):
     def test_transformers_oracle_reports_why_it_cannot_run(self):
         oracle = mr.TransformersMoERouter("some/moe-model")

@@ -540,11 +540,20 @@ def _scenario_result(run: _MeterRun, scenario: dict[str, Any]) -> dict[str, Any]
 
 
 def build_records(
-    seed: int, count: int, spec: MeterSpec = MeterSpec()
+    seed: int, count: int, spec: MeterSpec = MeterSpec(), *, produced_at: str | None = None,
 ) -> list[dict[str, Any]]:
     """Execute every candidate policy, meter it, and build measured records."""
 
     _check_run_knobs(spec)
+    provenance = oc.new_provenance(
+        "pipelines/energy_preferences.py",
+        produced_at=produced_at,
+        host={
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python": platform.python_version(),
+        },
+    )
     meter, probe = _resolve_meter(spec.meter, spec.meter_probe)
     run = _MeterRun(meter=meter, probe=probe, protocol=spec)
     generator = oc.new_generator(
@@ -562,14 +571,7 @@ def build_records(
                 ),
                 proposal=oc.Proposal(generator=generator, scenario=scenario),
                 verdict=oc.Verdict(oracle=oracle, result=_scenario_result(run, scenario)),
-                provenance=oc.new_provenance(
-                    "pipelines/energy_preferences.py",
-                    host={
-                        "platform": platform.platform(),
-                        "machine": platform.machine(),
-                        "python": platform.python_version(),
-                    },
-                ),
+                provenance=provenance,
             )
         )
     return records

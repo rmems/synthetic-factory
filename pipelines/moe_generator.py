@@ -147,9 +147,11 @@ def build_records(
     *,
     oracle: RouterOracle | None = None,
     id_prefix: str = "mr",
+    produced_at: str | None = None,
 ) -> list[dict[str, Any]]:
     """Route every proposed context through a router oracle that actually ran."""
 
+    provenance = oc.new_provenance("pipelines/moe_router.py", produced_at=produced_at)
     engine = oracle or ReferenceMoERouter()
     ok, detail = engine.available()
     if not ok:
@@ -181,7 +183,7 @@ def build_records(
                     oracle=oracle_block,
                     result=_routing_result(observation, engine, oracle_block),
                 ),
-                provenance=oc.new_provenance("pipelines/moe_router.py"),
+                provenance=provenance,
             )
         )
     return records
