@@ -3,10 +3,10 @@
 import json
 import unittest
 
+from test_energy_preferences import FakeMeter
+
 from pipelines import energy_preferences, moe_router
 from pipelines.oracle_grounded.distill_contract import ContractError
-
-from test_energy_preferences import FakeMeter
 
 
 def energy_records(stamp):
@@ -36,6 +36,8 @@ class ProducedAtReplay(unittest.TestCase):
     def test_rejects_invalid_timestamp(self):
         for build in (moe_records, energy_records):
             for stamp in ("2026-02-30T00:00:00Z", "2026-09-05T00:00:00+00:99"):
-                with self.subTest(builder=build.__name__, stamp=stamp):
-                    with self.assertRaisesRegex(ContractError, "produced_at"):
-                        build(stamp)
+                with (
+                    self.subTest(builder=build.__name__, stamp=stamp),
+                    self.assertRaisesRegex(ContractError, "produced_at"),
+                ):
+                    build(stamp)
