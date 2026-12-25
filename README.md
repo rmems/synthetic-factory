@@ -11,6 +11,27 @@ published as research artifacts.
 
 **Notebook:** [synthetic-factory on Notion](https://app.notion.com/p/racconcity/synthetic-factory-3bfb11c37ce78056ac11fec43e6f01e7). Repo is source of truth. Raw JSONL is **append-only**.
 
+## Downstream acceptance evaluation
+
+[rmems/peira](https://github.com/rmems/peira) is the planned independent
+acceptance-evaluation harness for Factory releases. Factory produces and
+verifies dataset artifacts. Peira's planned integration will ingest a pinned
+release, check its rights evidence, and compare model arms on frozen tasks.
+
+The planned schema IDs are `peira.eval-suite.v1` for suite configuration and
+`peira.run-manifest.v1` for run provenance. The contract issues track schema
+delivery and integration.
+
+- [Suite schema (Peira #62)](https://github.com/rmems/peira/issues/62)
+  and [dataset ingest and rights gate (#63)](https://github.com/rmems/peira/issues/63)
+- [Task scorers (#64)](https://github.com/rmems/peira/issues/64)
+  and [paired evaluations (#65)](https://github.com/rmems/peira/issues/65)
+- [Statistical verdicts (#66)](https://github.com/rmems/peira/issues/66)
+  and [contamination checks (#67)](https://github.com/rmems/peira/issues/67)
+- [Run provenance schema (#68)](https://github.com/rmems/peira/issues/68)
+  and [VSET code-repair milestone (#69)](https://github.com/rmems/peira/issues/69)
+
+
 ## Generation attribution (historical)
 
 The legacy research corpora — the five public Fable 5 datasets below and the
