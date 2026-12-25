@@ -459,7 +459,7 @@ class ProducedAtReplay(unittest.TestCase):
             self.assertNotEqual(record["provenance"]["record_sha256"],
                                 changed["provenance"]["record_sha256"])
         with self.assertRaisesRegex(oc.ContractError, "produced_at"):
-            build("invalid-date")
+            build("2026-02-30T00:00:00Z")
 
 
 class DeterministicMeterPaths(unittest.TestCase):
