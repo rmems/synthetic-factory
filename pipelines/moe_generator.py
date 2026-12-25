@@ -149,9 +149,9 @@ class RecordOptions(TypedDict, total=False):
 def _record_settings(
     *, id_prefix: str = "mr", produced_at: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    if produced_at is not None and not is_timestamp(produced_at):
-        raise oc.ContractError("produced_at must be an ISO-8601 timestamp with timezone")
     stamp = oc.utc_now_iso() if produced_at is None else produced_at
+    if not is_timestamp(stamp) or (not stamp.endswith("Z") and int(stamp[-2:]) > 59):
+        raise oc.ContractError("produced_at must be an ISO-8601 timestamp with timezone")
     return id_prefix, oc.new_provenance("pipelines/moe_router.py", produced_at=stamp)
 
 

@@ -547,9 +547,9 @@ def build_records(
     """Execute every candidate policy, meter it, and build measured records."""
 
     _check_run_knobs(spec)
-    if produced_at is not None and not is_timestamp(produced_at):
-        raise oc.ContractError("produced_at must be an ISO-8601 timestamp with timezone")
     stamp = oc.utc_now_iso() if produced_at is None else produced_at
+    if not is_timestamp(stamp) or (not stamp.endswith("Z") and int(stamp[-2:]) > 59):
+        raise oc.ContractError("produced_at must be an ISO-8601 timestamp with timezone")
     provenance = oc.new_provenance(
         "pipelines/energy_preferences.py",
         produced_at=stamp,

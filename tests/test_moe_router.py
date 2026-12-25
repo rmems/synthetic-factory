@@ -243,8 +243,9 @@ class ProducedAtReplay(unittest.TestCase):
             self.assertEqual(record["provenance"]["produced_at"], stamp)
             self.assertNotEqual(record["provenance"]["record_sha256"],
                                 changed["provenance"]["record_sha256"])
-        with self.assertRaisesRegex(oc.ContractError, "produced_at"):
-            build("2026-02-30T00:00:00Z")
+        for invalid in ("2026-02-30T00:00:00Z", "2026-09-05T00:00:00+00:99"):
+            with self.subTest(stamp=invalid), self.assertRaisesRegex(oc.ContractError, "produced_at"):
+                build(invalid)
 
 
 class RealTeacherIsAbsentNotFaked(unittest.TestCase):
