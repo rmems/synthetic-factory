@@ -24,7 +24,7 @@ if str(_PIPELINES) not in sys.path:
     sys.path.insert(0, str(_PIPELINES))
 
 from oracle_grounded import distill_contract as oc
-from oracle_grounded.distill_timestamp import resolve_produced_at
+from oracle_grounded.distill_vocabulary import is_timestamp
 
 if __package__:
     from . import _assert_direct_sibling, _expose_package_sibling
@@ -547,9 +547,12 @@ def build_records(
     """Execute every candidate policy, meter it, and build measured records."""
 
     _check_run_knobs(spec)
+    if produced_at is not None and not is_timestamp(produced_at):
+        raise oc.ContractError("produced_at must be an ISO-8601 timestamp with timezone")
+    stamp = oc.utc_now_iso() if produced_at is None else produced_at
     provenance = oc.new_provenance(
         "pipelines/energy_preferences.py",
-        produced_at=resolve_produced_at(produced_at),
+        produced_at=stamp,
         host={
             "platform": platform.platform(),
             "machine": platform.machine(),
