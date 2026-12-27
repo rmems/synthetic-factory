@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -142,10 +144,16 @@ def validate_metadata(document: object) -> str:
     return model
 
 
+def _open_nonblocking(path: str, flags: int) -> int:
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+
 def _receipt_report(metadata: dict, paths: list[Path]) -> dict:
     """Bind validated metadata to the supplied bytes for review."""
     for field, path in zip(REQUIRED_DIGESTS, paths, strict=True):
-        with path.open("rb") as source:
+        with open(path, "rb", opener=_open_nonblocking) as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ValueError(f"{field} requires a regular file")
             actual = hashlib.file_digest(source, "sha256").hexdigest()
         if actual != metadata[field]:
             raise ValueError(f"{field} does not match the supplied file")

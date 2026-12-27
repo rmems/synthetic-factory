@@ -3,8 +3,10 @@
 import hashlib
 import io
 import json
+import os
 import re
 import runpy
+import signal
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -64,6 +66,23 @@ class HyperagentMetadataTests(unittest.TestCase):
         worksheet.unlink()
         self.assertEqual(hyperagent_metadata.validate_metadata(metadata), MODEL_LABELS[0])
         self.assert_receipt_error(command, worksheet.name)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(signal, "setitimer"), "requires POSIX")
+    def test_receipt_rejects_fifo_without_waiting_for_a_writer(self):
+        _, (_, worksheet, _), command = self.worksheet_receipt()
+        worksheet.unlink()
+        os.mkfifo(worksheet)
+
+        def deadline(_signum, _frame):
+            self.fail("receipt blocked while opening the FIFO")
+
+        previous = signal.signal(signal.SIGALRM, deadline)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 5)
+            self.assert_receipt_error(command, "artifact_sha256 requires a regular file")
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
 
     def test_receipt_rejects_each_file_digest_mismatch(self):
         for index, field in enumerate(("task_pack_sha256", "artifact_sha256", "manifest_sha256")):
