@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import os
 import re
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -140,12 +144,50 @@ def validate_metadata(document: object) -> str:
     return model
 
 
+def _open_nonblocking(path: str, flags: int) -> int:
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+
+def _receipt_report(metadata: dict, paths: list[Path]) -> dict:
+    """Bind validated metadata to the supplied bytes for review."""
+    for field, path in zip(REQUIRED_DIGESTS, paths, strict=True):
+        with open(path, "rb", opener=_open_nonblocking) as source:
+            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                raise ValueError(f"{field} requires a regular file")
+            actual = hashlib.file_digest(source, "sha256").hexdigest()
+        if actual != metadata[field]:
+            raise ValueError(f"{field} does not match the supplied file")
+    return {
+        "channel": CHANNEL,
+        "model_identity": metadata["model_identity"],
+        "task_pack_sha256": metadata["task_pack_sha256"],
+        "artifact_sha256": metadata["artifact_sha256"],
+        "manifest_sha256": metadata["manifest_sha256"],
+        "status": "review_only",
+        "rights_status": "unresolved",
+        "eligible": 0,
+        "admitted": 0,
+        "exported": 0,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("metadata", type=Path)
+    parser.add_argument(
+        "--receipt",
+        nargs=3,
+        type=Path,
+        metavar=("TASK_PACK", "ARTIFACT", "MANIFEST"),
+        help="verify the three original files against the metadata digests",
+    )
     args = parser.parse_args()
     try:
-        model = validate_metadata(load_strict_json(args.metadata.read_text(encoding="utf-8")))
+        metadata = load_strict_json(args.metadata.read_text(encoding="utf-8"))
+        model = validate_metadata(metadata)
+        if args.receipt:
+            print(json.dumps(_receipt_report(metadata, args.receipt)))
+            return
     except (OSError, RecursionError, TypeError, ValueError) as exc:
         parser.error(str(exc))
     print(f"Valid metadata for {model}. Training and export blocked.")

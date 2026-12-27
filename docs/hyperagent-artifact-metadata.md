@@ -46,9 +46,19 @@ artifact. The digests are placeholders.
 
 From the repository root, run
 `python -m scripts.hyperagent_metadata metadata.json`.
-The check reads the metadata and local roster only. It checks digest syntax and
-label consistency. Artifact-byte binding, rights review, and candidate import
-are separate steps.
+Without extra arguments, the command checks digest syntax and label consistency.
+
+For the invented fractions worksheet, use the computed digests in
+`metadata.json` in place of the placeholders above. Pass the local files in
+task-pack, artifact, and manifest order.
+
+```console
+python -m scripts.hyperagent_metadata metadata.json --receipt task.json worksheet.txt manifest.json
+```
+
+A missing file or digest mismatch produces an error. Matching files yield an
+integrity-only JSON receipt with `review_only` status, unresolved rights, and
+zero eligible, admitted, or exported artifacts.
 
 The October reply cited in the roster concerns software-engineering agent
 trajectories for small open-model fine-tuning and possible publication. The
