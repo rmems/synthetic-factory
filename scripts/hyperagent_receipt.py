@@ -54,9 +54,14 @@ def _bind_batch_ids(obj: dict, expected: dict) -> None:
 
 def _check_object(obj: dict, expected: dict, role: str) -> None:
     _bind_batch_ids(obj, expected)
-    for field, value in expected.items():
-        if obj.get(field, value) != value:
-            raise ValueError(f"{role} {field} conflicts with the receipt metadata")
+    for field in sorted(obj.keys() & expected.keys()):
+        if obj[field] != expected[field]:
+            source = (
+                "an earlier receipt declaration"
+                if field in {"thread_id", "run_id"}
+                else "the receipt metadata"
+            )
+            raise ValueError(f"{role} {field} conflicts with {source}")
     unsupported = obj.keys() & {"serving_provider", "generation_surface"}
     if unsupported:
         raise ValueError(

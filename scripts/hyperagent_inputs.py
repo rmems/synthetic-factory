@@ -73,13 +73,29 @@ def _json_container(raw: bytes) -> dict | list:
     return require_object(value, "receipt JSON")
 
 
-def _heading(line: bytes) -> bool:
-    return re.fullmatch(r'\[[^\W\d_][^\[\]{}"]*\]', line.decode("utf-8").strip()) is not None
+def _numeric_set(text: str) -> bool:
+    if not text.endswith("}"):
+        return False
+    members = text[1:-1].split(",")
+    return all(re.fullmatch(r"[+-]?\d+(?:[./]\d+)?", item.strip()) for item in members)
+
+
+def _worksheet_notation(line: bytes) -> bool:
+    text = line.decode("utf-8").strip()
+    if text.startswith("{"):
+        return _numeric_set(text)
+    if re.fullmatch(r'\[\d+\]\s+[^\W\d_][^\[\]{}"]*', text):
+        return True
+    if not re.fullmatch(r'\[(?:\d+\.?\s+)?[^\W\d_][^\[\]{}"]*\]', text):
+        return False
+    # A JSON literal can also start with a letter, including in a mixed array.
+    first = text[1:-1].partition(",")[0].strip()
+    return first not in {"true", "false", "null"}
 
 
 def _check_plain_text(text: bytes) -> None:
     for line in io.BytesIO(text):
-        if line.lstrip().startswith((b"[", b"{")) and not _heading(line):
+        if line.lstrip().startswith((b"[", b"{")) and not _worksheet_notation(line):
             raise ValueError("mixed worksheet text and structured records")
 
 
@@ -92,9 +108,8 @@ def _inferred_document(raw: bytes) -> dict | list | None:
     try:
         return _json_container(raw)
     except json.JSONDecodeError:
-        # A bracketed title on its own line can introduce a plain-text worksheet.
-        heading, _, body = text.partition(b"\n")
-        if _heading(heading):
+        first_line, _, body = text.partition(b"\n")
+        if _worksheet_notation(first_line):
             _check_plain_text(body)
             return None
         raise

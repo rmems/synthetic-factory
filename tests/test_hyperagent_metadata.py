@@ -203,15 +203,32 @@ class HyperagentMetadataTests(unittest.TestCase):
                 self.assert_receipt_error(command, "model")
 
     def test_worksheet_headings_cannot_mask_embedded_records(self):
-        headings = ("[Fractions worksheet]", "[Fractions: review]", "[Révision]", "Fractions")
+        headings = (
+            "[Fractions worksheet]",
+            "[Fractions: review]",
+            "[Révision]",
+            "Fractions",
+            "[1. Warm-up]",
+            "[1] Add 1/4 and 2/4.",
+            "{-1, 1/2, 2.5}",
+        )
         for heading, newline in product(headings, ("\n", "\r\n", "\r")):
             with self.subTest(heading=heading, newline=newline):
-                lines = (heading, "[Warm-up]", "Add 1/4 and 2/4.", "[Answer key]", "3/4")
+                lines = (
+                    heading,
+                    "[Warm-up]",
+                    "[1] Add 1/4 and 2/4.",
+                    "{1, 2, 3}",
+                    "[Answer key]",
+                    "3/4",
+                )
                 worksheet = newline.join(lines).encode()
                 command = self.tile_receipt(worksheet, filename="worksheet.txt")
                 with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
                     hyperagent_metadata.main()
-                self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
+                receipt = json.loads(output.getvalue())
+                self.assertEqual(receipt["artifact_sha256"], hashlib.sha256(worksheet).hexdigest())
+                self.assertEqual(receipt["status"], "review_only")
                 mixed = newline.join((*lines, '{"model":"Kimi K3"}')).encode()
                 command = self.tile_receipt(mixed, filename="worksheet.txt")
                 self.assert_receipt_error(command, "mixed worksheet")
@@ -286,7 +303,9 @@ class HyperagentMetadataTests(unittest.TestCase):
                     }
                 ).encode()
                 command = self.tile_receipt(row, overrides={"manifest.json": manifest})
-                self.assert_receipt_error(command, f"manifest {field} conflicts")
+                self.assert_receipt_error(
+                    command, f"manifest {field} conflicts with an earlier receipt declaration"
+                )
 
     def test_declared_metadata_ids_bind_the_entire_receipt(self):
         self.metadata.update(thread_id="thread-one", run_id="run-one")
