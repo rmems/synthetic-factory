@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
 import stat
 from codecs import BOM_UTF8
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from pipelines.tag_jsonutil import canonical_json_equal, load_strict_json
@@ -39,22 +41,40 @@ def _require_object(value: object, name: str) -> dict:
     raise TypeError(f"{name} must be an object")
 
 
+def _json_container(raw: bytes) -> dict | list:
+    value = _decode_json(raw)
+    if isinstance(value, list):
+        return value
+    return _require_object(value, "receipt JSON")
+
+
+def _inferred_document(raw: bytes) -> dict | list | None:
+    text = raw.removeprefix(BOM_UTF8).lstrip()
+    if not text.startswith((b"{", b"[")):
+        return None
+    try:
+        return _json_container(raw)
+    except json.JSONDecodeError:
+        # A bracketed title on its own line can introduce a plain-text worksheet.
+        heading = text.partition(b"\n")[0].rstrip()
+        if re.fullmatch(rb"\[[A-Za-z][\w .-]*\]", heading):
+            return None
+        raise
+
+
 def _document(raw: bytes, path: Path) -> dict | list | None:
     suffix = path.suffix.lower()
     if suffix in {".jsonl", ".ndjson"}:
         lines = raw.removesuffix(b"\n").split(b"\n")
         return [_decode_json(line) for line in lines]
-    # A JSON object or array still carries claims when saved as a text file.
-    if suffix == ".json" or raw.removeprefix(BOM_UTF8).lstrip().startswith((b"{", b"[")):
-        value = _decode_json(raw)
-        if isinstance(value, list):
-            return value
-        return _require_object(value, "receipt JSON")
-    return None
+    if suffix == ".json":
+        return _json_container(raw)
+    return _inferred_document(raw)
 
 
 def _objects(value: object) -> Iterator[dict]:
     """Visit nested declarations, leaving strings such as worksheet prompts opaque."""
+    children: Iterable[object]
     if isinstance(value, dict):
         yield value
         children = value.values()
@@ -114,17 +134,18 @@ def _check_artifact_rows(document: dict | list, count: int) -> None:
         _check_row_model(row, index)
 
 
-def _check_manifest_count(document: dict | list, count: int) -> None:
-    manifest = _require_object(document, "manifest")
+def _check_manifest_count(manifest: dict, count: int) -> None:
     for field in ("count", "record_count"):
         if not canonical_json_equal(manifest.get(field, count), count):
             raise ValueError(f"manifest {field} differs from record_model_identities")
 
 
-def _check_record_count(document: dict | list, role: str, count: int) -> None:
-    if role == "artifact":
+def _check_record_count(document: dict | list | None, role: str, count: int) -> None:
+    if role == "artifact" and document is not None:
         _check_artifact_rows(document, count)
     elif role == "manifest":
+        if not isinstance(document, dict):
+            raise TypeError("manifest must be a single JSON object")
         _check_manifest_count(document, count)
 
 
@@ -134,8 +155,6 @@ def verify_receipt_file(path: Path, field: str, metadata: dict) -> None:
     if hashlib.sha256(raw).hexdigest() != metadata[field]:
         raise ValueError(f"{field} does not match the supplied file")
     document = _document(raw, path)
-    if document is None:
-        return
     role = field.removesuffix("_sha256")
     expected = _expected_claims(metadata)
     for obj in _objects(document):

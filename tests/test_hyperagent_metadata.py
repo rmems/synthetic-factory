@@ -93,7 +93,7 @@ class HyperagentMetadataTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(signal, "setitimer"), "requires POSIX")
     def test_receipt_rejects_fifo_without_waiting_for_a_writer(self):
-        _, (_, worksheet, _), command = self.worksheet_receipt()
+        metadata, (_, worksheet, _), command = self.worksheet_receipt()
         worksheet.unlink()
         os.mkfifo(worksheet)
 
@@ -103,7 +103,9 @@ class HyperagentMetadataTests(unittest.TestCase):
         previous = signal.signal(signal.SIGALRM, deadline)
         try:
             signal.setitimer(signal.ITIMER_REAL, 5)
-            self.assert_receipt_error(command, "artifact_sha256 requires a regular file")
+            self.assert_receipt_error(command, "special file")
+            with self.assertRaisesRegex(ValueError, "artifact_sha256 requires a regular file"):
+                hyperagent_receipt.verify_receipt_file(worksheet, "artifact_sha256", metadata)
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
@@ -172,6 +174,29 @@ class HyperagentMetadataTests(unittest.TestCase):
             with self.subTest(filename=filename):
                 command = self.tile_receipt(wrong, filename=filename)
                 self.assert_receipt_error(command, "model")
+
+    def test_bracketed_worksheet_heading_is_plain_text_but_json_arrays_are_checked(self):
+        worksheet = b"[Fractions worksheet]\nAdd 1/4 and 2/4.\n"
+        command = self.tile_receipt(worksheet, filename="worksheet.txt")
+        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+            hyperagent_metadata.main()
+        self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
+        for raw in (b'[{"model":"Kimi K3"}]', b'[{"model":"Kimi K3"}'):
+            with self.subTest(raw=raw):
+                self.assert_receipt_error(
+                    self.tile_receipt(raw, filename="worksheet.txt"), "error:"
+                )
+
+    def test_jsonl_is_a_record_format_and_cannot_replace_the_manifest(self):
+        _, _, command = self.receipt_fixture(
+            "Kimi K3",
+            {
+                "task.json": b'{"model":"Kimi K3"}',
+                "artifact.jsonl": b'{"model":"Kimi K3"}\n',
+                "manifest.jsonl": b'{"count":1}\n',
+            },
+        )
+        self.assert_receipt_error(command, "manifest must be a single JSON object")
 
     def test_all_structured_rows_must_match_the_batch(self):
         first = b'{"model":"DeepSeek V4.1 Flash"}'

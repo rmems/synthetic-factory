@@ -68,14 +68,16 @@ task-pack, artifact, and manifest order.
 python -m scripts.hyperagent_metadata metadata.json --receipt task.json worksheet.txt manifest.json
 ```
 
-The command reads up to 8 MiB per receipt file and rejects larger inputs. A
+Keep inputs under the working, home, or temporary directory. The command
+checks up to 8 MiB per receipt file and rejects larger inputs. A
 missing file or digest mismatch produces an error. For a plain-text worksheet,
 the artifact check covers only its bytes.
 
 ## Structured receipts
 
-Use UTF-8 JSON for a single record, an array of records, or an object with a
-`records` array. For `.jsonl` or `.ndjson`, supply one object per line. Each
+Use a single JSON object for the manifest. For the artifact, use UTF-8 JSON
+with a single record, an array of records, or an object with a `records`
+array. For `.jsonl` or `.ndjson` artifacts, supply one object per line. Each
 record must declare `model` or `model_identity` with the exact batch label.
 The row count must match the length of `record_model_identities` and any
 manifest `count` or `record_count`. For example, a one-row fractions artifact
