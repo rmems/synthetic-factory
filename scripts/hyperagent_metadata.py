@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import os
 import re
-import stat
 from datetime import datetime
 from pathlib import Path
 
 from pipelines.tag_jsonutil import load_strict_json
+from scripts.hyperagent_receipt import verify_receipt_file
 
 ROSTER_PATH = (
     Path(__file__).resolve().parents[1] / "config/model-channel/hyperagent-deepseek-roster.json"
@@ -144,19 +142,10 @@ def validate_metadata(document: object) -> str:
     return model
 
 
-def _open_nonblocking(path: str, flags: int) -> int:
-    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
-
-
 def _receipt_report(metadata: dict, paths: list[Path]) -> dict:
     """Bind validated metadata to the supplied bytes for review."""
     for field, path in zip(REQUIRED_DIGESTS, paths, strict=True):
-        with open(path, "rb", opener=_open_nonblocking) as source:
-            if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-                raise ValueError(f"{field} requires a regular file")
-            actual = hashlib.file_digest(source, "sha256").hexdigest()
-        if actual != metadata[field]:
-            raise ValueError(f"{field} does not match the supplied file")
+        verify_receipt_file(path, field, metadata)
     return {
         "channel": CHANNEL,
         "model_identity": metadata["model_identity"],
@@ -179,7 +168,7 @@ def main() -> None:
         nargs=3,
         type=Path,
         metavar=("TASK_PACK", "ARTIFACT", "MANIFEST"),
-        help="verify the three original files against the metadata digests",
+        help="verify file digests and check structured model declarations against the metadata",
     )
     args = parser.parse_args()
     try:

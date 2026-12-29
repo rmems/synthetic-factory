@@ -13,7 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import hyperagent_metadata
+from scripts import hyperagent_metadata, hyperagent_receipt
 
 MODEL_LABELS = (
     "DeepSeek V4.1 Flash 1214",
@@ -43,29 +43,47 @@ class HyperagentMetadataTests(unittest.TestCase):
         }
 
     def worksheet_receipt(self, label=MODEL_LABELS[0]):
+        return self.receipt_fixture(
+            label,
+            {
+                "task.json": b'{"topic":"adding fractions","problem_count":1}',
+                "worksheet.txt": b"Add 1/4 and 2/4.\nAnswer: 3/4.\n",
+                "manifest.json": b'{"filename":"worksheet.txt","problem_count":1}',
+            },
+        )
+
+    def receipt_fixture(self, label, inputs, count=1):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        task = root / "task.json"
-        worksheet = root / "worksheet.txt"
-        manifest = root / "manifest.json"
-        task.write_bytes(b'{"topic":"adding fractions","problem_count":1}')
-        worksheet.write_bytes(b"Add 1/4 and 2/4.\nAnswer: 3/4.\n")
-        manifest.write_bytes(b'{"filename":"worksheet.txt","problem_count":1}')
-        files = (task, worksheet, manifest)
+        files = []
+        for filename, raw in inputs.items():
+            path = root / filename
+            path.write_bytes(raw)
+            files.append(path)
         digests = {
             field: hashlib.sha256(path.read_bytes()).hexdigest()
             for field, path in zip(
                 ("task_pack_sha256", "artifact_sha256", "manifest_sha256"), files, strict=True
             )
         }
-        metadata = (
-            self.metadata | digests | {"model_identity": label, "record_model_identities": [label]}
+        metadata = dict(
+            self.metadata, **digests, model_identity=label, record_model_identities=[label] * count
         )
         envelope = root / "metadata.json"
         envelope.write_text(json.dumps(metadata), encoding="utf-8")
         command = ["hyperagent_metadata", str(envelope), "--receipt", *map(str, files)]
         return metadata, files, command
+
+    def tile_receipt(self, artifact, *, filename="artifact.json", count=1, overrides=None):
+        label = "DeepSeek V4.1 Flash"
+        inputs = {
+            "task.json": b'{"task":"fictional-tile","model":"DeepSeek V4.1 Flash"}',
+            filename: artifact,
+            "manifest.json": json.dumps({"count": count, "model": label}).encode(),
+        }
+        _, _, command = self.receipt_fixture(label, inputs | (overrides or {}), count)
+        return command
 
     def test_receipt_requires_artifact_even_when_metadata_is_valid(self):
         metadata, (_, worksheet, _), command = self.worksheet_receipt()
@@ -96,6 +114,11 @@ class HyperagentMetadataTests(unittest.TestCase):
                 _, files, command = self.worksheet_receipt()
                 files[index].write_bytes(b"Changed worksheet handoff file.\n")
                 self.assert_receipt_error(command, f"{field} does not match")
+
+    def test_receipt_rejects_oversized_file_instead_of_reading_a_prefix(self):
+        command = self.tile_receipt(b'{"model":"DeepSeek V4.1 Flash"}' + b" " * 128)
+        with patch.object(hyperagent_receipt, "MAX_RECEIPT_FILE_BYTES", 128):
+            self.assert_receipt_error(command, "artifact_sha256 exceeds the receipt size limit")
 
     def assert_receipt_error(self, command, message):
         with (
@@ -132,12 +155,82 @@ class HyperagentMetadataTests(unittest.TestCase):
                 )
 
     def test_exact_hyperagent_labels(self):
+        roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
+        expected = dict.fromkeys(MODEL_LABELS, "unmapped")
+        expected["DeepSeek V4.1 Flash"] = "scope_review_required"
+        self.assertEqual(roster["models"], expected)
         for label in MODEL_LABELS:
             with self.subTest(label=label):
                 metadata = dict(
                     self.metadata, model_identity=label, record_model_identities=[label]
                 )
                 self.assertEqual(hyperagent_metadata.validate_metadata(metadata), label)
+
+    def test_matching_hashes_cannot_override_a_different_artifact_model(self):
+        wrong = b'{"task":"fictional-tile","model":"Kimi K3"}'
+        for filename in ("artifact.json", "artifact.jsonl", "worksheet.txt"):
+            with self.subTest(filename=filename):
+                command = self.tile_receipt(wrong, filename=filename)
+                self.assert_receipt_error(command, "model")
+
+    def test_all_structured_rows_must_match_the_batch(self):
+        first = b'{"model":"DeepSeek V4.1 Flash"}'
+        second = b'{"model_identity":"DeepSeek V4.1 Flash"}'
+        for filename, raw in (
+            ("artifact.json", b"[" + first + b"," + second + b"]"),
+            ("artifact.json", b'{"records":[' + first + b"," + second + b"]}"),
+            ("artifact.jsonl", first + b"\n" + second + b"\n"),
+        ):
+            with self.subTest(filename=filename, raw=raw):
+                command = self.tile_receipt(raw, filename=filename, count=2)
+                with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+                    hyperagent_metadata.main()
+                self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
+                mixed = raw.replace(second, b'{"model_identity":"Kimi K3"}')
+                command = self.tile_receipt(mixed, filename=filename, count=2)
+                self.assert_receipt_error(command, "model")
+
+    def test_receipt_rejects_ambiguous_or_invalid_structured_data(self):
+        for raw, reason in (
+            (b'{"model":"DeepSeek V4.1 Flash","model_identity":"Kimi K3"}', "model_identity"),
+            (b'{"model":"DeepSeek V4.1 Flash","model_label":"Kimi K3"}', "model_label"),
+            (b'{"model":"Kimi K3","model":"DeepSeek V4.1 Flash"}', "duplicate"),
+            (b'{"model":"DeepSeek V4.1 Flash "}', "model"),
+            (b'{"model":"DeepSeek V4.1 Flash","meta":{"model":"Kimi K3"}}', "model"),
+            (b'{"model":"DeepSeek V4.1 Flash","channel":"openrouter_api"}', "channel"),
+            (b'{"model":"DeepSeek V4.1 Flash","generation_surface":"hyperagent_web"}', "surface"),
+            (b'{"model":"DeepSeek V4.1 Flash","serving_provider":"claimed"}', "serving_provider"),
+            (b'{"model":"DeepSeek V4.1 Flash","export_policy":"allowed"}', "export_policy"),
+            (b'{"model":"DeepSeek V4.1 Flash","rights_status":"approved"}', "rights_status"),
+            (b'{"model":"DeepSeek V4.1 Flash","records":{}}', "artifact records"),
+            (b'{"task":"fictional-tile"}', "model"),
+            (b'{"model":null}', "model"),
+            (b'{"model":', "error:"),
+            (b"null", "receipt JSON"),
+            (b"[null]", "artifact row 1"),
+            (b"[]", "count"),
+        ):
+            with self.subTest(raw=raw):
+                self.assert_receipt_error(self.tile_receipt(raw), reason)
+
+    def test_jsonl_rejects_duplicate_keys_on_a_later_line(self):
+        raw = (
+            b'{"model":"DeepSeek V4.1 Flash"}\n{"model":"Kimi K3","model":"DeepSeek V4.1 Flash"}\n'
+        )
+        command = self.tile_receipt(raw, filename="artifact.ndjson", count=2)
+        self.assert_receipt_error(command, "duplicate")
+
+    def test_receipt_checks_task_and_manifest_claims(self):
+        row = b'{"model":"DeepSeek V4.1 Flash"}'
+        for filename, raw, reason in (
+            ("task.json", b'{"model_identity":"Kimi K3"}', "model_identity"),
+            ("manifest.json", b'{"model":"Mistral Large 4"}', "model"),
+            ("manifest.json", b'{"count":2}', "count"),
+            ("manifest.json", b'{"count":true}', "count"),
+        ):
+            with self.subTest(filename=filename, raw=raw):
+                command = self.tile_receipt(row, overrides={filename: raw})
+                self.assert_receipt_error(command, reason)
 
     def test_invalid_metadata(self):
         for overrides in (

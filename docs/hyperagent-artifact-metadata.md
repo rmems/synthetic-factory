@@ -68,9 +68,33 @@ task-pack, artifact, and manifest order.
 python -m scripts.hyperagent_metadata metadata.json --receipt task.json worksheet.txt manifest.json
 ```
 
-A missing file or digest mismatch produces an error. Matching files yield an
-integrity-only JSON receipt with `review_only` status, unresolved rights, and
-zero eligible, admitted, or exported artifacts.
+The command reads up to 8 MiB per receipt file and rejects larger inputs. A
+missing file or digest mismatch produces an error. For a plain-text worksheet,
+the artifact check covers only its bytes.
+
+## Structured receipts
+
+Use UTF-8 JSON for a single record, an array of records, or an object with a
+`records` array. For `.jsonl` or `.ndjson`, supply one object per line. Each
+record must declare `model` or `model_identity` with the exact batch label.
+The row count must match the length of `record_model_identities` and any
+manifest `count` or `record_count`. For example, a one-row fractions artifact
+for the metadata above could contain this object.
+
+```json
+{"model": "DeepSeek V4.1 Flash 1214", "question": "Add 1/4 and 2/4.", "answer": "3/4"}
+```
+
+The checker parses the same bytes it hashes. It checks JSON objects and arrays
+even under a different filename extension. Duplicate keys and conflicting
+model, channel, or policy declarations in the task pack, artifact, or manifest
+cause an error, including conflicts in nested objects. Keep serving-provider
+evidence separate from these files.
+
+A successful receipt reports `review_only` status, unresolved rights, and zero
+eligible, admitted, or exported artifacts. It checks consistency of reported
+identities. Independent evidence must establish the actual serving route and
+checkpoint.
 
 The October reply cited in the roster concerns software-engineering agent
 trajectories for small open-model fine-tuning and possible publication. The
