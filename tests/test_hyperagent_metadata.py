@@ -93,7 +93,7 @@ class HyperagentMetadataTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(signal, "setitimer"), "requires POSIX")
     def test_receipt_rejects_fifo_without_waiting_for_a_writer(self):
-        metadata, (_, worksheet, _), command = self.worksheet_receipt()
+        _, (_, worksheet, _), command = self.worksheet_receipt()
         worksheet.unlink()
         os.mkfifo(worksheet)
 
@@ -105,7 +105,9 @@ class HyperagentMetadataTests(unittest.TestCase):
             signal.setitimer(signal.ITIMER_REAL, 5)
             self.assert_receipt_error(command, "special file")
             with self.assertRaisesRegex(ValueError, "artifact_sha256 requires a regular file"):
-                hyperagent_receipt.verify_receipt_file(worksheet, "artifact_sha256", metadata)
+                hyperagent_receipt._check_opened_file(
+                    worksheet.stat(), worksheet.stat(), "artifact_sha256"
+                )
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
@@ -118,9 +120,28 @@ class HyperagentMetadataTests(unittest.TestCase):
                 self.assert_receipt_error(command, f"{field} does not match")
 
     def test_receipt_rejects_oversized_file_instead_of_reading_a_prefix(self):
-        command = self.tile_receipt(b'{"model":"DeepSeek V4.1 Flash"}' + b" " * 128)
-        with patch.object(hyperagent_receipt, "MAX_RECEIPT_FILE_BYTES", 128):
+        command = self.tile_receipt(b'{"model":"DeepSeek V4.1 Flash"}' + b" " * 1024)
+        with patch.object(hyperagent_receipt, "MAX_RECEIPT_FILE_BYTES", 1024):
             self.assert_receipt_error(command, "artifact_sha256 exceeds the receipt size limit")
+            with io.BytesIO(b" " * 2048) as source:
+                with self.assertRaisesRegex(ValueError, "receipt size limit"):
+                    hyperagent_receipt._read_bounded(source, "artifact_sha256")
+                self.assertEqual(source.tell(), 1025)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX requires intermediate directories to exist")
+    def test_nonexistent_parent_cannot_be_normalized_away(self):
+        _, _, command = self.worksheet_receipt()
+        for index in (1, 3, 4, 5):
+            with self.subTest(index=index):
+                original = Path(command[index])
+                changed = command.copy()
+                changed[index] = str(original.parent / "missing" / ".." / original.name)
+                self.assert_receipt_error(changed, "missing")
+
+    def test_opened_file_must_match_supplied_path(self):
+        _, (task, worksheet, _), _ = self.worksheet_receipt()
+        with self.assertRaisesRegex(ValueError, "changed while opening"):
+            hyperagent_receipt._check_opened_file(task.stat(), worksheet.stat(), "task_pack_sha256")
 
     def assert_receipt_error(self, command, message):
         with (
@@ -175,17 +196,21 @@ class HyperagentMetadataTests(unittest.TestCase):
                 command = self.tile_receipt(wrong, filename=filename)
                 self.assert_receipt_error(command, "model")
 
-    def test_bracketed_worksheet_heading_is_plain_text_but_json_arrays_are_checked(self):
-        worksheet = b"[Fractions worksheet]\nAdd 1/4 and 2/4.\n"
-        command = self.tile_receipt(worksheet, filename="worksheet.txt")
-        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
-            hyperagent_metadata.main()
-        self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
-        for raw in (b'[{"model":"Kimi K3"}]', b'[{"model":"Kimi K3"}'):
-            with self.subTest(raw=raw):
-                self.assert_receipt_error(
-                    self.tile_receipt(raw, filename="worksheet.txt"), "error:"
-                )
+    def test_worksheet_headings_cannot_mask_embedded_records(self):
+        for heading in ("[Fractions worksheet]", "[Fractions: review]", "[Révision]", "Fractions"):
+            with self.subTest(heading=heading):
+                worksheet = f"{heading}\nAdd 1/4 and 2/4.\n".encode()
+                command = self.tile_receipt(worksheet, filename="worksheet.txt")
+                with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+                    hyperagent_metadata.main()
+                self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
+                mixed = worksheet + b'{"model":"Kimi K3"}\n'
+                command = self.tile_receipt(mixed, filename="worksheet.txt")
+                self.assert_receipt_error(command, "mixed worksheet")
+
+    def test_malformed_array_in_text_file_is_rejected(self):
+        command = self.tile_receipt(b'[{"model":"Kimi K3"}', filename="worksheet.txt")
+        self.assert_receipt_error(command, "Expecting")
 
     def test_jsonl_is_a_record_format_and_cannot_replace_the_manifest(self):
         _, _, command = self.receipt_fixture(
@@ -203,6 +228,7 @@ class HyperagentMetadataTests(unittest.TestCase):
         second = b'{"model_identity":"DeepSeek V4.1 Flash"}'
         for filename, raw in (
             ("artifact.json", b"[" + first + b"," + second + b"]"),
+            ("worksheet.txt", b"[" + first + b"," + second + b"]"),
             ("artifact.json", b'{"records":[' + first + b"," + second + b"]}"),
             ("artifact.jsonl", first + b"\n" + second + b"\n"),
         ):
@@ -213,7 +239,40 @@ class HyperagentMetadataTests(unittest.TestCase):
                 self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
                 mixed = raw.replace(second, b'{"model_identity":"Kimi K3"}')
                 command = self.tile_receipt(mixed, filename=filename, count=2)
-                self.assert_receipt_error(command, "model")
+                self.assert_receipt_error(command, "model_identity conflicts")
+
+    def test_jsonl_stops_at_first_excess_row(self):
+        row = b'{"model":"DeepSeek V4.1 Flash"}\n'
+        command = self.tile_receipt(row + row + b"invalid\n", filename="artifact.jsonl")
+        self.assert_receipt_error(command, "row count exceeds")
+
+    def test_jsonl_task_pack_checks_nested_model_claims(self):
+        _, _, command = self.receipt_fixture(
+            "Kimi K3",
+            {
+                "task.jsonl": b'{"model":"Kimi K3"}\n{"tasks":[{"model":"Kimi K2.6"}]}\n',
+                "artifact.json": b'{"model":"Kimi K3"}',
+                "manifest.json": b'{"count":1}',
+            },
+        )
+        self.assert_receipt_error(command, "task_pack model conflicts")
+
+    def test_matching_nested_manifest_binding_preserves_review_only_status(self):
+        row = b'{"model":"Mistral Large 4"}\n'
+        binding = {"record_count": 1, "sha256": hashlib.sha256(row).hexdigest()}
+        _, _, command = self.receipt_fixture(
+            "Mistral Large 4",
+            {
+                "task.jsonl": b'{"model":"Mistral Large 4"}\n',
+                "artifact.jsonl": row,
+                "manifest.json": json.dumps({"records_artifact": binding}).encode(),
+            },
+        )
+        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+            hyperagent_metadata.main()
+        receipt = json.loads(output.getvalue())
+        self.assertEqual(receipt["status"], "review_only")
+        self.assertEqual(receipt["artifact_sha256"], binding["sha256"])
 
     def test_receipt_rejects_ambiguous_or_invalid_structured_data(self):
         for raw, reason in (
@@ -250,8 +309,16 @@ class HyperagentMetadataTests(unittest.TestCase):
         for filename, raw, reason in (
             ("task.json", b'{"model_identity":"Kimi K3"}', "model_identity"),
             ("manifest.json", b'{"model":"Mistral Large 4"}', "model"),
+            ("manifest.json", b"[]", "manifest must be a single JSON object"),
             ("manifest.json", b'{"count":2}', "count"),
             ("manifest.json", b'{"count":true}', "count"),
+            ("manifest.json", b'{"count":1,"record_count":2}', "record_count"),
+            ("manifest.json", b'{"records_artifact":{"record_count":2}}', "record_count"),
+            (
+                "manifest.json",
+                b'{"records_artifact":{"sha256":"wrong"}}',
+                "records_artifact.sha256",
+            ),
         ):
             with self.subTest(filename=filename, raw=raw):
                 command = self.tile_receipt(row, overrides={filename: raw})

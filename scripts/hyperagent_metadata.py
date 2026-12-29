@@ -8,9 +8,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from pipelines.operator_paths import operator_path
 from pipelines.tag_jsonutil import load_strict_json
-from scripts.hyperagent_receipt import verify_receipt_file
+from scripts.hyperagent_receipt import read_snapshot, verify_receipt_file
 
 ROSTER_PATH = (
     Path(__file__).resolve().parents[1] / "config/model-channel/hyperagent-deepseek-roster.json"
@@ -173,12 +172,11 @@ def main() -> None:
     )
     args = parser.parse_args()
     try:
-        metadata_path = operator_path(args.metadata, argument="metadata")
-        metadata = load_strict_json(metadata_path.read_text(encoding="utf-8"))
+        raw = read_snapshot(args.metadata, "metadata")
+        metadata = load_strict_json(raw.decode("utf-8"))
         model = validate_metadata(metadata)
         if args.receipt:
-            paths = [operator_path(path, argument="--receipt") for path in args.receipt]
-            print(json.dumps(_receipt_report(metadata, paths)))
+            print(json.dumps(_receipt_report(metadata, args.receipt)))
             return
     except (argparse.ArgumentTypeError, OSError, RecursionError, TypeError, ValueError) as exc:
         parser.error(str(exc))

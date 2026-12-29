@@ -69,7 +69,7 @@ python -m scripts.hyperagent_metadata metadata.json --receipt task.json workshee
 ```
 
 Keep inputs under the working, home, or temporary directory. The command
-checks up to 8 MiB per receipt file and rejects larger inputs. A
+limits each input, including the metadata, to 8 MiB. A
 missing file or digest mismatch produces an error. For a plain-text worksheet,
 the artifact check covers only its bytes.
 
@@ -80,8 +80,10 @@ with a single record, an array of records, or an object with a `records`
 array. For `.jsonl` or `.ndjson` artifacts, supply one object per line. Each
 record must declare `model` or `model_identity` with the exact batch label.
 The row count must match the length of `record_model_identities` and any
-manifest `count` or `record_count`. For example, a one-row fractions artifact
-for the metadata above could contain this object.
+manifest `count` or `record_count`. These checks also apply within the manifest's
+optional `records_artifact` object. Its `sha256`, when supplied, must match the
+verified artifact digest. For example, a one-row fractions artifact for the
+metadata above could contain this object.
 
 ```json
 {"model": "DeepSeek V4.1 Flash 1214", "question": "Add 1/4 and 2/4.", "answer": "3/4"}
@@ -91,7 +93,9 @@ The checker parses the same bytes it hashes. It checks JSON objects and arrays
 even under a different filename extension. Duplicate keys and conflicting
 model, channel, or policy declarations in the task pack, artifact, or manifest
 cause an error, including conflicts in nested objects. Keep serving-provider
-evidence separate from these files.
+evidence separate from these files. Direct receipts use `channel: hyperagent`
+and reject `generation_surface` claims. Legacy artifacts with transport-specific
+fields use their original contracts.
 
 A successful receipt reports `review_only` status, unresolved rights, and zero
 eligible, admitted, or exported artifacts. It checks consistency of reported
