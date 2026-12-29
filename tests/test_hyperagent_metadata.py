@@ -13,7 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import hyperagent_metadata, hyperagent_receipt
+from scripts import hyperagent_inputs, hyperagent_metadata
 
 MODEL_LABELS = (
     "DeepSeek V4.1 Flash 1214",
@@ -104,10 +104,9 @@ class HyperagentMetadataTests(unittest.TestCase):
         try:
             signal.setitimer(signal.ITIMER_REAL, 5)
             self.assert_receipt_error(command, "special file")
+            fifo = worksheet.stat()
             with self.assertRaisesRegex(ValueError, "artifact_sha256 requires a regular file"):
-                hyperagent_receipt._check_opened_file(
-                    worksheet.stat(), worksheet.stat(), "artifact_sha256"
-                )
+                hyperagent_inputs._check_opened_file(fifo, fifo, "artifact_sha256")
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
@@ -121,11 +120,11 @@ class HyperagentMetadataTests(unittest.TestCase):
 
     def test_receipt_rejects_oversized_file_instead_of_reading_a_prefix(self):
         command = self.tile_receipt(b'{"model":"DeepSeek V4.1 Flash"}' + b" " * 1024)
-        with patch.object(hyperagent_receipt, "MAX_RECEIPT_FILE_BYTES", 1024):
+        with patch.object(hyperagent_inputs, "MAX_RECEIPT_FILE_BYTES", 1024):
             self.assert_receipt_error(command, "artifact_sha256 exceeds the receipt size limit")
             with io.BytesIO(b" " * 2048) as source:
                 with self.assertRaisesRegex(ValueError, "receipt size limit"):
-                    hyperagent_receipt._read_bounded(source, "artifact_sha256")
+                    hyperagent_inputs._read_bounded(source, "artifact_sha256")
                 self.assertEqual(source.tell(), 1025)
 
     @unittest.skipUnless(os.name == "posix", "POSIX requires intermediate directories to exist")
@@ -140,8 +139,14 @@ class HyperagentMetadataTests(unittest.TestCase):
 
     def test_opened_file_must_match_supplied_path(self):
         _, (task, worksheet, _), _ = self.worksheet_receipt()
+        before, opened = task.stat(), worksheet.stat()
         with self.assertRaisesRegex(ValueError, "changed while opening"):
-            hyperagent_receipt._check_opened_file(task.stat(), worksheet.stat(), "task_pack_sha256")
+            hyperagent_inputs._check_opened_file(before, opened, "task_pack_sha256")
+
+    def test_file_must_still_be_under_an_operator_root_at_open(self):
+        _, _, command = self.worksheet_receipt()
+        with patch.object(hyperagent_inputs, "operator_roots", return_value=()):
+            self.assert_receipt_error(command, "outside the operator roots")
 
     def assert_receipt_error(self, command, message):
         with (
@@ -199,7 +204,7 @@ class HyperagentMetadataTests(unittest.TestCase):
     def test_worksheet_headings_cannot_mask_embedded_records(self):
         for heading in ("[Fractions worksheet]", "[Fractions: review]", "[Révision]", "Fractions"):
             with self.subTest(heading=heading):
-                worksheet = f"{heading}\nAdd 1/4 and 2/4.\n".encode()
+                worksheet = f"{heading}\n[Warm-up]\nAdd 1/4 and 2/4.\n[Answer key]\n3/4\n".encode()
                 command = self.tile_receipt(worksheet, filename="worksheet.txt")
                 with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
                     hyperagent_metadata.main()
@@ -256,6 +261,36 @@ class HyperagentMetadataTests(unittest.TestCase):
             },
         )
         self.assert_receipt_error(command, "task_pack model conflicts")
+
+    def test_empty_jsonl_task_pack_cannot_receive_a_receipt(self):
+        _, _, command = self.receipt_fixture(
+            "Kimi K3",
+            {"task.jsonl": b"", "worksheet.txt": b"1 + 2", "manifest.json": b'{"count":1}'},
+        )
+        self.assert_receipt_error(command, "JSONL input must contain at least one object")
+
+    def test_receipt_checks_batch_ids_even_when_metadata_omits_them(self):
+        for field in ("thread_id", "run_id"):
+            with self.subTest(field=field):
+                row = json.dumps({"model": "DeepSeek V4.1 Flash", field: "batch-one"}).encode()
+                manifest = json.dumps(
+                    {
+                        "records_artifact": {
+                            "record_count": 1,
+                            "sha256": hashlib.sha256(row).hexdigest(),
+                        },
+                        field: "batch-two",
+                    }
+                ).encode()
+                command = self.tile_receipt(row, overrides={"manifest.json": manifest})
+                self.assert_receipt_error(command, f"manifest {field} conflicts")
+
+    def test_declared_metadata_ids_bind_the_entire_receipt(self):
+        self.metadata.update(thread_id="thread-one", run_id="run-one")
+        for field, value in (("thread_id", "thread-two"), ("run_id", "run-two"), ("run_id", "")):
+            with self.subTest(field=field, value=value):
+                row = json.dumps({"model": "DeepSeek V4.1 Flash", field: value}).encode()
+                self.assert_receipt_error(self.tile_receipt(row), field)
 
     def test_matching_nested_manifest_binding_preserves_review_only_status(self):
         row = b'{"model":"Mistral Large 4"}\n'

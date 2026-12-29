@@ -3,94 +3,14 @@
 from __future__ import annotations
 
 import hashlib
-import io
-import json
-import os
-import re
-import stat
-from codecs import BOM_UTF8
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import BinaryIO
 
-from pipelines.operator_paths import operator_path
-from pipelines.tag_jsonutil import canonical_json_equal, load_strict_json
+from pipelines.tag_jsonutil import canonical_json_equal
+from scripts.hyperagent_inputs import json_lines, parse_document, read_snapshot, require_object
 
-MAX_RECEIPT_FILE_BYTES = 8 * 1024 * 1024
+LINE_FORMATS = frozenset({".jsonl", ".ndjson"})
 ROW_MODEL_FIELDS = frozenset({"model", "model_identity"})
-
-
-def _read_bounded(source: BinaryIO, field: str) -> bytes:
-    raw = source.read(MAX_RECEIPT_FILE_BYTES + 1)
-    if len(raw) > MAX_RECEIPT_FILE_BYTES:
-        raise ValueError(f"{field} exceeds the receipt size limit")
-    return raw
-
-
-def _check_opened_file(before: os.stat_result, opened: os.stat_result, field: str) -> None:
-    if not stat.S_ISREG(opened.st_mode):
-        raise ValueError(f"{field} requires a regular file")
-    if not os.path.samestat(before, opened):
-        raise ValueError(f"{field} changed while opening")
-
-
-def read_snapshot(path: Path, field: str) -> bytes:
-    """Bind the original input to the confined file descriptor before reading."""
-    confined = operator_path(path, argument=field)
-    # Check the supplied path too. Normalization can erase a missing parent before '..'.
-    before = path.lstat()
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(confined, flags | getattr(os, "O_BINARY", 0))
-    try:
-        _check_opened_file(before, os.fstat(descriptor), field)
-        with os.fdopen(descriptor, "rb", closefd=False) as source:
-            return _read_bounded(source, field)
-    finally:
-        os.close(descriptor)
-
-
-def _decode_json(raw: bytes) -> object:
-    return load_strict_json(raw.decode("utf-8"))
-
-
-def _require_object(value: object, name: str) -> dict:
-    if isinstance(value, dict):
-        return value
-    raise TypeError(f"{name} must be an object")
-
-
-def _json_container(raw: bytes) -> dict | list:
-    value = _decode_json(raw)
-    if isinstance(value, list):
-        return value
-    return _require_object(value, "receipt JSON")
-
-
-def _check_plain_text(text: bytes) -> None:
-    if re.search(rb"(?m)^[ \t]*[\[{]", text):
-        raise ValueError("mixed worksheet text and structured records")
-
-
-def _inferred_document(raw: bytes) -> dict | list | None:
-    text = raw.removeprefix(BOM_UTF8).lstrip()
-    if not text.startswith((b"{", b"[")):
-        _check_plain_text(text)
-        return None
-    try:
-        return _json_container(raw)
-    except json.JSONDecodeError:
-        # A bracketed title on its own line can introduce a plain-text worksheet.
-        heading, _, body = text.partition(b"\n")
-        if re.fullmatch(r'\[[^\W\d_][^\[\]{}"]*\]', heading.decode("utf-8").rstrip()):
-            _check_plain_text(body)
-            return None
-        raise
-
-
-def _document(raw: bytes, path: Path) -> dict | list | None:
-    if path.suffix.lower() == ".json":
-        return _json_container(raw)
-    return _inferred_document(raw)
 
 
 def _objects(value: object) -> Iterator[dict]:
@@ -123,7 +43,17 @@ def _expected_claims(metadata: dict) -> dict:
     }
 
 
+def _bind_batch_ids(obj: dict, expected: dict) -> None:
+    """When metadata omits an ID, the first declaration binds it for this receipt."""
+    for name in obj.keys() & {"thread_id", "run_id"}:
+        value = obj[name]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} must be nonempty")
+        expected.setdefault(name, value)
+
+
 def _check_object(obj: dict, expected: dict, role: str) -> None:
+    _bind_batch_ids(obj, expected)
     for field, value in expected.items():
         if obj.get(field, value) != value:
             raise ValueError(f"{role} {field} conflicts with the receipt metadata")
@@ -153,7 +83,7 @@ def _artifact_rows(document: dict | list, expected: dict) -> list:
 
 
 def _check_row_model(row: object, index: int) -> None:
-    record = _require_object(row, f"artifact row {index}")
+    record = require_object(row, f"artifact row {index}")
     if ROW_MODEL_FIELDS.isdisjoint(record):
         raise ValueError(f"artifact row {index} requires model or model_identity")
 
@@ -182,37 +112,46 @@ def _check_manifest(document: object, metadata: dict) -> None:
         raise TypeError("manifest must be a single JSON object")
     count = len(metadata["record_model_identities"])
     _check_manifest_count(document, count)
-    binding = _require_object(document.get("records_artifact", {}), "records_artifact")
+    binding = require_object(document.get("records_artifact", {}), "records_artifact")
     _check_manifest_count(binding, count)
     if binding.get("sha256", metadata["artifact_sha256"]) != metadata["artifact_sha256"]:
         raise ValueError("manifest records_artifact.sha256 differs from artifact_sha256")
 
 
-def _check_lines(raw: bytes, role: str, expected: dict) -> None:
-    if role == "manifest":
-        raise ValueError("manifest must be a single JSON object")
-    rows = (_decode_json(line) for line in io.BytesIO(raw))
-    if role == "artifact":
-        _check_artifact_rows(rows, expected)
-    else:
-        for row in rows:
-            _check_claims(row, expected, role)
-
-
-def verify_receipt_file(path: Path, field: str, metadata: dict) -> None:
-    """Compare one original file with already validated metadata without granting rights."""
+def _verified_bytes(path: Path, field: str, metadata: dict) -> bytes:
     raw = read_snapshot(path, field)
     if hashlib.sha256(raw).hexdigest() != metadata[field]:
         raise ValueError(f"{field} does not match the supplied file")
-    role = field.removesuffix("_sha256")
-    expected = _expected_claims(metadata)
-    if path.suffix.lower() in {".jsonl", ".ndjson"}:
-        _check_lines(raw, role, expected)
+    return raw
+
+
+def _check_task_pack(path: Path, raw: bytes, expected: dict) -> None:
+    if path.suffix.lower() in LINE_FORMATS:
+        for row in json_lines(raw):
+            _check_claims(require_object(row, "task row"), expected, "task_pack")
         return
-    document = _document(raw, path)
-    if role == "artifact" and document is not None:
+    _check_claims(parse_document(raw, path), expected, "task_pack")
+
+
+def _check_artifact(path: Path, raw: bytes, expected: dict) -> None:
+    if path.suffix.lower() in LINE_FORMATS:
+        _check_artifact_rows(json_lines(raw), expected)
+        return
+    document = parse_document(raw, path)
+    if document is not None:
         _check_artifact_rows(_artifact_rows(document, expected), expected)
-        return
-    _check_claims(document, expected, role)
-    if role == "manifest":
-        _check_manifest(document, metadata)
+
+
+def verify_receipt_files(paths: list[Path], metadata: dict) -> None:
+    """Compare claims across one handoff using only this receipt's batch identities."""
+    task, artifact, manifest = paths
+    expected = _expected_claims(metadata)
+    _bind_batch_ids(metadata, expected)
+    _check_task_pack(task, _verified_bytes(task, "task_pack_sha256", metadata), expected)
+    _check_artifact(artifact, _verified_bytes(artifact, "artifact_sha256", metadata), expected)
+    raw = _verified_bytes(manifest, "manifest_sha256", metadata)
+    if manifest.suffix.lower() in LINE_FORMATS:
+        raise ValueError("manifest must be a single JSON object")
+    document = parse_document(raw, manifest)
+    _check_claims(document, expected, "manifest")
+    _check_manifest(document, metadata)

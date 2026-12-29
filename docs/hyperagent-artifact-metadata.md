@@ -92,7 +92,9 @@ metadata above could contain this object.
 The checker parses the same bytes it hashes. It checks JSON objects and arrays
 even under a different filename extension. Duplicate keys and conflicting
 model, channel, or policy declarations in the task pack, artifact, or manifest
-cause an error, including conflicts in nested objects. Keep serving-provider
+cause an error, including conflicts in nested objects. Each `thread_id` and
+`run_id` must agree wherever supplied, even when absent from the metadata.
+Keep serving-provider
 evidence separate from these files. Direct receipts use `channel: hyperagent`
 and reject `generation_surface` claims. Legacy artifacts with transport-specific
 fields use their original contracts.

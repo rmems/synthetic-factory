@@ -9,7 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 from pipelines.tag_jsonutil import load_strict_json
-from scripts.hyperagent_receipt import read_snapshot, verify_receipt_file
+from scripts.hyperagent_inputs import read_snapshot
+from scripts.hyperagent_receipt import verify_receipt_files
 
 ROSTER_PATH = (
     Path(__file__).resolve().parents[1] / "config/model-channel/hyperagent-deepseek-roster.json"
@@ -144,8 +145,7 @@ def validate_metadata(document: object) -> str:
 
 def _receipt_report(metadata: dict, paths: list[Path]) -> dict:
     """Bind validated metadata to the supplied bytes for review."""
-    for field, path in zip(REQUIRED_DIGESTS, paths, strict=True):
-        verify_receipt_file(path, field, metadata)
+    verify_receipt_files(paths, metadata)
     return {
         "channel": CHANNEL,
         "model_identity": metadata["model_identity"],
