@@ -18,12 +18,12 @@ acceptance-evaluation harness for Factory releases. Factory produces and
 verifies dataset artifacts. Peira's planned integration will ingest a pinned
 release, check its rights evidence, and compare model arms on frozen tasks.
 
-The planned schema IDs are `peira.eval-suite.v1` for suite configuration and
-`peira.run-manifest.v1` for run provenance. The contract issues track schema
-delivery and integration.
+Peira publishes the [`peira.eval-suite.v1` schema](https://github.com/rmems/peira/blob/main/schemas/eval-suite.v1.json)
+for suite configuration. [Peira #62](https://github.com/rmems/peira/issues/62)
+is complete. The `peira.run-manifest.v1` contract and Factory integration
+remain planned.
 
-- [Suite schema (Peira #62)](https://github.com/rmems/peira/issues/62)
-  and [dataset ingest and rights gate (#63)](https://github.com/rmems/peira/issues/63)
+- [Dataset ingest and rights gate (#63)](https://github.com/rmems/peira/issues/63)
 - [Task scorers (#64)](https://github.com/rmems/peira/issues/64)
   and [paired evaluations (#65)](https://github.com/rmems/peira/issues/65)
 - [Statistical verdicts (#66)](https://github.com/rmems/peira/issues/66)
