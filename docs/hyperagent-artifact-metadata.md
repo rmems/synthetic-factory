@@ -2,10 +2,22 @@
 
 [Issue #186 / RM-909](https://github.com/rmems/synthetic-factory/issues/186) uses
 `hyperagent` as the channel for the direct handoff. The
-[DeepSeek roster](../config/model-channel/hyperagent-deepseek-roster.json)
-records the four exact picker labels observed on December 17, 2026. Record one
-label per batch and the label reported on each record. Keep model batches
-separate. OpenRouter's pinned 1017 route remains a separate fallback and
+[Hyperagent roster](../config/model-channel/hyperagent-deepseek-roster.json)
+records the eight exact picker labels observed on December 17, 2026.
+
+| Picker label | Rights mapping status |
+| --- | --- |
+| DeepSeek V4.1 Flash 1214 | Unmapped |
+| DeepSeek V4.1 Flash | Scope review required |
+| DeepSeek V4 Pro | Unmapped |
+| DeepSeek V4 Flash | Unmapped |
+| Kimi K3.1 Pro | Unmapped |
+| Kimi K3 | Unmapped |
+| Kimi K2.6 | Unmapped |
+| Mistral Large 4 | Unmapped |
+
+Record one label per batch and the label reported on each record. Keep model
+batches separate. OpenRouter's pinned 1017 route remains a separate fallback and
 comparison channel.
 
 Preserve the original task pack, returned artifact, and manifest. Record their
@@ -65,8 +77,8 @@ trajectories for small open-model fine-tuning and possible publication. The
 December issue comment records a November reply about agent-built datasets and
 the owner's separate report of DeepSeek distillation approval. The educational
 example above illustrates the format only. The historical transport restriction in the
-repository is a policy field. The other three DeepSeek labels have no mapped
-approval in this roster. Launch requires owner-reviewed model and serving-route
+repository is a policy field. Training and export remain blocked for every
+roster entry. Launch requires owner-reviewed model and serving-route
 evidence, use-specific rights for the exact model and repository, and a separately
 authorized bounded pilot through the normal factory gates. Hold flagged
 artifacts. The metadata roster grants no training or export rights.

@@ -89,7 +89,7 @@ def _load_model_labels() -> frozenset[str]:
 def _validate_models(payload: dict, allowed_labels: frozenset[str]) -> str:
     model = _require_type(payload.get("model_identity"), str, "model_identity")
     if model not in allowed_labels:
-        raise ValueError("model_identity must match an exact DeepSeek picker label")
+        raise ValueError("model_identity must match an exact Hyperagent picker label")
     record_models = _require_type(
         payload.get("record_model_identities"), list, "record_model_identities"
     )

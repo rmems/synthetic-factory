@@ -20,6 +20,10 @@ MODEL_LABELS = (
     "DeepSeek V4.1 Flash",
     "DeepSeek V4 Pro",
     "DeepSeek V4 Flash",
+    "Kimi K3.1 Pro",
+    "Kimi K3",
+    "Kimi K2.6",
+    "Mistral Large 4",
 )
 
 
@@ -38,7 +42,7 @@ class HyperagentMetadataTests(unittest.TestCase):
             "export_policy": "blocked",
         }
 
-    def worksheet_receipt(self):
+    def worksheet_receipt(self, label=MODEL_LABELS[0]):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -55,7 +59,9 @@ class HyperagentMetadataTests(unittest.TestCase):
                 ("task_pack_sha256", "artifact_sha256", "manifest_sha256"), files, strict=True
             )
         }
-        metadata = self.metadata | digests
+        metadata = (
+            self.metadata | digests | {"model_identity": label, "record_model_identities": [label]}
+        )
         envelope = root / "metadata.json"
         envelope.write_text(json.dumps(metadata), encoding="utf-8")
         command = ["hyperagent_metadata", str(envelope), "--receipt", *map(str, files)]
@@ -104,26 +110,28 @@ class HyperagentMetadataTests(unittest.TestCase):
         self.assertIn(message, errors.getvalue())
 
     def test_matching_receipt_is_review_only(self):
-        metadata, _, command = self.worksheet_receipt()
-        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
-            hyperagent_metadata.main()
-        self.assertEqual(
-            json.loads(output.getvalue()),
-            {
-                "channel": "hyperagent",
-                "model_identity": MODEL_LABELS[0],
-                "task_pack_sha256": metadata["task_pack_sha256"],
-                "artifact_sha256": metadata["artifact_sha256"],
-                "manifest_sha256": metadata["manifest_sha256"],
-                "status": "review_only",
-                "rights_status": "unresolved",
-                "eligible": 0,
-                "admitted": 0,
-                "exported": 0,
-            },
-        )
+        for label in MODEL_LABELS:
+            with self.subTest(label=label):
+                metadata, _, command = self.worksheet_receipt(label)
+                with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+                    hyperagent_metadata.main()
+                self.assertEqual(
+                    json.loads(output.getvalue()),
+                    {
+                        "channel": "hyperagent",
+                        "model_identity": label,
+                        "task_pack_sha256": metadata["task_pack_sha256"],
+                        "artifact_sha256": metadata["artifact_sha256"],
+                        "manifest_sha256": metadata["manifest_sha256"],
+                        "status": "review_only",
+                        "rights_status": "unresolved",
+                        "eligible": 0,
+                        "admitted": 0,
+                        "exported": 0,
+                    },
+                )
 
-    def test_exact_deepseek_labels(self):
+    def test_exact_hyperagent_labels(self):
         for label in MODEL_LABELS:
             with self.subTest(label=label):
                 metadata = dict(
@@ -137,7 +145,16 @@ class HyperagentMetadataTests(unittest.TestCase):
             {"channel": "openrouter_api"},
             {"model_identity": "DeepSeek V4.1 Flash 1214 "},
             {"model_identity": "deepseek/deepseek-v4.1-flash-1017"},
+            {"model_identity": "Kimi K3.1", "record_model_identities": ["Kimi K3.1"]},
             {"record_model_identities": list(MODEL_LABELS[:2])},
+            {"record_model_identities": [MODEL_LABELS[0], "Kimi K3", "Mistral Large 4"]},
+            {"serving_provider": "unverified-provider"},
+            {"rights_status": "approved"},
+            {"evidence": {"distillation_rights": "approved"}},
+            {
+                "evidence": {"distillation_rights": "a" * 64},
+                "project_training_policy": "allowed",
+            },
             {"record_model_identities": []},
             {"artifact_sha256": "x" * 64},
             {"thread_id": " "},
