@@ -84,7 +84,8 @@ def _check_plain_text(text: bytes) -> None:
 
 
 def _inferred_document(raw: bytes) -> dict | list | None:
-    text = raw.removeprefix(BOM_UTF8).lstrip()
+    # Normalize worksheet lines only. Digests and JSON decoding use the original bytes.
+    text = raw.removeprefix(BOM_UTF8).lstrip().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     if not text.startswith((b"{", b"[")):
         _check_plain_text(text)
         return None

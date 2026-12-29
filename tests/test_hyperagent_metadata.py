@@ -10,6 +10,7 @@ import signal
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -202,14 +203,16 @@ class HyperagentMetadataTests(unittest.TestCase):
                 self.assert_receipt_error(command, "model")
 
     def test_worksheet_headings_cannot_mask_embedded_records(self):
-        for heading in ("[Fractions worksheet]", "[Fractions: review]", "[Révision]", "Fractions"):
-            with self.subTest(heading=heading):
-                worksheet = f"{heading}\n[Warm-up]\nAdd 1/4 and 2/4.\n[Answer key]\n3/4\n".encode()
+        headings = ("[Fractions worksheet]", "[Fractions: review]", "[Révision]", "Fractions")
+        for heading, newline in product(headings, ("\n", "\r\n", "\r")):
+            with self.subTest(heading=heading, newline=newline):
+                lines = (heading, "[Warm-up]", "Add 1/4 and 2/4.", "[Answer key]", "3/4")
+                worksheet = newline.join(lines).encode()
                 command = self.tile_receipt(worksheet, filename="worksheet.txt")
                 with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
                     hyperagent_metadata.main()
                 self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
-                mixed = worksheet + b'{"model":"Kimi K3"}\n'
+                mixed = newline.join((*lines, '{"model":"Kimi K3"}')).encode()
                 command = self.tile_receipt(mixed, filename="worksheet.txt")
                 self.assert_receipt_error(command, "mixed worksheet")
 
