@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tool-world commands: catalog-check, generate, replay, render, tools.
+"""Tool-world commands: catalog-check, generate, export, replay, render, tools.
 
 Exit codes: 0 when the command succeeded with nothing to report, 1 when a
 replay found a disagreeing record, 2 on a coded refusal or a usage error.
@@ -17,7 +17,7 @@ from typing import Any
 
 from . import catalog as cat
 from . import env as environment
-from . import generate, replay
+from . import export, generate, replay
 from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, envelope
 
@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--variants", default="all", choices=("gold", "all"))
     gen.add_argument("--produced-at", default=None)
     gen.add_argument("--json", action="store_true")
+
+    project = commands.add_parser("export", help="project unadmitted candidate views offline")
+    project.add_argument("runs", type=Path, nargs="+")
+    project.add_argument("--source-commit", required=True)
+    project.add_argument("--out", type=Path, required=True)
+    project.add_argument("--json", action="store_true")
 
     rep = commands.add_parser("replay", help="freshly replay every record of a run")
     rep.add_argument("run_dir", type=Path)
@@ -110,6 +116,15 @@ def _generate(args: argparse.Namespace) -> int:
     return _print(summary, args.json)
 
 
+def _export(args: argparse.Namespace) -> int:
+    try:
+        summary = export.export_runs(args.runs, args.out, args.source_commit)
+    except OSError as exc:
+        sys.stderr.write(f"export: {exc}\n")
+        return 2
+    return _print(summary, args.json)
+
+
 def _replay(args: argparse.Namespace) -> int:
     summary = replay.replay_run(args.run_dir, cat.load_catalog(args.catalog), args.record)
     _print(summary, args.json)
@@ -147,6 +162,7 @@ def run(argv: list[str] | None = None) -> int:
         handlers = {
             "catalog-check": _catalog_check,
             "generate": _generate,
+            "export": _export,
             "replay": _replay,
             "render": _render,
             "tools": _tools,

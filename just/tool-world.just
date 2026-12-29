@@ -31,3 +31,15 @@ honest-stop-dry-run seed="1" count="4":
 # Plan an honest-stop export with a dry run, no writes (read-only)
 honest-stop-export-dry-run:
     {{python}} pipelines/honest_stop_cli.py export --dry-run
+
+# [WRITE] Project existing fictional runs into a new unadmitted candidate directory
+write-tw-export run out source_commit *additional_runs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dest="$2"
+    commit="$3"
+    first="$1"
+    shift 3
+    {{python}} -c {{quote(_guard_raw_py)}} "$dest"
+    {{python}} -c {{quote(_guard_exists_py)}} "$dest"
+    exec {{python}} pipelines/tool_world_cli.py export --out "$dest" --source-commit "$commit" --json -- "$first" "$@"

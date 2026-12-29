@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Static consistency checks for candidate export. Never dispatch a recorded action."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from . import env, records
+from . import vocabulary as cv
+from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
+from .policies import scripted
+
+
+def _equal(actual: Any, expected: Any, field: str) -> None:
+    # JSON comparison keeps booleans, integers and exact decimal tokens distinct.
+    cv.refuse_when(
+        dumps_exact_json(actual) != dumps_exact_json(expected),
+        cv.FINDING_RECORD_MALFORMED,
+        f"inconsistent {field}",
+    )
+
+
+def check_header(header: Mapping[str, Any], catalog: Any) -> records.RunContext:
+    run = records.RunContext(
+        catalog.catalog_sha256,
+        f"twd-run-{header['seed']}-{catalog.catalog_sha256[:12]}",
+        scripted.policy_sha256(),
+    )
+    required = {
+        "format": cv.RUN_FORMAT,
+        "family": cv.FAMILY,
+        "candidate_only": True,
+        "self_certified_training_ready": False,
+        "generator": cv.GENERATOR_NAME,
+        "generator_version": cv.GENERATOR_VERSION,
+        "run_id": run.run_id,
+        "catalog_id": catalog.catalog_id,
+        "catalog_sha256": run.catalog_sha256,
+        "policy_sha256": run.policy,
+    }
+    for key, value in required.items():
+        _equal(header.get(key), value, f"RUN.json {key}")
+    return run
+
+
+def _check_actions(actions: Any, steps: Any) -> str:
+    cv.refuse_when(
+        not isinstance(actions, list) or not actions or len(actions) != len(steps),
+        cv.FINDING_RECORD_MALFORMED,
+        "each step needs one recorded action",
+    )
+    rows = []
+    for n, (action, step) in enumerate(zip(actions, steps, strict=True), 1):
+        _equal(step["n"], n, "step number")
+        cv.refuse_when(
+            not isinstance(step["observation"], str)
+            or len(step["observation"]) > cv.MAX_OBSERVATION_CHARS,
+            cv.FINDING_RECORD_MALFORMED,
+            "invalid observation text",
+        )
+        _equal(sorted(step), ["decision_basis", "n", "observation", "tool_call"], "step keys")
+        call = step["tool_call"]
+        observation = sha256_bytes(step["observation"].encode("utf-8"))
+        # A truncated text cannot prove the full observation digest offline.
+        event = env.Event(n, call, observation, action["fault_id"], False)
+        _equal(action, event.row(), f"action or observation at step {n}")
+        _equal(call, action["tool_call"], f"tool call at step {n}")
+        rows.append([n, call, observation, event.fault_id])
+    return sha256_canonical(rows)
+
+
+def check_record(
+    record: Mapping[str, Any], row: Mapping[str, Any], run: records.RunContext, catalog: Any
+) -> dict[str, Any]:
+    """Bind the projected fields to the pinned pack and to recorded evidence."""
+    bound = record["environment"]
+    pack = catalog.pack(bound["pack_id"])
+    task = pack.task(bound["task_id"])
+    world = env.Environment(pack, task, bound["seed"])
+    view, payload = record["training_view"], record["payload"]
+    records.check_training_view(view)
+    steps = view["steps"]
+    digest = _check_actions(payload["actions"], steps)
+    evidence = payload["execution_evidence"]
+    _equal(evidence["replay_digest"], digest, "recorded replay digest")
+    _equal(
+        evidence["faults_fired"],
+        [action["fault_id"] for action in payload["actions"] if action["fault_id"] is not None],
+        "recorded faults",
+    )
+    _equal(payload["task_specification"], task.goal, "task specification")
+    _equal(sorted(view), ["goal", "id", "meta", "outcome", "reward", "steps"], "view keys")
+    variant = view["meta"]["variant"]
+    success = view["reward"]["success"]
+    cv.refuse_when(
+        not isinstance(success, bool)
+        or not isinstance(evidence["gave_up"], bool)
+        or not cv.is_genuine_int(evidence["faults_recovered"])
+        or not 0 <= evidence["faults_recovered"] <= len(steps) <= task.max_steps,
+        cv.FINDING_RECORD_MALFORMED,
+        "invalid outcome flags or step counts",
+    )
+    _equal(view["id"], record["id"], "view id")
+    _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
+    _equal(view["goal"], task.goal, "goal")
+    _equal(
+        view["outcome"], records.outcome_text(task.title, success, evidence["gave_up"]), "outcome"
+    )
+    _equal(
+        view["reward"],
+        {
+            "success": success,
+            "cost_steps": len(steps),
+            "faults_recovered": evidence["faults_recovered"],
+        },
+        "reward",
+    )
+    _equal(bound, records.environment(world, run.catalog_sha256), "environment")
+    _equal(record["schema_version"], cv.RECORD_SCHEMA_VERSION, "schema")
+    _equal(record["record_kind"], cv.RECORD_KIND_BY_SURFACE[task.surface], "kind")
+    _equal(record["family"], cv.FAMILY, "family")
+    _equal(record["task_author"], records.task_author(pack, task, run.run_id), "task author")
+    _equal(record["solver"], records.solver(task, variant, run, success), "solver")
+    _equal(payload["outcome"], record["solver"]["outcome"], "payload outcome")
+    _equal(record["oracle"], records.oracle(pack, record["id"], digest, success), "oracle")
+    _equal(record["curation"], records.curation(variant, success), "curation")
+    _equal(
+        row,
+        {
+            "id": record["id"],
+            "task_id": task.task_id,
+            "factory": task.factory,
+            "variant": variant,
+            "steps": len(steps),
+            "success": success,
+            "decision": record["curation"]["decision"],
+            "faults_fired": len(evidence["faults_fired"]),
+        },
+        "manifest row",
+    )
+    return {
+        "pack_id": pack.pack_id,
+        "pack_sha256": pack.pack_sha256,
+        "task_id": task.task_id,
+        "task_sha256": task.spec_sha256,
+        "tool_schema_sha256": sha256_canonical([spec.declared() for spec in world.tools()]),
+        "license": pack.license["spdx"],
+        "record_id": record["id"],
+        "seed": world.seed,
+        "variant": variant,
+        "decision": record["curation"]["decision"],
+        "replay_digest": digest,
+        "actions_sha256": sha256_bytes(
+            dumps_exact_json(payload["actions"], ensure_ascii=True).encode("ascii")
+        ),
+    }
+
+
+bind_import_twin(__name__)
