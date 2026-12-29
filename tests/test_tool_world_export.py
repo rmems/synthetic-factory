@@ -74,6 +74,18 @@ class CandidateExport(unittest.TestCase):
             '{"a": [1.000000000000000001, {}, []], "z": "\\u00e9,\\n:"}\n',
         )
 
+    def test_embedded_line_breaks_are_escaped_only_inside_strings(self):
+        value = {"actual": "a,\nb\r\nc", "literal": r"a,\nb\r\nc"}
+        self.assertEqual(export._line(value), json.dumps(value, sort_keys=True) + "\n")
+
+    def test_unreadable_input_is_a_coded_refusal_before_output(self):
+        with (
+            mock.patch.object(run_files, "load_run", side_effect=PermissionError("input")),
+            self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_RUN_FILE_INVALID),
+        ):
+            export.export_runs([FIXTURE], self.out, COMMIT)
+        self.assertFalse(self.out.exists())
+
     def test_repeated_content_across_seed_metadata_retains_both_sources(self):
         # Relabel one existing gold trace with a second draw identity. No actions run.
         header, records = run_files.load_run(FIXTURE)

@@ -100,6 +100,8 @@ def export_runs(runs: Iterable[Path], out: Path, source_commit: str) -> dict[str
         data = "".join(map(_line, episodes)).encode("ascii")
     except cv.ToolWorldRefusal:
         raise
+    except OSError as exc:
+        raise cv.ToolWorldRefusal(cv.FINDING_RUN_FILE_INVALID, f"unreadable input: {exc}") from exc
     except (AttributeError, KeyError, TypeError, ValueError, IndexError, RecursionError) as exc:
         raise cv.ToolWorldRefusal(cv.FINDING_RECORD_MALFORMED, f"invalid candidate: {exc}") from exc
     summary = {

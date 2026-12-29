@@ -70,14 +70,9 @@ def _check_actions(actions: Any, steps: Any) -> str:
     return sha256_canonical(rows)
 
 
-def check_record(
-    record: Mapping[str, Any], row: Mapping[str, Any], run: records.RunContext, catalog: Any
-) -> dict[str, Any]:
-    """Bind the projected fields to the pinned pack and to recorded evidence."""
-    bound = record["environment"]
-    pack = catalog.pack(bound["pack_id"])
-    task = pack.task(bound["task_id"])
-    world = env.Environment(pack, task, bound["seed"])
+def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
+    """Check episode content against its recorded actions and return the evidence digest."""
+    task = world.task
     view, payload = record["training_view"], record["payload"]
     records.check_training_view(view)
     steps = view["steps"]
@@ -116,6 +111,20 @@ def check_record(
         },
         "reward",
     )
+    return digest
+
+
+def check_record(
+    record: Mapping[str, Any], row: Mapping[str, Any], run: records.RunContext, catalog: Any
+) -> dict[str, Any]:
+    """Bind the projected fields to the pinned pack and to recorded evidence."""
+    bound = record["environment"]
+    pack = catalog.pack(bound["pack_id"])
+    task = pack.task(bound["task_id"])
+    world = env.Environment(pack, task, bound["seed"])
+    digest = _check_view(record, world)
+    view, payload = record["training_view"], record["payload"]
+    variant, success = view["meta"]["variant"], view["reward"]["success"]
     _equal(bound, records.environment(world, run.catalog_sha256), "environment")
     _equal(record["schema_version"], cv.RECORD_SCHEMA_VERSION, "schema")
     _equal(record["record_kind"], cv.RECORD_KIND_BY_SURFACE[task.surface], "kind")
@@ -132,10 +141,10 @@ def check_record(
             "task_id": task.task_id,
             "factory": task.factory,
             "variant": variant,
-            "steps": len(steps),
+            "steps": len(view["steps"]),
             "success": success,
             "decision": record["curation"]["decision"],
-            "faults_fired": len(evidence["faults_fired"]),
+            "faults_fired": len(payload["execution_evidence"]["faults_fired"]),
         },
         "manifest row",
     )
