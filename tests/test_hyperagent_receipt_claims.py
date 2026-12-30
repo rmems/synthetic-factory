@@ -8,6 +8,16 @@ from scripts import hyperagent_inputs, hyperagent_receipt
 
 
 class ReceiptClaimTests(unittest.TestCase):
+    def test_legacy_web_schemas_require_their_own_task_binding(self):
+        expected = {"model_identity": "DeepSeek V4.1 Flash"}
+        for role in ("record", "manifest"):
+            claim = expected | {
+                "schema": f"hyperagent-web-{role}-v1",
+                "prompt_task_sha256": "a" * 64,
+            }
+            with self.subTest(role=role), self.assertRaisesRegex(ValueError, "legacy web schema"):
+                hyperagent_receipt._check_claims(claim, expected, role)
+
     def test_worksheet_requires_utf8_without_nuls(self):
         path = Path("worksheet.txt")
         row = '{"model":"Kimi K3"}'

@@ -52,7 +52,19 @@ def _bind_batch_ids(obj: dict, expected: dict) -> None:
         expected.setdefault(name, value)
 
 
+def _check_direct_format(obj: dict, role: str) -> None:
+    # The legacy importer binds prompt_task_sha256 to a canonical task.
+    if obj.get("schema") in ("hyperagent-web-record-v1", "hyperagent-web-manifest-v1"):
+        raise ValueError(f"{role} uses a legacy web schema that requires web ingestion")
+    unsupported = obj.keys() & {"serving_provider", "generation_surface"}
+    if unsupported:
+        raise ValueError(
+            f"{role} cannot assert {', '.join(sorted(unsupported))} in a direct receipt"
+        )
+
+
 def _check_object(obj: dict, expected: dict, role: str) -> None:
+    _check_direct_format(obj, role)
     _bind_batch_ids(obj, expected)
     for field in sorted(obj.keys() & expected.keys()):
         if obj[field] != expected[field]:
@@ -62,11 +74,6 @@ def _check_object(obj: dict, expected: dict, role: str) -> None:
                 else "the receipt metadata"
             )
             raise ValueError(f"{role} {field} conflicts with {source}")
-    unsupported = obj.keys() & {"serving_provider", "generation_surface"}
-    if unsupported:
-        raise ValueError(
-            f"{role} cannot assert {', '.join(sorted(unsupported))} in a direct receipt"
-        )
 
 
 def _check_claims(document: object, expected: dict, role: str) -> None:

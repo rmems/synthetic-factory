@@ -96,8 +96,9 @@ cause an error, including conflicts in nested objects. Each `thread_id` and
 `run_id` must agree wherever supplied, even when absent from the metadata.
 Keep serving-provider
 evidence separate from these files. Direct receipts use `channel: hyperagent`
-and reject `generation_surface` claims. Legacy artifacts with transport-specific
-fields use their original contracts.
+and reject `generation_surface` claims. Route `hyperagent-web-record-v1` and
+`hyperagent-web-manifest-v1` through [legacy web ingestion](hyperagent-web-ingestion.md)
+to check their canonical task hash. Direct receipts reject both schemas.
 
 A successful receipt reports `review_only` status, unresolved rights, and zero
 eligible, admitted, or exported artifacts. It checks consistency of reported
