@@ -142,7 +142,7 @@ def _routing_result(
     )
 
 
-class RecordOptions(TypedDict, total=False):
+class RecordOptions(TypedDict, total=False, closed=True):
     id_prefix: str
     produced_at: str | None
 
@@ -156,6 +156,9 @@ def build_records(
 ) -> list[dict[str, Any]]:
     """Route every proposed context through a router oracle that actually ran."""
 
+    unexpected = options.keys() - RecordOptions.__optional_keys__
+    if unexpected:
+        raise TypeError(f"build_records() got an unexpected keyword argument {min(unexpected)!r}")
     id_prefix = options.get("id_prefix", "mr")
     stamp = resolve_produced_at(options.get("produced_at"))
     provenance = oc.new_provenance("pipelines/moe_router.py", produced_at=stamp)

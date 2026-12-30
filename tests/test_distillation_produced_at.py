@@ -2,10 +2,10 @@
 
 import json
 import unittest
-from itertools import cycle
+from typing import Any
 from unittest.mock import patch
 
-from pipelines import energy_preferences, moe_generator, moe_router
+from pipelines import energy_preferences, moe_router
 from pipelines.oracle_grounded import distill_contract, envelope
 from tests.test_energy_preferences import FakeMeter
 
@@ -21,19 +21,10 @@ def moe_records(stamp):
 
 
 class ProducedAtReplay(unittest.TestCase):
-    def test_moe_reads_supported_keys_from_wider_record_options(self):
-        class ReplayOptions(moe_generator.RecordOptions):
-            fixture_name: str
-
-        replay_options: ReplayOptions = {
-            "fixture_name": "fixed-clock",
-            "id_prefix": "replay",
-            "produced_at": "2026-09-05T00:00:00Z",
-        }
-        options: moe_generator.RecordOptions = replay_options
-        record, = moe_router.build_records(11, 1, **options)
-        self.assertTrue(record["id"].startswith("replay"))
-        self.assertEqual(record["provenance"]["produced_at"], replay_options["produced_at"])
+    def test_moe_rejects_misspelled_timestamp_keyword(self):
+        untyped_build: Any = moe_router.build_records
+        with self.assertRaisesRegex(TypeError, "unexpected keyword argument 'produce_at'"):
+            untyped_build(11, 1, produce_at="2026-09-05T00:00:00Z")
 
     def test_pinned_timestamp_reproduces_record_bytes(self):
         for build in (moe_records, energy_records):
@@ -59,7 +50,7 @@ class ProducedAtReplay(unittest.TestCase):
                     build(stamp)
 
     def test_defaults_to_one_utc_timestamp_per_batch(self):
-        stamps = ("2026-09-05T00:00:00Z", "2026-09-05T00:00:01Z")
+        stamps = tuple(f"2026-09-05T00:00:0{second}Z" for second in range(4))
         meter = energy_preferences.MeterSpec(meter=FakeMeter(), repeats=2)
         for build, args in (
             (moe_router.build_records, (11, 2)),
@@ -67,7 +58,7 @@ class ProducedAtReplay(unittest.TestCase):
         ):
             with (
                 self.subTest(builder=build.__module__),
-                patch.object(distill_contract, "utc_now_iso", side_effect=cycle(stamps)) as clock,
+                patch.object(distill_contract, "utc_now_iso", side_effect=stamps) as clock,
                 patch.object(envelope, "utc_now_iso", clock),
             ):
                 records = build(*args)
