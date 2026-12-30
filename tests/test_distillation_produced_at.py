@@ -26,6 +26,12 @@ class ProducedAtReplay(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "unexpected keyword argument 'produce_at'"):
             untyped_build(11, 1, produce_at="2026-09-05T00:00:00Z")
 
+    def test_moe_accepts_custom_id_prefix_with_pinned_timestamp(self):
+        stamp = "2026-09-05T00:00:00Z"
+        [record] = moe_router.build_records(11, 1, id_prefix="replay", produced_at=stamp)
+        self.assertTrue(record["id"].startswith("replay-"))
+        self.assertEqual(record["provenance"]["produced_at"], stamp)
+
     def test_pinned_timestamp_reproduces_record_bytes(self):
         for build in (moe_records, energy_records):
             with self.subTest(builder=build.__name__):
