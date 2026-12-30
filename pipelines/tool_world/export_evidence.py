@@ -60,6 +60,9 @@ def _check_actions(actions: Any, steps: Any, world: env.Environment) -> str:
             "invalid observation text",
         )
         _equal(sorted(step), ["decision_basis", "n", "observation", "tool_call"], "step keys")
+        basis = step["decision_basis"]
+        prefix, sep, intent = basis.partition(": ")
+        _equal(basis, scripted.decision_basis(prefix, intent) if sep else None, "decision basis")
         call = step["tool_call"]
         observation = sha256_bytes(step["observation"].encode("utf-8"))
         # A truncated text cannot prove the full observation digest offline.
@@ -86,7 +89,9 @@ def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environ
     _equal(evidence["faults_fired"], fired, "recorded faults")
 
 
-def _check_verdict(results: Mapping[str, Any], world: env.Environment, success: bool) -> None:
+def _check_verdict(
+    results: Mapping[str, Any], world: env.Environment, success: bool, steps: int
+) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
     task = world.task
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
@@ -99,7 +104,22 @@ def _check_verdict(results: Mapping[str, Any], world: env.Environment, success: 
             cv.FINDING_RECORD_MALFORMED,
             f"{group} predicate results must be booleans",
         )
+        for name, args in declared:
+            if name == "max_steps":
+                _equal(values[predicates.predicate_label(name, args)], steps <= args["n"], name)
     _equal(success, all(all(values.values()) for values in results.values()), "predicate verdict")
+
+
+def _check_solver_outcome(
+    view: Mapping[str, Any], evidence: Mapping[str, Any], world: env.Environment
+) -> None:
+    marked = sum(
+        any(fault.marker in step["observation"] for fault in world.task.faults)
+        for step in view["steps"]
+    )
+    stop = view["meta"]["variant"] == cv.PERTURBATION_GIVE_UP
+    _equal(evidence["gave_up"], stop and marked > 0, "give-up flag")
+    _equal(evidence["faults_recovered"], 0 if stop else marked, "recovery count")
 
 
 def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
@@ -126,15 +146,8 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     )
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
-    recovered = (
-        0
-        if variant == cv.PERTURBATION_GIVE_UP
-        else sum(
-            any(fault.marker in step["observation"] for fault in task.faults) for step in steps
-        )
-    )
-    _equal(evidence["faults_recovered"], recovered, "recovery count")
-    _check_verdict(payload["predicate_results"], world, success)
+    _check_solver_outcome(view, evidence, world)
+    _check_verdict(payload["predicate_results"], world, success, len(steps))
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")

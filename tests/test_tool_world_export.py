@@ -130,6 +130,10 @@ class CandidateExport(unittest.TestCase):
             "observation": lambda r: r["training_view"]["steps"][0].update(observation="changed"),
             "action": lambda r: r["payload"]["actions"][0]["tool_call"].update(args={}),
             "truncation": lambda r: r["payload"]["actions"][0].update(truncated=True),
+            "oversized_basis": lambda r: r["training_view"]["steps"][0].update(
+                decision_basis="Plan: read the listed results " + "x" * 300
+            ),
+            "give_up": lambda r: r["payload"]["execution_evidence"].update(gave_up=True),
             "hidden": lambda r: r["training_view"]["steps"][0].update(hidden_thought="private"),
             "pack": lambda r: r["environment"].update(pack_sha256="a" * 64),
             "reward": lambda r: r["training_view"]["reward"].update(success=1),
@@ -186,6 +190,13 @@ class CandidateExport(unittest.TestCase):
         with self.assertRaises(cv.ToolWorldRefusal):
             export.export_runs([FIXTURE, FIXTURE], self.out, COMMIT)
         self.assertFalse(self.out.exists())
+
+    def test_dangling_destination_does_not_create_target(self):
+        target = self.root / "missing"
+        self.out.symlink_to(target, target_is_directory=True)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_EXISTS):
+            export.export_runs([FIXTURE], self.out, COMMIT)
+        self.assertFalse(target.exists())
 
     def test_cli_fresh_only_and_explicit_commit(self):
         def run(out, commit):

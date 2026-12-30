@@ -124,7 +124,7 @@ def export_runs(runs: Iterable[Path], out: Path, source_commit: str) -> dict[str
         "duplicates": count - len(episodes),
         "episodes_sha256": sha256_bytes(data),
     }
-    _write_new(out.resolve(), data, summary)
+    _write_new(out.parent.resolve() / out.name, data, summary)
     return summary
 
 
@@ -134,7 +134,7 @@ def _check_destination(out: Path) -> None:
         cv.FINDING_DESTINATION_UNDER_RAW,
         f"destination names the raw tree or contains parent traversal: {out}",
     )
-    cv.refuse_when(out.exists(), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
+    cv.refuse_when(os.path.lexists(out), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
 
 
 def _write_new(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
