@@ -72,15 +72,25 @@ def _check_actions(actions: Any, steps: Any, world: env.Environment) -> str:
         event = env.Event(n, call, observation, action["fault_id"], False)
         _equal(action, event.row(), f"action or observation at step {n}")
         _equal(call, action["tool_call"], f"tool call at step {n}")
-        error = world.call_error(call["name"], call["args"])
-        if error is not None:
-            _equal([step["observation"], event.fault_id], [error, None], f"call error at step {n}")
-        elif call["name"] in _CORE_OBSERVATIONS:
-            # Core calls answer with fixed text built from their arguments.
-            expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
-            _equal(step["observation"], expected, f"core observation at step {n}")
+        _check_observation(step, call, event.fault_id, world, n)
         rows.append([n, call, observation, event.fault_id])
     return sha256_canonical(rows)
+
+
+def _check_observation(
+    step: Mapping[str, Any],
+    call: Mapping[str, Any],
+    fault_id: str | None,
+    world: env.Environment,
+    n: int,
+) -> None:
+    error = world.call_error(call["name"], call["args"])
+    if error is not None:
+        _equal([step["observation"], fault_id], [error, None], f"call error at step {n}")
+    elif call["name"] in _CORE_OBSERVATIONS:
+        # Core calls answer with fixed text built from their arguments.
+        expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
+        _equal(step["observation"], expected, f"core observation at step {n}")
 
 
 _CORE_OBSERVATIONS = {
@@ -98,23 +108,28 @@ def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environ
     replay = faults.FaultEngine(schedule.scheduled)
     fired = []
     for n, action in enumerate(actions, 1):
-        call = action["tool_call"]
-        expected = None
-        spec = world.tool(call["name"])
-        if spec is not None and world.call_error(call["name"], call["args"]) is None:
-            surface = world.surfaces.get(spec.surface)
-            hit = replay.check(
-                call["name"],
-                call["args"],
-                lambda row, surface=surface, args=call["args"]: (
-                    surface is None or surface.fault_shows(row, args)
-                ),
-            )
-            expected = hit.fault_id if hit is not None else None
+        expected = _scheduled_fault(replay, world, action["tool_call"])
         _equal(action["fault_id"], expected, f"fault schedule at step {n}")
         if expected is not None:
             fired.append(expected)
     _equal(evidence["faults_fired"], fired, "recorded faults")
+
+
+def _scheduled_fault(
+    replay: faults.FaultEngine, world: env.Environment, call: Mapping[str, Any]
+) -> str | None:
+    """The fault the pinned schedule fires on this recorded call, without executing it."""
+    name, args = call["name"], call["args"]
+    spec = world.tool(name)
+    if spec is None or world.call_error(name, args) is not None:
+        return None
+    surface = world.surfaces.get(spec.surface)
+    hit = replay.check(
+        name,
+        args,
+        lambda row: surface is None or surface.fault_shows(row, args),
+    )
+    return hit.fault_id if hit is not None else None
 
 
 def _last_report(steps: list, world: env.Environment) -> str | None:
