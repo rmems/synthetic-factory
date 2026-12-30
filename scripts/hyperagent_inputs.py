@@ -7,7 +7,6 @@ import json
 import os
 import re
 import stat
-from codecs import BOM_UTF8
 from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
@@ -73,42 +72,58 @@ def _json_container(raw: bytes) -> dict | list:
     return require_object(value, "receipt JSON")
 
 
+_SET_MEMBER = re.compile(r"\s*[+-]?\d+(?:[./]\d+)?\s*([,}])")
+
+
 def _numeric_set(text: str) -> bool:
-    if not text.endswith("}"):
-        return False
-    members = text[1:-1].split(",")
-    return all(re.fullmatch(r"[+-]?\d+(?:[./]\d+)?", item.strip()) for item in members)
+    position = 1  # Skip the opening brace.
+    while member := _SET_MEMBER.match(text, position):
+        position = member.end()
+        if member[1] == "}":
+            return position == len(text)
+    return False
 
 
-def _worksheet_notation(line: bytes) -> bool:
-    text = line.decode("utf-8").strip()
+def _worksheet_notation(line: str) -> bool:
+    text = line.strip()
     if text.startswith("{"):
         return _numeric_set(text)
     if re.fullmatch(r'\[\d+\]\s+[^\W\d_][^\[\]{}"]*', text):
         return True
     if not re.fullmatch(r'\[(?:\d+\.?\s+)?[^\W\d_][^\[\]{}"]*\]', text):
         return False
-    # A JSON literal can also start with a letter, including in a mixed array.
-    first = text[1:-1].partition(",")[0].strip()
-    return first not in {"true", "false", "null"}
+    # Literal-led headings need a prose phrase, as in "true, false, or neither?".
+    if re.match(r"\[(?:true|false|null)\b", text):
+        return re.search(r"\b(?!true\b|false\b|null\b)[^\W\d_]+\s+[^\W\d_]+", text) is not None
+    return True
 
 
-def _check_plain_text(text: bytes) -> None:
-    for line in io.BytesIO(text):
-        if line.lstrip().startswith((b"[", b"{")) and not _worksheet_notation(line):
+def _check_plain_text(text: str) -> None:
+    for line in io.StringIO(text):
+        if line.lstrip().startswith(("[", "{")) and not _worksheet_notation(line):
             raise ValueError("mixed worksheet text and structured records")
+
+
+def _worksheet_text(raw: bytes) -> str:
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("worksheet must be UTF-8 text") from exc
+    if "\x00" in text:
+        raise ValueError("worksheet must be UTF-8 text without NUL characters")
+    return text.lstrip().replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _inferred_document(raw: bytes) -> dict | list | None:
     # Normalize worksheet lines only. Digests and JSON decoding use the original bytes.
-    text = raw.removeprefix(BOM_UTF8).lstrip().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    if not text.startswith((b"{", b"[")):
+    text = _worksheet_text(raw)
+    if not text.startswith(("{", "[")):
         _check_plain_text(text)
         return None
     try:
         return _json_container(raw)
     except json.JSONDecodeError:
-        first_line, _, body = text.partition(b"\n")
+        first_line, _, body = text.partition("\n")
         if _worksheet_notation(first_line):
             _check_plain_text(body)
             return None

@@ -206,6 +206,7 @@ class HyperagentMetadataTests(unittest.TestCase):
         headings = (
             "[Fractions worksheet]",
             "[Fractions: review]",
+            "[true, false, or neither?]",
             "[Révision]",
             "Fractions",
             "[1. Warm-up]",

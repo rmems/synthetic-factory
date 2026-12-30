@@ -70,8 +70,8 @@ python -m scripts.hyperagent_metadata metadata.json --receipt task.json workshee
 
 Keep inputs under the working, home, or temporary directory. The command
 limits each input, including the metadata, to 8 MiB. A
-missing file or digest mismatch produces an error. For a plain-text worksheet,
-the artifact check covers only its bytes.
+missing file or digest mismatch produces an error. Plain-text worksheets must
+use UTF-8 and contain no NUL characters. The digest covers the original bytes.
 
 ## Structured receipts
 
