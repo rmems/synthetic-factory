@@ -156,7 +156,7 @@ class CandidateExport(unittest.TestCase):
                 payload = row["payload"]
                 if mutation == "predicate":
                     public = payload["predicate_results"]["public"]
-                    public[sorted(public)[0]] = False
+                    public[min(public)] = False
                 else:
                     count = len(payload["execution_evidence"]["faults_fired"]) + 1
                     payload["execution_evidence"]["faults_recovered"] = count
