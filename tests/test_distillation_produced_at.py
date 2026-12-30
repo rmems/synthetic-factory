@@ -2,9 +2,11 @@
 
 import json
 import unittest
+from itertools import cycle
+from unittest.mock import patch
 
 from pipelines import energy_preferences, moe_router
-from pipelines.oracle_grounded.distill_contract import ContractError
+from pipelines.oracle_grounded import distill_contract, envelope
 from tests.test_energy_preferences import FakeMeter
 
 
@@ -25,6 +27,7 @@ class ProducedAtReplay(unittest.TestCase):
                 stamp = "2026-09-05T00:00:00Z"
                 first, replay = build(stamp), build(stamp)
                 later = build("2026-09-06T00:00:00Z")
+                self.assertEqual(len(first), 2)
                 self.assertEqual(json.dumps(first, sort_keys=True).encode(),
                                  json.dumps(replay, sort_keys=True).encode())
                 for record, changed in zip(first, later, strict=True):
@@ -37,6 +40,24 @@ class ProducedAtReplay(unittest.TestCase):
             for stamp in ("2026-02-30T00:00:00Z", "2026-09-05T00:00:00+00:99"):
                 with (
                     self.subTest(builder=build.__name__, stamp=stamp),
-                    self.assertRaisesRegex(ContractError, "produced_at"),
+                    self.assertRaisesRegex(distill_contract.ContractError, "produced_at"),
                 ):
                     build(stamp)
+
+    def test_defaults_to_one_utc_timestamp_per_batch(self):
+        stamps = ("2026-09-05T00:00:00Z", "2026-09-05T00:00:01Z")
+        meter = energy_preferences.MeterSpec(meter=FakeMeter(), repeats=2)
+        for build, args in (
+            (moe_router.build_records, (11, 2)),
+            (energy_preferences.build_records, (7, 2, meter)),
+        ):
+            with (
+                self.subTest(builder=build.__module__),
+                patch.object(distill_contract, "utc_now_iso", side_effect=cycle(stamps)) as clock,
+                patch.object(envelope, "utc_now_iso", clock),
+            ):
+                records = build(*args)
+                self.assertEqual(
+                    [record["provenance"]["produced_at"] for record in records],
+                    [stamps[0], stamps[0]],
+                )

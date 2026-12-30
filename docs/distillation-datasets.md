@@ -434,11 +434,13 @@ python3 pipelines/router_baseline.py evaluate \
 
 ## Reproducing MoE and energy records
 
-Pass an ISO-8601 timestamp with a timezone as `produced_at` to either
+Pass a timestamp such as `produced_at="2026-09-05T00:00:00Z"` to either
 builder's `build_records` function to pin the timestamp in every record
-digest. The default stamps the batch with the current UTC time. For offline
-reproducibility, also pin the seed, count and backend inputs. The reference
-MoE router and a deterministic test meter can be used for byte comparisons.
+digest. Use `YYYY-MM-DDTHH:MM:SS`, optionally with fractional seconds, followed
+by `Z` or a colon-separated offset such as `+01:00`. The default stamps the
+batch with the current UTC time. For offline reproducibility, also pin the
+seed, count and backend inputs. The reference MoE router and a deterministic
+test meter can be used for byte comparisons.
 
 Energy fingerprints and provenance include the platform, machine and Python
 version. Those fields remain part of the record digest, so compare bytes with
