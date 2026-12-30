@@ -37,7 +37,7 @@ SIMULATOR_SOURCE_PINS = MappingProxyType({
     "pipelines/oracle_grounded/__init__.py": "0c79551ff1cb4421208f2ddeba25493b3400c27d47ec70a5a1c459d8563cc13b",
     "pipelines/oracle_grounded/canon.py": "c9f3f8f69cc48c3570eff1d7468316a5dfdfd7b5a13a2885d5fa91d7775cf954",
     "pipelines/oracle_grounded/distill_blocks.py": "7dcbd942dfb8383370c6f68347e24c4332692b5016769014d2353f1c079eae69",
-    "pipelines/oracle_grounded/distill_builders.py": "e0447a834a4f510393c579ce8c6122ad0c5fdcd79104f8cc31821b19b6ca300c",
+    "pipelines/oracle_grounded/distill_builders.py": "b2f44d38d4a73ce9466d141e030f2cf535b5dcd58ee846497e09d01a2242a7f0",
     "pipelines/oracle_grounded/distill_energy_claims.py": "16a1fe6aa0d50bc5e53439f29a6c57809588a88091b865ccd0ac686ac0cc70e2",
     "pipelines/oracle_grounded/distill_labels.py": "7c4e102138efdba933995cea57b3c96ba92ad20064245c225d1a7f9bdca5d64c",
     "pipelines/oracle_grounded/distill_measurements.py": "dc2fd89567db0cb1a8ff0a9310f723ff8e80c5bf5e5f62149a788a55a707c2d2",
