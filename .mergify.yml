@@ -31,6 +31,7 @@
 # Gate policy: every configured CI and quality gate must pass on the head
 # being merged. Neutral/skipped informational reviewers are not success gates.
 # Owner opt-in and resolved reviews are required in addition to green CI.
+# Require the CodeFactor app's result alongside the named check.
 
 queue_rules:
   - name: default
@@ -43,6 +44,7 @@ queue_rules:
       # also left the general queue label on it.
       - -label=queue-mill
       - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
     merge_conditions:
       # Explicit success conditions also wait for asynchronously posted checks.
       - check-success=@github-actions/unittest (Python 3.15)
@@ -52,6 +54,7 @@ queue_rules:
       - check-success=@github-actions/qodana
       - check-success=Codacy Static Code Analysis
       - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
       - check-success=CodeScene Code Health Review (main)
       - check-success=qlty check
       - check-success=qlty fmt
@@ -81,6 +84,7 @@ queue_rules:
       - -conflict
       - label=queue-mill
       - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
     merge_conditions:
       - check-success=@github-actions/unittest (Python 3.15)
       - check-success=@github-actions/operator smoke + fixture census
@@ -89,6 +93,7 @@ queue_rules:
       - check-success=@github-actions/qodana
       - check-success=Codacy Static Code Analysis
       - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
       - check-success=CodeScene Code Health Review (main)
       - check-success=qlty check
       - check-success=qlty fmt
