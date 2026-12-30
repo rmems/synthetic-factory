@@ -213,7 +213,7 @@ class HyperagentMetadataTests(unittest.TestCase):
             "[1] Add 1/4 and 2/4.",
             "{-1, 1/2, 2.5}",
         )
-        for heading, newline in product(headings, ("\n", "\r\n", "\r")):
+        for heading, newline in product(headings, ("\n", "\r\n", "\r", "\u2028", "\u2029", "\x85")):
             with self.subTest(heading=heading, newline=newline):
                 lines = (
                     heading,

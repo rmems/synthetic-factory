@@ -8,6 +8,20 @@ from scripts import hyperagent_inputs, hyperagent_receipt
 
 
 class ReceiptClaimTests(unittest.TestCase):
+    def test_bracket_led_prose_remains_a_plain_text_worksheet(self):
+        path = Path("worksheet.txt")
+        for line in (
+            "[null hypothesis]",
+            "[ ] option",
+            "[x] done",
+            "[2 points] Add",
+            "[worksheet](https://example.invalid/fractions)",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNone(hyperagent_inputs.parse_document(line.encode(), path))
+                after_title = f"Fractions practice\n{line}\n".encode()
+                self.assertIsNone(hyperagent_inputs.parse_document(after_title, path))
+
     def test_legacy_web_schemas_require_their_own_task_binding(self):
         expected = {"model_identity": "DeepSeek V4.1 Flash"}
         for role in ("record", "manifest"):
@@ -41,11 +55,15 @@ class ReceiptClaimTests(unittest.TestCase):
             b"[true,]",
             b"[false, null, 2]",
             b"[null, invalid]",
+            b"[null false]",
             b"{1, 2,}",
             b"{1,,3}",
             b"{1, 2} trailing",
             b"[1]",
             b'[1] {"model":"Kimi K3"}',
+            b'[x] Done {"model":"Kimi K3"}',
+            b'[2 points] Add {"model":"Kimi K3"}',
+            b'[worksheet](notes.md) {"model":"Kimi K3"}',
             b'{"model":"Kimi K3"}',
             b'{"model":',
         ):

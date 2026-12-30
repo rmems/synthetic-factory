@@ -73,6 +73,13 @@ def _json_container(raw: bytes) -> dict | list:
 
 
 _SET_MEMBER = re.compile(r"\s*[+-]?\d+(?:[./]\d+)?\s*([,}])")
+_WORKSHEET_NEWLINES = str.maketrans(dict.fromkeys("\r\v\f\x1c\x1d\x1e\x85\u2028\u2029", "\n"))
+_WORKSHEET_PREFIX = re.compile(r'\[(?:\d+(?:\s+points?)?|[xX]|[ \t]+)\]\s+[^\W\d_][^\[\]{}"]*')
+_WORKSHEET_LINK = re.compile(r'\[[^\[\]{}"]+\]\([^\s()\[\]{}"]+\)')
+_LITERAL_HEADING_PROSE = re.compile(
+    r"^\[(?:true|false|null)\s+(?!true\b|false\b|null\b)[^\W\d_]"
+    r"|\b(?!true\b|false\b|null\b)[^\W\d_]+\s+[^\W\d_]+"
+)
 
 
 def _numeric_set(text: str) -> bool:
@@ -88,13 +95,13 @@ def _worksheet_notation(line: str) -> bool:
     text = line.strip()
     if text.startswith("{"):
         return _numeric_set(text)
-    if re.fullmatch(r'\[\d+\]\s+[^\W\d_][^\[\]{}"]*', text):
+    if _WORKSHEET_PREFIX.fullmatch(text) or _WORKSHEET_LINK.fullmatch(text):
         return True
     if not re.fullmatch(r'\[(?:\d+\.?\s+)?[^\W\d_][^\[\]{}"]*\]', text):
         return False
     # Literal-led headings need a prose phrase, as in "true, false, or neither?".
     if re.match(r"\[(?:true|false|null)\b", text):
-        return re.search(r"\b(?!true\b|false\b|null\b)[^\W\d_]+\s+[^\W\d_]+", text) is not None
+        return _LITERAL_HEADING_PROSE.search(text) is not None
     return True
 
 
@@ -111,7 +118,7 @@ def _worksheet_text(raw: bytes) -> str:
         raise ValueError("worksheet must be UTF-8 text") from exc
     if "\x00" in text:
         raise ValueError("worksheet must be UTF-8 text without NUL characters")
-    return text.lstrip().replace("\r\n", "\n").replace("\r", "\n")
+    return text.lstrip().replace("\r\n", "\n").translate(_WORKSHEET_NEWLINES)
 
 
 def _inferred_document(raw: bytes) -> dict | list | None:
