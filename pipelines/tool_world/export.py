@@ -137,10 +137,23 @@ def _check_destination(out: Path) -> None:
     cv.refuse_when(os.path.lexists(out), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
 
 
+_DIR_FD_WRITES = (
+    os.name == "posix"
+    and hasattr(os, "O_DIRECTORY")
+    and os.open in os.supports_dir_fd
+    and os.mkdir in os.supports_dir_fd
+    and os.link in os.supports_dir_fd
+    and os.unlink in os.supports_dir_fd
+)
+
+
 def _write_new(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
     """Reserve a fresh directory and write the completion manifest last."""
     cv.refuse_when(is_under_raw(out), cv.FINDING_DESTINATION_UNDER_RAW, f"raw tree: {out}")
     try:
+        if _DIR_FD_WRITES:
+            _write_new_pinned(out, data, summary)
+            return
         out.mkdir(parents=True)
         with (out / "episodes.jsonl").open("xb") as stream:
             stream.write(data)
@@ -151,6 +164,53 @@ def _write_new(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
         pending.unlink()
     except FileExistsError as exc:
         raise cv.ToolWorldRefusal(cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}") from exc
+
+
+def _write_at(directory: int, name: str, payload: bytes) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(name, flags, 0o644, dir_fd=directory)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(payload)
+
+
+def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
+    """Bind every write to the opened parent and destination directories.
+
+    Writes go through directory descriptors, so renaming or replacing an
+    ancestor after the parent is opened cannot redirect them elsewhere.
+    """
+    parent = out.parent
+    missing = []
+    probe = parent
+    while not probe.exists():
+        missing.append(probe)
+        probe = probe.parent
+    for directory in reversed(missing):
+        directory.mkdir(exist_ok=True)
+    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        opened = Path(os.readlink(f"/proc/self/fd/{parent_fd}"))
+        cv.refuse_when(
+            is_under_raw(opened) or is_under_raw(opened / out.name),
+            cv.FINDING_DESTINATION_UNDER_RAW,
+            f"raw tree: {opened / out.name}",
+        )
+        os.mkdir(out.name, dir_fd=parent_fd)
+        dest_fd = os.open(out.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+        try:
+            _write_at(dest_fd, "episodes.jsonl", data)
+            _write_at(dest_fd, ".EXPORT.json.pending", _line(summary).encode("ascii"))
+            os.link(
+                ".EXPORT.json.pending",
+                "EXPORT.json",
+                src_dir_fd=dest_fd,
+                dst_dir_fd=dest_fd,
+            )
+            os.unlink(".EXPORT.json.pending", dir_fd=dest_fd)
+        finally:
+            os.close(dest_fd)
+    finally:
+        os.close(parent_fd)
 
 
 bind_import_twin(__name__)

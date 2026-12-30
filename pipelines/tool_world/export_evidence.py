@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from . import env, predicates, records
+from . import env, faults, predicates, records
 from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
 from .policies import scripted
@@ -75,20 +75,45 @@ def _check_actions(actions: Any, steps: Any, world: env.Environment) -> str:
         error = world.call_error(call["name"], call["args"])
         if error is not None:
             _equal([step["observation"], event.fault_id], [error, None], f"call error at step {n}")
+        elif call["name"] in _CORE_OBSERVATIONS:
+            # Core calls answer with fixed text built from their arguments.
+            expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
+            _equal(step["observation"], expected, f"core observation at step {n}")
         rows.append([n, call, observation, event.fault_id])
     return sha256_canonical(rows)
+
+
+_CORE_OBSERVATIONS = {
+    cv.TOOL_REPORT: "recorded result: {value}",
+    cv.TOOL_CONFIRM: "confirmed: {action}",
+}
 
 
 def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environment) -> None:
     schedule = world.fault_engine
     _equal(evidence["faults_armed"], list(schedule.armed_ids()), "armed faults")
-    available = {entry.fault_id: entry.spec.tool for entry in schedule.scheduled if entry.armed}
+    # Advance a fresh copy of the pinned schedule over the recorded calls without
+    # executing them. Firing depends only on the call history: the tool, the
+    # selector arguments and the surface's argument-only symptom check.
+    replay = faults.FaultEngine(schedule.scheduled)
     fired = []
-    for action in actions:
-        fault_id = action["fault_id"]
-        if fault_id is not None:
-            _equal(available.pop(fault_id, None), action["tool_call"]["name"], "fired fault tool")
-            fired.append(fault_id)
+    for n, action in enumerate(actions, 1):
+        call = action["tool_call"]
+        expected = None
+        spec = world.tool(call["name"])
+        if spec is not None and world.call_error(call["name"], call["args"]) is None:
+            surface = world.surfaces.get(spec.surface)
+            hit = replay.check(
+                call["name"],
+                call["args"],
+                lambda row, surface=surface, args=call["args"]: (
+                    surface is None or surface.fault_shows(row, args)
+                ),
+            )
+            expected = hit.fault_id if hit is not None else None
+        _equal(action["fault_id"], expected, f"fault schedule at step {n}")
+        if expected is not None:
+            fired.append(expected)
     _equal(evidence["faults_fired"], fired, "recorded faults")
 
 

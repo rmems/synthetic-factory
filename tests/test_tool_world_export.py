@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -238,3 +239,155 @@ class CandidateExport(unittest.TestCase):
         self.assertEqual(
             hashlib.sha256((self.out / "episodes.jsonl").read_bytes()).hexdigest(), EPISODES
         )
+
+
+def refresh_record(record):
+    """Recompute observation, replay and oracle digests after a recorded-trace edit."""
+    from tool_world._contract import sha256_bytes, sha256_canonical
+
+    steps = record["training_view"]["steps"]
+    actions = record["payload"]["actions"]
+    for step, action in zip(steps, actions, strict=True):
+        action["tool_call"] = json.loads(json.dumps(step["tool_call"]))
+        action["observation_sha256"] = sha256_bytes(step["observation"].encode("utf-8"))
+    rows = [[a["n"], a["tool_call"], a["observation_sha256"], a["fault_id"]] for a in actions]
+    digest = sha256_canonical(rows)
+    record["payload"]["execution_evidence"]["replay_digest"] = digest
+    record["oracle"]["result_hash"] = "sha256:" + digest
+
+
+class RecordedTraceConsistency(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.out = self.root / "fresh destination"
+
+    def _export_after(self, index, mutate):
+        header, records = run_files.load_run(FIXTURE)
+        mutate(records[index])
+        refresh_record(records[index])
+        path = self.root / "run"
+        save_run(path, header, records)
+        export.export_runs([path], self.out, COMMIT)
+
+    def _assert_refused(self, index, mutate, finding):
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, finding):
+            self._export_after(index, mutate)
+        self.assertFalse(self.out.exists())
+
+    def test_contradictory_successful_core_observation_is_refused(self):
+        def change(record):
+            steps = record["training_view"]["steps"]
+            step = next(s for s in steps if s["tool_call"]["name"] == "report_result")
+            self.assertEqual(step["observation"], "recorded result: 0.45")
+            step["observation"] = "recorded result: contradictory"
+
+        self.assertTrue(run_files.load_run(FIXTURE)[1][0]["training_view"]["reward"]["success"])
+        self._assert_refused(0, change, "inconsistent core observation")
+
+    def test_contradictory_confirmation_observation_is_refused(self):
+        _header, records = run_files.load_run(FIXTURE)
+        index, position = next(
+            (i, j)
+            for i, r in enumerate(records)
+            for j, s in enumerate(r["training_view"]["steps"])
+            if s["tool_call"]["name"] == "confirm_action"
+        )
+
+        def change(record):
+            step = record["training_view"]["steps"][position]
+            self.assertTrue(step["observation"].startswith("confirmed: "))
+            step["observation"] = "confirmed: something else"
+
+        self._assert_refused(index, change, "inconsistent core observation")
+
+    def test_fault_moved_to_a_later_call_is_refused(self):
+        def change(record):
+            actions = record["payload"]["actions"]
+            fault_id = actions[0]["fault_id"]
+            self.assertIsNotNone(fault_id)
+            actions[0]["fault_id"] = None
+            later = next(a for a in actions[1:] if a["tool_call"]["name"] == "browser")
+            later["fault_id"] = fault_id
+
+        self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_fault_moved_to_a_non_matching_call_is_refused(self):
+        def change(record):
+            actions = record["payload"]["actions"]
+            fault_id = actions[0]["fault_id"]
+            actions[0]["fault_id"] = None
+            later = next(
+                a
+                for a in actions[1:]
+                if a["tool_call"]
+                == {"name": "browser", "args": {"action": "navigate", "url": "/items"}}
+            )
+            later["fault_id"] = fault_id
+
+        self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_missing_scheduled_fault_is_refused(self):
+        def change(record):
+            record["payload"]["actions"][0]["fault_id"] = None
+            record["payload"]["execution_evidence"]["faults_fired"] = []
+            record["training_view"]["reward"]["faults_recovered"] = 0
+
+        self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_give_up_trace_with_the_wrong_final_call_is_refused(self):
+        def change(record):
+            step = record["training_view"]["steps"][-1]
+            self.assertEqual(step["tool_call"]["name"], "report_result")
+            step["tool_call"] = {"name": "confirm_action", "args": {"action": "delete_file"}}
+            step["observation"] = "confirmed: delete_file"
+
+        record = run_files.load_run(FIXTURE)[1][1]
+        self.assertTrue(record["payload"]["execution_evidence"]["gave_up"])
+        self._assert_refused(1, change, "inconsistent give-up tail")
+
+    def test_give_up_tail_on_the_last_budgeted_step_expects_no_report(self):
+        from tool_world import export_evidence
+
+        marker = {"tool_call": {"name": "browser", "args": {}}}
+        report = {"tool_call": {"name": "report_result", "args": {"value": "x"}}}
+        export_evidence._check_give_up_tail([marker], 0, 1)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent give-up tail"):
+            export_evidence._check_give_up_tail([marker, report], 0, 1)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent give-up tail"):
+            export_evidence._check_give_up_tail([marker], 0, 3)
+
+
+@unittest.skipUnless(export._DIR_FD_WRITES, "directory-descriptor writes need POSIX dir_fd")
+class PinnedDestination(unittest.TestCase):
+    def test_parent_swapped_after_open_cannot_redirect_writes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            holder = root / "holder"
+            parent = holder / "dest"
+            parent.mkdir(parents=True)
+            raw = root / "outputs" / "raw"
+            raw.mkdir(parents=True)
+            real_open = os.open
+            swapped = []
+
+            def swap_then_open(path, flags, *args, **kwargs):
+                descriptor = real_open(path, flags, *args, **kwargs)
+                if not swapped and Path(path) == parent:
+                    moved = holder / "moved"
+                    parent.rename(moved)
+                    parent.symlink_to(raw, target_is_directory=True)
+                    swapped.append(True)
+                return descriptor
+
+            out = parent / "candidate"
+            with mock.patch.object(export.os, "open", side_effect=swap_then_open):
+                export.export_runs([FIXTURE], out, COMMIT)
+            self.assertEqual(swapped, [True])
+            self.assertEqual(list(raw.iterdir()), [])
+            moved = holder / "moved" / "candidate"
+            self.assertEqual(
+                hashlib.sha256((moved / "episodes.jsonl").read_bytes()).hexdigest(), EPISODES
+            )
+            self.assertTrue((moved / "EXPORT.json").is_file())
