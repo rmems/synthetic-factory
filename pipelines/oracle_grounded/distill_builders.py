@@ -116,8 +116,10 @@ def _check_energy_meter(quantity: str, meter: str, measured: bool) -> None:
         return
     _refuse(((
         not (measured and meter in vocab.MEASURED_ENERGY_METERS),
-        f"{quantity} requires a measured energy meter "
-        f"(one of {sorted(vocab.MEASURED_ENERGY_METERS)}), got {meter!r}",
+        (
+            f"{quantity} requires a measured energy meter "
+            f"(one of {sorted(vocab.MEASURED_ENERGY_METERS)}), got {meter!r}"
+        ),
     ),))
 
 
