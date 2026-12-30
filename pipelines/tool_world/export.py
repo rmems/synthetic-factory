@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -10,9 +11,16 @@ from typing import Any
 
 from . import catalog, export_evidence, run_files
 from . import vocabulary as cv
-from ._contract import bind_import_twin, dumps_exact_json, is_under_raw, sha256_bytes
+from ._contract import (
+    bind_import_twin,
+    dumps_exact_json,
+    is_under_raw,
+    load_strict_json,
+    sha256_bytes,
+)
 
 FORMAT = "tool-world-candidate-view/1"
+CONTENT_FIELDS = ("goal", "steps", "outcome", "reward")
 
 
 def _line(value: Any) -> str:
@@ -23,7 +31,7 @@ def _line(value: Any) -> str:
 
 
 def _content(view: Mapping[str, Any]) -> str:
-    return _line({key: view[key] for key in ("goal", "steps", "outcome", "reward")})
+    return _line({key: view[key] for key in CONTENT_FIELDS})
 
 
 def _episode(content: str, members: list[tuple[str, dict, Mapping]]) -> dict:
@@ -36,6 +44,7 @@ def _episode(content: str, members: list[tuple[str, dict, Mapping]]) -> dict:
         "duplicate episodes disagree on pack license",
     )
     return {
+        **load_strict_json(content),
         **view,
         "family": cv.FAMILY,
         "license": first["license"],
@@ -73,7 +82,8 @@ def _collect(runs: Iterable[Path], source_commit: str) -> tuple[list[dict], int]
                 candidates_sha256=digest,
             )
             view = record["training_view"]
-            groups.setdefault(_content(view), []).append((_line(source), source, view))
+            identity = {key: value for key, value in view.items() if key not in CONTENT_FIELDS}
+            groups.setdefault(_content(view), []).append((_line(source), source, identity))
             count += 1
             accepted += source["decision"] == cv.DECISION_ACCEPT
         cv.refuse_when(
@@ -93,8 +103,7 @@ def export_runs(runs: Iterable[Path], out: Path, source_commit: str) -> dict[str
         cv.FINDING_RUN_FILE_INVALID,
         "source commit must be a full lowercase Git SHA",
     )
-    cv.refuse_when(is_under_raw(out), cv.FINDING_DESTINATION_UNDER_RAW, f"raw tree: {out}")
-    cv.refuse_when(out.exists(), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
+    _check_destination(out)
     try:
         episodes, count = _collect(runs, source_commit)
         data = "".join(map(_line, episodes)).encode("ascii")
@@ -115,18 +124,31 @@ def export_runs(runs: Iterable[Path], out: Path, source_commit: str) -> dict[str
         "duplicates": count - len(episodes),
         "episodes_sha256": sha256_bytes(data),
     }
-    _write_new(out, data, summary)
+    _write_new(out.resolve(), data, summary)
     return summary
+
+
+def _check_destination(out: Path) -> None:
+    cv.refuse_when(
+        ".." in out.parts or is_under_raw(out),
+        cv.FINDING_DESTINATION_UNDER_RAW,
+        f"destination names the raw tree or contains parent traversal: {out}",
+    )
+    cv.refuse_when(out.exists(), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
 
 
 def _write_new(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
     """Reserve a fresh directory and write the completion manifest last."""
+    cv.refuse_when(is_under_raw(out), cv.FINDING_DESTINATION_UNDER_RAW, f"raw tree: {out}")
     try:
         out.mkdir(parents=True)
         with (out / "episodes.jsonl").open("xb") as stream:
             stream.write(data)
-        with (out / "EXPORT.json").open("xb") as stream:
+        pending = out / ".EXPORT.json.pending"
+        with pending.open("xb") as stream:
             stream.write(_line(summary).encode("ascii"))
+        os.link(pending, out / "EXPORT.json")
+        pending.unlink()
     except FileExistsError as exc:
         raise cv.ToolWorldRefusal(cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}") from exc
 

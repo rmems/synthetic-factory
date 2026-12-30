@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from . import env, records
+from . import env, predicates, records
 from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
 from .policies import scripted
@@ -44,7 +44,7 @@ def check_header(header: Mapping[str, Any], catalog: Any) -> records.RunContext:
     return run
 
 
-def _check_actions(actions: Any, steps: Any) -> str:
+def _check_actions(actions: Any, steps: Any, world: env.Environment) -> str:
     cv.refuse_when(
         not isinstance(actions, list) or not actions or len(actions) != len(steps),
         cv.FINDING_RECORD_MALFORMED,
@@ -66,8 +66,40 @@ def _check_actions(actions: Any, steps: Any) -> str:
         event = env.Event(n, call, observation, action["fault_id"], False)
         _equal(action, event.row(), f"action or observation at step {n}")
         _equal(call, action["tool_call"], f"tool call at step {n}")
+        error = world.call_error(call["name"], call["args"])
+        if error is not None:
+            _equal([step["observation"], event.fault_id], [error, None], f"call error at step {n}")
         rows.append([n, call, observation, event.fault_id])
     return sha256_canonical(rows)
+
+
+def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environment) -> None:
+    schedule = world.fault_engine
+    _equal(evidence["faults_armed"], list(schedule.armed_ids()), "armed faults")
+    available = {entry.fault_id: entry.spec.tool for entry in schedule.scheduled if entry.armed}
+    fired = []
+    for action in actions:
+        fault_id = action["fault_id"]
+        if fault_id is not None:
+            _equal(available.pop(fault_id, None), action["tool_call"]["name"], "fired fault tool")
+            fired.append(fault_id)
+    _equal(evidence["faults_fired"], fired, "recorded faults")
+
+
+def _check_verdict(results: Mapping[str, Any], world: env.Environment, success: bool) -> None:
+    _equal(sorted(results), ["hidden", "public"], "predicate groups")
+    task = world.task
+    for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
+        values = results[group]
+        names = {predicates.predicate_label(name, args) for name, args in declared}
+        _equal(sorted(values), sorted(names), f"{group} predicate labels")
+        cv.refuse_when(
+            not isinstance(values, Mapping)
+            or any(not isinstance(v, bool) for v in values.values()),
+            cv.FINDING_RECORD_MALFORMED,
+            f"{group} predicate results must be booleans",
+        )
+    _equal(success, all(all(values.values()) for values in results.values()), "predicate verdict")
 
 
 def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
@@ -76,14 +108,10 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     view, payload = record["training_view"], record["payload"]
     records.check_training_view(view)
     steps = view["steps"]
-    digest = _check_actions(payload["actions"], steps)
+    digest = _check_actions(payload["actions"], steps, world)
     evidence = payload["execution_evidence"]
     _equal(evidence["replay_digest"], digest, "recorded replay digest")
-    _equal(
-        evidence["faults_fired"],
-        [action["fault_id"] for action in payload["actions"] if action["fault_id"] is not None],
-        "recorded faults",
-    )
+    _check_faults(evidence, payload["actions"], world)
     _equal(payload["task_specification"], task.goal, "task specification")
     _equal(sorted(view), ["goal", "id", "meta", "outcome", "reward", "steps"], "view keys")
     variant = view["meta"]["variant"]
@@ -92,10 +120,21 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
         not isinstance(success, bool)
         or not isinstance(evidence["gave_up"], bool)
         or not cv.is_genuine_int(evidence["faults_recovered"])
-        or not 0 <= evidence["faults_recovered"] <= len(steps) <= task.max_steps,
+        or len(steps) > task.max_steps,
         cv.FINDING_RECORD_MALFORMED,
         "invalid outcome flags or step counts",
     )
+    # The scripted solver counts observations with a fault marker. A marker
+    # can persist across calls after the schedule has fired the fault once.
+    recovered = (
+        0
+        if variant == cv.PERTURBATION_GIVE_UP
+        else sum(
+            any(fault.marker in step["observation"] for fault in task.faults) for step in steps
+        )
+    )
+    _equal(evidence["faults_recovered"], recovered, "recovery count")
+    _check_verdict(payload["predicate_results"], world, success)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")

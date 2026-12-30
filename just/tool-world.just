@@ -42,4 +42,4 @@ write-tw-export run out source_commit *additional_runs:
     shift 3
     {{python}} -c {{quote(_guard_raw_py)}} "$dest"
     {{python}} -c {{quote(_guard_exists_py)}} "$dest"
-    exec {{python}} pipelines/tool_world_cli.py export --out "$dest" --source-commit "$commit" --json -- "$first" "$@"
+    exec {{python}} pipelines/tool_world_cli.py export "--out=$dest" --source-commit "$commit" --json -- "$first" "$@"

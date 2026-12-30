@@ -209,6 +209,18 @@ class Environment:
 
     _last_text = ""
 
+    def call_error(self, name: str, args: Mapping[str, Any]) -> str | None:
+        """Return the static argument error without executing or scheduling a call."""
+        spec = self.tool(name)
+        if spec is None:
+            return error_text(f"unknown tool {name!r}; available: {sorted(self._tools)}")
+        problems = _validate(spec, args)
+        return (
+            error_text(f"invalid arguments for {name}: " + "; ".join(problems))
+            if problems
+            else None
+        )
+
     def _dispatch(self, name: str, args: Mapping[str, Any]) -> tuple[str, str | None]:
         """The observation text and the fault that fired on this call.
 
@@ -217,12 +229,10 @@ class Environment:
         fault names only a tool its surface registers (refused at load otherwise),
         so a core tool never has a fault to consult a surface about.
         """
-        spec = self._tools.get(name)
-        if spec is None:
-            return error_text(f"unknown tool {name!r}; available: {sorted(self._tools)}"), None
-        problems = _validate(spec, args)
-        if problems:
-            return error_text(f"invalid arguments for {name}: " + "; ".join(problems)), None
+        error = self.call_error(name, args)
+        if error is not None:
+            return error, None
+        spec = self._tools[name]
         fault = self._fault_engine.check(
             name, args, lambda row: self._surfaces[spec.surface].fault_shows(row, args)
         )

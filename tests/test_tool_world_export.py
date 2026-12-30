@@ -45,7 +45,11 @@ class CandidateExport(unittest.TestCase):
         ):
             summary = export.export_runs([FIXTURE], self.out, COMMIT)
         data = (self.out / "episodes.jsonl").read_bytes()
-        self.assertEqual(summary, json.loads((self.out / "EXPORT.json").read_bytes()))
+        manifest = json.loads((self.out / "EXPORT.json").read_bytes())
+        self.assertEqual(summary, manifest)
+        self.assertIs(manifest["candidate_only"], True)
+        self.assertIs(manifest["admitted"], False)
+        self.assertIs(manifest["self_certified_training_ready"], False)
         self.assertEqual(summary["episodes_sha256"], EPISODES)
         self.assertEqual(hashlib.sha256(data).hexdigest(), EPISODES)
         self.assertEqual((FIXTURE / "candidates.jsonl").read_bytes(), before)
@@ -89,8 +93,8 @@ class CandidateExport(unittest.TestCase):
     def test_repeated_content_across_seed_metadata_retains_both_sources(self):
         # Relabel one existing gold trace with a second draw identity. No actions run.
         header, records = run_files.load_run(FIXTURE)
-        header.update(seed=7, count=1, variants="gold", records=1, accepted=1, measured=0)
-        header["run_id"] = "twd-run-7-" + header["catalog_sha256"][:12]
+        header.update(seed=2, count=1, variants="gold", records=1, accepted=1, measured=0)
+        header["run_id"] = "twd-run-2-" + header["catalog_sha256"][:12]
         (draw,) = generate.expected_records(support.catalog_mod.load_catalog(), header)
         (index,) = (
             i
@@ -119,7 +123,7 @@ class CandidateExport(unittest.TestCase):
         sources = [r["provenance"]["sources"] for r in rows if len(r["provenance"]["sources"]) > 1]
         self.assertEqual(len(sources), 1)
         self.assertEqual({s["record_id"] for s in sources[0]}, {original_id, alternate_id})
-        self.assertEqual({s["run_seed"] for s in sources[0]}, {7, 20261009})
+        self.assertEqual({s["run_seed"] for s in sources[0]}, {2, 20261009})
 
     def test_rehashed_tampering_refused_before_output(self):
         for name, change in {
@@ -140,6 +144,37 @@ class CandidateExport(unittest.TestCase):
                 with self.assertRaises(cv.ToolWorldRefusal):
                     export.export_runs([path], self.out, COMMIT)
                 self.assertFalse(self.out.exists())
+
+    def test_recorded_predicates_and_faults_must_agree(self):
+        for mutation, finding in (
+            ("predicate", "predicate verdict"),
+            ("recovery", "recovery count"),
+        ):
+            with self.subTest(mutation=mutation):
+                header, records = run_files.load_run(FIXTURE)
+                row = records[0]
+                payload = row["payload"]
+                if mutation == "predicate":
+                    public = payload["predicate_results"]["public"]
+                    public[sorted(public)[0]] = False
+                else:
+                    count = len(payload["execution_evidence"]["faults_fired"]) + 1
+                    payload["execution_evidence"]["faults_recovered"] = count
+                    row["training_view"]["reward"]["faults_recovered"] = count
+                path = self.root / mutation
+                save_run(path, header, records)
+                with self.assertRaisesRegex(cv.ToolWorldRefusal, finding):
+                    export.export_runs([path], self.out, COMMIT)
+                self.assertFalse(self.out.exists())
+
+    def test_manifest_draw_must_match_inventory(self):
+        header, records = run_files.load_run(FIXTURE)
+        header["count"] -= 1
+        path = self.root / "wrong-draw"
+        save_run(path, header, records)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_RUN_INVENTORY_MISMATCH):
+            export.export_runs([path], self.out, COMMIT)
+        self.assertFalse(self.out.exists())
 
     def test_bad_manifest_or_duplicate_input(self):
         header, records = run_files.load_run(FIXTURE)
@@ -164,6 +199,7 @@ class CandidateExport(unittest.TestCase):
 
         self.assertEqual(run(self.out, "a" * 64), 2)
         self.assertEqual(run(self.root / "outputs/raw/no", COMMIT), 2)
+        self.assertEqual(run(self.root / "outputs/raw/staging/../../candidate", COMMIT), 2)
         self.assertFalse(any(self.root.iterdir()))
         self.assertEqual(run(self.out, COMMIT), 0)
         self.assertEqual(run(self.out, COMMIT), 2)

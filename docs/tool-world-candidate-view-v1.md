@@ -23,6 +23,7 @@ cmp "$tmp/first/episodes.jsonl" "$tmp/second/episodes.jsonl"
 cmp "$tmp/first/EXPORT.json" "$tmp/second/EXPORT.json"
 ```
 
+Export uses the default pinned catalog in the current checkout.
 For multiple cleared runs from the **same source revision**, append their
 directories after the pin in the recipe or after the first run in the CLI.
 The operator supplies the source revision. The exporter checks its syntax
@@ -42,10 +43,12 @@ SHA-256. It never supplies the source commit.
   task IDs, and hashes of the input JSONL, catalog, policy, pack, task spec,
   declared tools and actions. The recorded replay digest binds the ordered
   calls, observation digests and fault IDs. Look up the input by
-  `candidates_sha256` and `record_id` to recover the full evidence.
+  `candidates_sha256` and `record_id` to recover the candidate record. The tool schema digest comes from
+  the exporter checkout’s declarations, since the producer did not record it.
 * `EXPORT.json` records format, status, source commit, counts and the SHA-256
-  of the complete JSONL. It is written last. Discard incomplete output if
-  the command fails. A retry requires another fresh destination.
+  of the complete JSONL. It appears atomically after both files have been written and closed. Discard incomplete output if
+  the command fails. A retry requires another fresh destination. Use a destination whose parent
+directories stay in place during the export.
 
 The line format uses sorted keys, ASCII escapes, comma-space and colon-space
 separators, exact decimal tokens and one LF, including the final line.
@@ -57,7 +60,8 @@ and repeated identical input files are refused.
 
 The exporter validates strict run bytes, inventory and draw, the pinned
 catalog and scripted policy, episode shape, decisions, tool calls and
-observation hashes. It instantiates the pinned declarations without
+observation hashes. It also checks predicate results against the projected
+verdict and checks the recorded fault schedule and recovery markers. It instantiates the pinned declarations without
 stepping the environment. It refuses truncated observations because the
 full text cannot be checked. Static consistency cannot establish independent
 replay or detect coordinated rewrites of a candidate and all its evidence.

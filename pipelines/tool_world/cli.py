@@ -47,7 +47,9 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--produced-at", default=None)
     gen.add_argument("--json", action="store_true")
 
-    project = commands.add_parser("export", help="project unadmitted candidate views offline")
+    project = commands.add_parser(
+        "export", help="project unadmitted candidate views offline using the default pinned catalog"
+    )
     project.add_argument("runs", type=Path, nargs="+")
     project.add_argument("--source-commit", required=True)
     project.add_argument("--out", type=Path, required=True)
