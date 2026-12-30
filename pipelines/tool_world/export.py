@@ -115,6 +115,12 @@ def export_runs(runs: Iterable[Path], out: Path, source_commit: str) -> dict[str
         "duplicates": count - len(episodes),
         "episodes_sha256": sha256_bytes(data),
     }
+    _write_new(out, data, summary)
+    return summary
+
+
+def _write_new(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
+    """Reserve a fresh directory and write the completion manifest last."""
     try:
         out.mkdir(parents=True)
         with (out / "episodes.jsonl").open("xb") as stream:
@@ -123,7 +129,6 @@ def export_runs(runs: Iterable[Path], out: Path, source_commit: str) -> dict[str
             stream.write(_line(summary).encode("ascii"))
     except FileExistsError as exc:
         raise cv.ToolWorldRefusal(cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}") from exc
-    return summary
 
 
 bind_import_twin(__name__)

@@ -92,7 +92,7 @@ class CandidateExport(unittest.TestCase):
         header.update(seed=7, count=1, variants="gold", records=1, accepted=1, measured=0)
         header["run_id"] = "twd-run-7-" + header["catalog_sha256"][:12]
         (draw,) = generate.expected_records(support.catalog_mod.load_catalog(), header)
-        index = next(
+        (index,) = (
             i
             for i, r in enumerate(header["rows"])
             if r["task_id"] == draw.task_id and r["variant"] == draw.variant
@@ -112,10 +112,13 @@ class CandidateExport(unittest.TestCase):
         export.export_runs([other, FIXTURE], reverse, COMMIT)
         for path in self.out.iterdir():
             self.assertEqual(path.read_bytes(), (reverse / path.name).read_bytes())
+        self._assert_merged_sources(old, draw.record_id)
+
+    def _assert_merged_sources(self, original_id, alternate_id):
         rows = map(json.loads, (self.out / "episodes.jsonl").read_bytes().splitlines())
         sources = [r["provenance"]["sources"] for r in rows if len(r["provenance"]["sources"]) > 1]
         self.assertEqual(len(sources), 1)
-        self.assertEqual({s["record_id"] for s in sources[0]}, {old, draw.record_id})
+        self.assertEqual({s["record_id"] for s in sources[0]}, {original_id, alternate_id})
         self.assertEqual({s["run_seed"] for s in sources[0]}, {7, 20261009})
 
     def test_rehashed_tampering_refused_before_output(self):
