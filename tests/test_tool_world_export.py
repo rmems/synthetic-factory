@@ -279,7 +279,8 @@ class RecordedTraceConsistency(unittest.TestCase):
     def test_contradictory_successful_core_observation_is_refused(self):
         def change(record):
             steps = record["training_view"]["steps"]
-            step = next(s for s in steps if s["tool_call"]["name"] == "report_result")
+            step = next((s for s in steps if s["tool_call"]["name"] == "report_result"), None)
+            self.assertIsNotNone(step, "fixture must contain a report_result call")
             self.assertEqual(step["observation"], "recorded result: 0.45")
             step["observation"] = "recorded result: contradictory"
 
@@ -288,12 +289,17 @@ class RecordedTraceConsistency(unittest.TestCase):
 
     def test_contradictory_confirmation_observation_is_refused(self):
         _header, records = run_files.load_run(FIXTURE)
-        index, position = next(
-            (i, j)
-            for i, r in enumerate(records)
-            for j, s in enumerate(r["training_view"]["steps"])
-            if s["tool_call"]["name"] == "confirm_action"
+        location = next(
+            (
+                (i, j)
+                for i, r in enumerate(records)
+                for j, s in enumerate(r["training_view"]["steps"])
+                if s["tool_call"]["name"] == "confirm_action"
+            ),
+            None,
         )
+        self.assertIsNotNone(location, "fixture must contain a confirm_action call")
+        index, position = location
 
         def change(record):
             step = record["training_view"]["steps"][position]
@@ -308,7 +314,8 @@ class RecordedTraceConsistency(unittest.TestCase):
             fault_id = actions[0]["fault_id"]
             self.assertIsNotNone(fault_id)
             actions[0]["fault_id"] = None
-            later = next(a for a in actions[1:] if a["tool_call"]["name"] == "browser")
+            later = next((a for a in actions[1:] if a["tool_call"]["name"] == "browser"), None)
+            self.assertIsNotNone(later, "fixture must contain a later browser call")
             later["fault_id"] = fault_id
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
@@ -319,11 +326,15 @@ class RecordedTraceConsistency(unittest.TestCase):
             fault_id = actions[0]["fault_id"]
             actions[0]["fault_id"] = None
             later = next(
-                a
-                for a in actions[1:]
-                if a["tool_call"]
-                == {"name": "browser", "args": {"action": "navigate", "url": "/items"}}
+                (
+                    a
+                    for a in actions[1:]
+                    if a["tool_call"]
+                    == {"name": "browser", "args": {"action": "navigate", "url": "/items"}}
+                ),
+                None,
             )
+            self.assertIsNotNone(later, "fixture must navigate to /items")
             later["fault_id"] = fault_id
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
@@ -361,6 +372,14 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 @unittest.skipUnless(export._DIR_FD_WRITES, "directory-descriptor writes need POSIX dir_fd")
 class PinnedDestination(unittest.TestCase):
+    def test_missing_parents_are_created_for_a_fresh_destination(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "first" / "second" / "candidate"
+            manifest = export.export_runs([FIXTURE], out, COMMIT)
+            payload = (out / "episodes.jsonl").read_bytes()
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), EPISODES)
+            self.assertEqual(json.loads((out / "EXPORT.json").read_bytes()), manifest)
+
     def test_parent_swapped_after_open_cannot_redirect_writes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

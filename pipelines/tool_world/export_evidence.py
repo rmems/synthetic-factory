@@ -72,18 +72,18 @@ def _check_actions(actions: Any, steps: Any, world: env.Environment) -> str:
         event = env.Event(n, call, observation, action["fault_id"], False)
         _equal(action, event.row(), f"action or observation at step {n}")
         _equal(call, action["tool_call"], f"tool call at step {n}")
-        _check_observation(step, call, event.fault_id, world, n)
+        _check_observation(step, event.fault_id, world, n)
         rows.append([n, call, observation, event.fault_id])
     return sha256_canonical(rows)
 
 
 def _check_observation(
     step: Mapping[str, Any],
-    call: Mapping[str, Any],
     fault_id: str | None,
     world: env.Environment,
     n: int,
 ) -> None:
+    call = step["tool_call"]
     error = world.call_error(call["name"], call["args"])
     if error is not None:
         _equal([step["observation"], fault_id], [error, None], f"call error at step {n}")
@@ -124,11 +124,11 @@ def _scheduled_fault(
     if spec is None or world.call_error(name, args) is not None:
         return None
     surface = world.surfaces.get(spec.surface)
-    hit = replay.check(
-        name,
-        args,
-        lambda row: surface is None or surface.fault_shows(row, args),
-    )
+
+    def shows(row: faults.FaultSpec) -> bool:
+        return surface is None or surface.fault_shows(row, args)
+
+    hit = replay.check(name, args, shows)
     return hit.fault_id if hit is not None else None
 
 
