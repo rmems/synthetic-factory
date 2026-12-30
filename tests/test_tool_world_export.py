@@ -159,8 +159,9 @@ class CandidateExport(unittest.TestCase):
                 row = records[0]
                 payload = row["payload"]
                 if mutation == "predicate":
-                    public = payload["predicate_results"]["public"]
-                    public[min(public)] = False
+                    payload["predicate_results"]["hidden"][
+                        "url_is:url=https://parts.example/items"
+                    ] = False
                 else:
                     count = len(payload["execution_evidence"]["faults_fired"]) + 1
                     payload["execution_evidence"]["faults_recovered"] = count
@@ -168,6 +169,26 @@ class CandidateExport(unittest.TestCase):
                 path = self.root / mutation
                 save_run(path, header, records)
                 with self.assertRaisesRegex(cv.ToolWorldRefusal, finding):
+                    export.export_runs([path], self.out, COMMIT)
+                self.assertFalse(self.out.exists())
+
+    def test_false_episode_still_checks_trace_derived_predicates(self):
+        for group, label, wrong in (
+            ("hidden", "max_steps:n=14", False),
+            ("public", "value_reported:value=0.45", True),
+        ):
+            with self.subTest(label=label):
+                header, records = run_files.load_run(FIXTURE)
+                row = records[1]
+                self.assertFalse(row["training_view"]["reward"]["success"])
+                results = row["payload"]["predicate_results"]
+                self.assertIs(results[group][label], not wrong)
+                results[group][label] = wrong
+                path = self.root / group
+                save_run(path, header, records)
+                with self.assertRaisesRegex(
+                    cv.ToolWorldRefusal, f"inconsistent {label.split(':')[0]}"
+                ):
                     export.export_runs([path], self.out, COMMIT)
                 self.assertFalse(self.out.exists())
 

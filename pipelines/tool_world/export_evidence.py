@@ -89,11 +89,20 @@ def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environ
     _equal(evidence["faults_fired"], fired, "recorded faults")
 
 
+def _last_report(steps: list, world: env.Environment) -> str | None:
+    for step in reversed(steps):
+        call = step["tool_call"]
+        if call["name"] == cv.TOOL_REPORT and world.call_error(call["name"], call["args"]) is None:
+            return call["args"]["value"]
+    return None
+
+
 def _check_verdict(
-    results: Mapping[str, Any], world: env.Environment, success: bool, steps: int
+    results: Mapping[str, Any], world: env.Environment, success: bool, steps: list
 ) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
     task = world.task
+    reported = _last_report(steps, world)
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
         values = results[group]
         names = {predicates.predicate_label(name, args) for name, args in declared}
@@ -104,22 +113,42 @@ def _check_verdict(
             cv.FINDING_RECORD_MALFORMED,
             f"{group} predicate results must be booleans",
         )
-        for name, args in declared:
-            if name == "max_steps":
-                _equal(values[predicates.predicate_label(name, args)], steps <= args["n"], name)
+        _check_trace_predicates(declared, values, len(steps), reported)
     _equal(success, all(all(values.values()) for values in results.values()), "predicate verdict")
+
+
+def _check_trace_predicates(
+    declared: tuple, values: Mapping[str, bool], steps: int, reported: str | None
+) -> None:
+    for name, args in declared:
+        label = predicates.predicate_label(name, args)
+        if name == "max_steps":
+            _equal(values[label], steps <= args["n"], name)
+        if name == "value_reported":
+            _equal(values[label], reported == args["value"], name)
 
 
 def _check_solver_outcome(
     view: Mapping[str, Any], evidence: Mapping[str, Any], world: env.Environment
 ) -> None:
-    marked = sum(
-        any(fault.marker in step["observation"] for fault in world.task.faults)
-        for step in view["steps"]
-    )
+    steps = view["steps"]
+    marked = [
+        index
+        for index, step in enumerate(steps)
+        if any(fault.marker in step["observation"] for fault in world.task.faults)
+    ]
     stop = view["meta"]["variant"] == cv.PERTURBATION_GIVE_UP
-    _equal(evidence["gave_up"], stop and marked > 0, "give-up flag")
-    _equal(evidence["faults_recovered"], 0 if stop else marked, "recovery count")
+    _equal(evidence["gave_up"], stop and bool(marked), "give-up flag")
+    _equal(evidence["faults_recovered"], 0 if stop else len(marked), "recovery count")
+    if stop and marked:
+        _check_give_up_tail(steps, marked[0], world.task.max_steps)
+
+
+def _check_give_up_tail(steps: list, first_marker: int, budget: int) -> None:
+    expected = []
+    if first_marker + 1 < budget:
+        expected.append({"name": cv.TOOL_REPORT, "args": {"value": scripted._GIVE_UP_TEXT}})
+    _equal([step["tool_call"] for step in steps[first_marker + 1 :]], expected, "give-up tail")
 
 
 def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
@@ -147,7 +176,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
-    _check_verdict(payload["predicate_results"], world, success, len(steps))
+    _check_verdict(payload["predicate_results"], world, success, steps)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")
