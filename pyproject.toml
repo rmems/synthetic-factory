@@ -12,3 +12,12 @@ dependencies = []
 target-version = "py314"
 line-length = 100
 src = ["pipelines", "tests"]
+
+[tool.ruff.lint]
+# CodeFactor uses this Ruff configuration. Keep exceptions to named style rules.
+extend-ignore = [
+    "I001",   # Import ordering is formatting; module bootstrap imports are intentional.
+    "ISC004", # Intentional string joins include source whose bytes the oracle registry pins.
+    "RUF100", # CodeFactor omits rules that other Ruff selections use with existing noqa comments.
+    "UP037",  # Allow explicit quoted annotations in modules using postponed evaluation.
+]
