@@ -11,6 +11,9 @@ from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
 from .policies import scripted
 
+# Literal emitted by the pinned scripted policy. Its source bytes are part of the run pin.
+_GIVE_UP_REPORT = "giving up: the environment failed and no recovery is planned"
+
 
 def _equal(actual: Any, expected: Any, field: str) -> None:
     # JSON comparison keeps booleans, integers and exact decimal tokens distinct.
@@ -147,7 +150,7 @@ def _check_solver_outcome(
 def _check_give_up_tail(steps: list, first_marker: int, budget: int) -> None:
     expected = []
     if first_marker + 1 < budget:
-        expected.append({"name": cv.TOOL_REPORT, "args": {"value": scripted._GIVE_UP_TEXT}})
+        expected.append({"name": cv.TOOL_REPORT, "args": {"value": _GIVE_UP_REPORT}})
     _equal([step["tool_call"] for step in steps[first_marker + 1 :]], expected, "give-up tail")
 
 
