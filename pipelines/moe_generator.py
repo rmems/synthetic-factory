@@ -13,7 +13,7 @@ import hashlib
 import random
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, Unpack
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
@@ -142,17 +142,22 @@ def _routing_result(
     )
 
 
+class RecordOptions(TypedDict, total=False):
+    id_prefix: str
+    produced_at: str | None
+
+
 def build_records(
     seed: int,
     count: int,
     *,
     oracle: RouterOracle | None = None,
-    id_prefix: str = "mr",
-    produced_at: str | None = None,
+    **options: Unpack[RecordOptions],
 ) -> list[dict[str, Any]]:
     """Route every proposed context through a router oracle that actually ran."""
 
-    stamp = resolve_produced_at(produced_at)
+    id_prefix = options.get("id_prefix", "mr")
+    stamp = resolve_produced_at(options.get("produced_at"))
     provenance = oc.new_provenance("pipelines/moe_router.py", produced_at=stamp)
     engine = oracle or ReferenceMoERouter()
     ok, detail = engine.available()

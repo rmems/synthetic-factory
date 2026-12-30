@@ -5,7 +5,7 @@ import unittest
 from itertools import cycle
 from unittest.mock import patch
 
-from pipelines import energy_preferences, moe_router
+from pipelines import energy_preferences, moe_generator, moe_router
 from pipelines.oracle_grounded import distill_contract, envelope
 from tests.test_energy_preferences import FakeMeter
 
@@ -21,6 +21,20 @@ def moe_records(stamp):
 
 
 class ProducedAtReplay(unittest.TestCase):
+    def test_moe_reads_supported_keys_from_wider_record_options(self):
+        class ReplayOptions(moe_generator.RecordOptions):
+            fixture_name: str
+
+        replay_options: ReplayOptions = {
+            "fixture_name": "fixed-clock",
+            "id_prefix": "replay",
+            "produced_at": "2026-09-05T00:00:00Z",
+        }
+        options: moe_generator.RecordOptions = replay_options
+        record, = moe_router.build_records(11, 1, **options)
+        self.assertTrue(record["id"].startswith("replay"))
+        self.assertEqual(record["provenance"]["produced_at"], replay_options["produced_at"])
+
     def test_pinned_timestamp_reproduces_record_bytes(self):
         for build in (moe_records, energy_records):
             with self.subTest(builder=build.__name__):
