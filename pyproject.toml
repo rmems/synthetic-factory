@@ -18,6 +18,8 @@ src = ["pipelines", "tests"]
 extend-ignore = [
     "I001",   # Import ordering is formatting; module bootstrap imports are intentional.
     "ISC004", # Intentional string joins include source whose bytes the oracle registry pins.
+    "RUF022", # Keep __all__ lists grouped by public API role.
+    "RUF023", # Keep __slots__ declarations in their existing order.
     "RUF100", # CodeFactor omits rules that other Ruff selections use with existing noqa comments.
     "UP037",  # Allow explicit quoted annotations in modules using postponed evaluation.
 ]
