@@ -12,3 +12,7 @@ dependencies = []
 target-version = "py314"
 line-length = 100
 src = ["pipelines", "tests"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+# CodeFactor reports intentional concatenation here. The oracle registry pins this file's bytes.
+"pipelines/oracle_grounded/distill_builders.py" = ["ISC004"]

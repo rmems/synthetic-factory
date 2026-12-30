@@ -14,7 +14,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
@@ -240,7 +240,7 @@ class RecordedTeacherRouter(RouterOracle):
                 self.name,
                 f"layer index must be a genuine integer, got {layer_index!r}",
             )
-        return layer_index
+        return cast(int, layer_index)
 
     def _recorded_layer(self, layer: Any) -> LayerRouting:
         return self._routing_from_recorded(
