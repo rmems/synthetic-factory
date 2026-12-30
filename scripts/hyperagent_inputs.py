@@ -74,7 +74,10 @@ def _json_container(raw: bytes) -> dict | list:
 
 _SET_MEMBER = re.compile(r"\s*[+-]?\d+(?:[./]\d+)?\s*([,}])")
 _WORKSHEET_NEWLINES = str.maketrans(dict.fromkeys("\r\v\f\x1c\x1d\x1e\x85\u2028\u2029", "\n"))
-_WORKSHEET_PREFIX = re.compile(r'\[(?:\d+(?:\s+points?)?|[xX]|[ \t]+)\]\s+[^\W\d_][^\[\]{}"]*')
+_WORKSHEET_PREFIX = re.compile(
+    r"(?:\[\d+\]\s+[\d(]|\[(?:\d+(?:\s+points?)?|[xX]|[ \t]+)\]\s+[^\W\d_])"
+    r'[^\[\]{}"]*'
+)
 _WORKSHEET_LINK = re.compile(r'\[[^\[\]{}"]+\]\([^\s()\[\]{}"]+\)')
 _LITERAL_HEADING_PROSE = re.compile(
     r"^\[(?:true|false|null)\s+(?!true\b|false\b|null\b)[^\W\d_]"

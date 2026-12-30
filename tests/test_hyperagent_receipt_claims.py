@@ -8,6 +8,14 @@ from scripts import hyperagent_inputs, hyperagent_receipt
 
 
 class ReceiptClaimTests(unittest.TestCase):
+    def test_numbered_math_expressions_remain_plain_text(self):
+        path = Path("worksheet.txt")
+        for line in (b"[1] 2 + 2 = ___", b"[1] (2 + 2) * 3 = ___"):
+            with self.subTest(line=line):
+                self.assertIsNone(
+                    hyperagent_inputs.parse_document(b"Arithmetic practice\n" + line, path)
+                )
+
     def test_bracket_led_prose_remains_a_plain_text_worksheet(self):
         path = Path("worksheet.txt")
         for line in (
@@ -61,6 +69,9 @@ class ReceiptClaimTests(unittest.TestCase):
             b"{1, 2} trailing",
             b"[1]",
             b'[1] {"model":"Kimi K3"}',
+            b"[1] [2, 3]",
+            b'[1] 2 + 2 {"model":"Kimi K3"}',
+            b'[1] (2 + 2) {"model":"Kimi K3"}',
             b'[x] Done {"model":"Kimi K3"}',
             b'[2 points] Add {"model":"Kimi K3"}',
             b'[worksheet](notes.md) {"model":"Kimi K3"}',
