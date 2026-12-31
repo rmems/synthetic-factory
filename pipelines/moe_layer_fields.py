@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
@@ -222,8 +222,11 @@ def _check_layer_margin(
 ) -> list[str]:
     """top1_top2_margin, recomputed from the logits when they are recorded."""
 
-    margin = layer.get("top1_top2_margin")
-    if not oc.is_number(margin) or float(margin) < 0.0:
+    recorded_margin = layer.get("top1_top2_margin")
+    if not oc.is_number(recorded_margin):
+        return [f"{spot}.top1_top2_margin must be a non-negative number"]
+    margin = cast("int | float", recorded_margin)
+    if float(margin) < 0.0:
         return [f"{spot}.top1_top2_margin must be a non-negative number"]
     if exposed_logits is None:
         return []
@@ -248,9 +251,10 @@ def _check_layer_entropy(
 ) -> list[str]:
     """routing_entropy, recomputed from the logits or bounded by ln(support)."""
 
-    routing_entropy = layer.get("routing_entropy")
-    if not oc.is_number(routing_entropy):
+    recorded_entropy = layer.get("routing_entropy")
+    if not oc.is_number(recorded_entropy):
         return [f"{spot}.routing_entropy must be a non-negative number"]
+    routing_entropy = cast("int | float", recorded_entropy)
     if float(routing_entropy) < 0.0:
         return [f"{spot}.routing_entropy must be a non-negative number"]
     if exposed_logits is not None:

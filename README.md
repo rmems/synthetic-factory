@@ -1,5 +1,7 @@
 # Synthetic Data Factory (Thalamic / Spikenaut / Agoge): unencumbered generation
 
+[![CodeFactor grade](https://www.codefactor.io/repository/github/rmems/synthetic-factory/badge)](https://www.codefactor.io/repository/github/rmems/synthetic-factory)
+
 Registry, schemas, pipelines, and tests for synthetic data generated **without
 a frontier model producing it**: registry-registered procedural generators with
 fresh human-authored or permissively sourced catalogs, deterministic in-repo

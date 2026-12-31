@@ -431,3 +431,18 @@ python3 pipelines/validate_distill.py tests/fixtures/distillation-run
 python3 pipelines/router_baseline.py evaluate \
   tests/fixtures/distillation-run/moe-router/batch-r01.jsonl
 ```
+
+## Reproducing MoE and energy records
+
+Pass a timestamp such as `produced_at="2026-09-05T00:00:00Z"` to either
+builder's `build_records` function to pin the timestamp in every record
+digest. Use `YYYY-MM-DDTHH:MM:SS`, optionally with fractional seconds, followed
+by `Z` or a colon-separated offset such as `+01:00`. The default stamps the
+batch with the current UTC time. For offline reproducibility, also pin the
+seed, count and backend inputs. The reference MoE router and a deterministic
+test meter can be used for byte comparisons.
+
+Energy fingerprints and provenance include the platform, machine and Python
+version. Those fields remain part of the record digest, so compare bytes with
+the same host metadata. Live CPU timings and energy readings can vary even
+with the timestamp pinned.

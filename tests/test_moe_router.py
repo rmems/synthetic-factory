@@ -2,13 +2,13 @@
 """Tests for the MoE-router distillation family and its oracle boundary."""
 
 import contextlib
+import copy
 import io
 import json
 import math
 import sys
 import tempfile
 import unittest
-
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -16,7 +16,6 @@ sys.path.insert(0, str(REPO / "pipelines"))
 
 import moe_router as mr  # noqa: E402
 from oracle_grounded import distill_contract as oc  # noqa: E402
-
 
 # A model id no checkpoint will ever have. Recordings built in these tests
 # exercise the replay plumbing; their routing numbers are the reference
@@ -476,6 +475,19 @@ class FamilyChecks(unittest.TestCase):
             any("REFERENCE_RECOMPUTE_MISMATCH" in error for error in errors),
             errors,
         )
+
+    def test_nonnumeric_margin_and_entropy_are_rejected(self):
+        for field in ("top1_top2_margin", "routing_entropy"):
+            with self.subTest(field=field):
+                record = copy.deepcopy(self.record)
+                record["result"]["routing"]["layers"][0][field] = "not a number"
+                errors = mr.check_family(record, "x")
+                self.assertTrue(any(f"{field} must be a non-negative number" in e for e in errors), errors)
+
+    def test_negative_entropy_is_rejected(self):
+        self.record["result"]["routing"]["layers"][0]["routing_entropy"] = -0.5
+        errors = mr.check_family(self.record, "x")
+        self.assertTrue(any("routing_entropy must be a non-negative number" in e for e in errors), errors)
 
     def test_negative_margin_is_rejected(self):
         layer = self.record["result"]["routing"]["layers"][0]

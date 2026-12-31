@@ -16,7 +16,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _PIPELINES = Path(__file__).resolve().parent
 if str(_PIPELINES) not in sys.path:
@@ -98,9 +98,10 @@ def _declared_positive_int(fingerprint: Any, field: str) -> int | None:
     if not isinstance(fingerprint, dict):
         return None
     declared = fingerprint.get(field)
-    if oc.is_genuine_int(declared) and declared > 0:
-        return declared
-    return None
+    if not oc.is_genuine_int(declared):
+        return None
+    count = cast(int, declared)
+    return count if count > 0 else None
 
 
 def _declared_expert_count(fingerprint: Any) -> int | None:
@@ -125,7 +126,7 @@ def _check_expert_agreement_range(routing: dict[str, Any], where: str) -> list[s
     """expert_agreement is a fraction, so it lives in [0, 1]."""
 
     agreement = routing.get("expert_agreement")
-    if not oc.is_number(agreement) or not 0.0 <= float(agreement) <= 1.0:
+    if not oc.is_number(agreement) or not 0.0 <= float(cast("int | float", agreement)) <= 1.0:
         return [f"{where}.result.routing.expert_agreement must be in [0, 1]"]
     return []
 
@@ -175,7 +176,9 @@ def _check_modal_agreement(
         )
     agreement = routing.get("expert_agreement")
     expected_agreement = count / len(tops)
-    if oc.is_number(agreement) and abs(float(agreement) - expected_agreement) > 1e-6:
+    if oc.is_number(agreement) and (
+        abs(float(cast("int | float", agreement)) - expected_agreement) > 1e-6
+    ):
         errors.append(
             f"{where}.result.routing.expert_agreement is {agreement} but the "
             f"recorded layers agree {expected_agreement:.6f} of the time"
@@ -308,7 +311,9 @@ def _recomputed_layer_mismatches(
         ("routing_entropy", actual.routing_entropy),
     ):
         recorded = layer.get(field)
-        if not oc.is_number(recorded) or abs(float(recorded) - value) > RECOMPUTE_TOLERANCE:
+        if not oc.is_number(recorded) or (
+            abs(float(cast("int | float", recorded)) - value) > RECOMPUTE_TOLERANCE
+        ):
             errors.append(
                 f"{spot}.{field} is {recorded!r} but the reference router "
                 f"computes {value!r}"
