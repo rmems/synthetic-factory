@@ -360,12 +360,13 @@ class StaticTraceChecks(unittest.TestCase):
             checker.check(step, None, 1)
 
     def test_recorded_mcp_argument_order_preserves_the_exact_envelope(self):
-        schema = {"type": "object", "properties": {}, "additionalProperties": False}
+        child = {"type": "object", "properties": {}, "additionalProperties": False}
+        schema = {"type": "object", "properties": {"can't": child}, "additionalProperties": False}
         specs = {"demo": {"name": "demo", "tools": [{"name": "find", "inputSchema": schema}]}}
         checks = McpChecks(specs)
         server = checks.servers["demo"]
         server.initialized = True
-        params = {"name": "find", "arguments": {"z; extra": 1, "a_extra": 2}}
+        params = {"name": "find", "arguments": {"can't": {"z; extra": 1, "a_extra": 2}}}
         _, error = mcp.checked_tool(server, params, 1)
         request = {"server": "demo", "method": "tools/call", "params": params}
         saved = json.loads(json.dumps(request, sort_keys=True))

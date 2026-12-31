@@ -18,24 +18,30 @@ def _property_path(finding: str) -> str:
     return path if marker else ""
 
 
+def _quoted_end(message: str, start: int) -> int:
+    """Skip a repr string, including escapes and embedded separators."""
+    index = start + 1
+    while index < len(message):
+        if message[index] == message[start]:
+            return index + 1
+        index += 2 if message[index] == "\\" else 1
+    return len(message)
+
+
 def _findings(message: str) -> list[str]:
-    """Split outside quoted property names, respecting repr's backslash escapes."""
+    """Unexpected property names are quoted. Schema paths can contain apostrophes."""
     rows: list[str] = []
-    quote = ""
-    start = 0
-    escaped = False
-    for index, char in enumerate(message):
-        if escaped:
-            escaped = False
-        elif quote:
-            escaped = char == "\\"
-            if char == quote:
-                quote = ""
-        elif char in ("'", '"'):
-            quote = char
+    marker = ": unexpected property "
+    start = index = 0
+    while index < len(message):
+        if message.startswith(marker, index):
+            index = _quoted_end(message, index + len(marker))
         elif message.startswith("; ", index):
             rows.append(message[start:index])
-            start = index + 2
+            index += 2
+            start = index
+        else:
+            index += 1
     rows.append(message[start:])
     return rows
 
