@@ -118,6 +118,8 @@ class McpChecks:
     def __init__(self, specs: Mapping[str, Any]) -> None:
         self.servers = {name: Server(spec) for name, spec in specs.items()}
         self.requests = 0
+        self.uncertain_keys: dict[str, set[str]] = {name: set() for name in specs}
+        self.uncertain_stores: set[str] = set()
         self.resource_reads: set[tuple[str, str]] = set()
         self.successful_calls: set[tuple[str, str]] = set()
 
@@ -160,14 +162,15 @@ class McpChecks:
             return any(step < server.first_call_at for step in server.listed_at)
         return None
 
-    @staticmethod
-    def _apply_fault(server: Server, kind: str | None, text: str, n: int) -> str:
+    def _apply_fault(self, server: Server, kind: str | None, text: str, n: int) -> str:
         if kind == mcp.FAULT_SCHEMA_DRIFT and not server.drifted:
             server.drifted = True
             text = _after_notice(text, n)
         if kind == mcp.FAULT_SERVER_RESTART:
             server.initialized = False
             server.store.clear()
+            self.uncertain_keys[server.name].clear()
+            self.uncertain_stores.discard(server.name)
         return text
 
     def _expected(
@@ -222,29 +225,39 @@ class McpChecks:
         self, server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any], text: str
     ) -> bool | None:
         kind = behavior["kind"]
-        key = arguments.get(behavior.get("key_arg", "key"))
-        value = arguments.get(behavior.get("value_arg", "value"))
-        if not isinstance(key, str) or (kind == "set" and not isinstance(value, str)):
-            return self._ambiguous_state(server, kind, key, text)
-        if kind == "get" and key not in server.store:
+        raw_key = arguments.get(behavior.get("key_arg", "key"))
+        raw_value = arguments.get(behavior.get("value_arg", "value"))
+        if isinstance(raw_key, (dict, list)):
+            if kind == "set":
+                server.store.clear()
+                self.uncertain_stores.add(server.name)
             return _tool_error_flag(text, self.requests)
+        key = str(raw_key)
         if kind == "set":
-            message, failed = f"stored {key}", False
-        else:
-            message, failed = server.store[key], False
-        if text != canonical_text(mcp.tool_result(self.requests, message, failed)):
-            return None
-        if kind == "set":
-            server.store[key] = value
-        return failed
+            return self._record_write(server, key, raw_value, text)
+        if key in self.uncertain_keys[server.name]:
+            return _tool_error_flag(text, self.requests)
+        if key in server.store:
+            return self._match_tool_result(text, server.store[key], False)
+        if server.name in self.uncertain_stores:
+            return _tool_error_flag(text, self.requests)
+        return self._match_tool_result(text, f"nothing stored under {key!r}", True)
 
-    def _ambiguous_state(self, server: Server, kind: str, key: Any, text: str) -> bool | None:
-        if kind == "set":
-            server.store.clear()
-            if isinstance(key, str):
-                expected = canonical_text(mcp.tool_result(self.requests, f"stored {key}", False))
-                return False if text == expected else None
-        return _tool_error_flag(text, self.requests)
+    def _record_write(self, server: Server, key: str, value: Any, text: str) -> bool | None:
+        result = self._match_tool_result(text, f"stored {key}", False)
+        if result is None:
+            return None
+        if isinstance(value, (dict, list)):
+            server.store.pop(key, None)
+            self.uncertain_keys[server.name].add(key)
+        else:
+            server.store[key] = str(value)
+            self.uncertain_keys[server.name].discard(key)
+        return result
+
+    def _match_tool_result(self, text: str, message: str, failed: bool) -> bool | None:
+        expected = canonical_text(mcp.tool_result(self.requests, message, failed))
+        return failed if text == expected else None
 
 
 bind_import_twin(__name__)
