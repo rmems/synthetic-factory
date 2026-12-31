@@ -70,6 +70,11 @@ def _echo(
 def _lookup(
     _server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any]
 ) -> tuple[str, bool]:
+    return lookup_result(behavior, arguments)
+
+
+def lookup_result(behavior: Mapping[str, Any], arguments: Mapping[str, Any]) -> tuple[str, bool]:
+    """Resolve a static table entry without accessing session state."""
     key, table = _key_of(behavior, arguments), behavior.get("table", {})
     if key in table:
         return table[key], False

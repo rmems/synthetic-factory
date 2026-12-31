@@ -27,6 +27,7 @@ __all__ = [
     "TOOLS_CHANGED",
     "DeclarationReplies",
     "McpSurface",
+    "bounded_reply",
     "checked_tool",
     "client_ack",
     "empty_page",
@@ -173,6 +174,17 @@ def _render_prompt(template: str, arguments: Mapping[str, Any]) -> str | None:
         return None
     parts.append(template[offset:])
     return "".join(parts)
+
+
+def bounded_reply(method: str, reply: dict[str, Any], prefix_size: int) -> dict[str, Any]:
+    """Include framing, escaping and preceding notifications in the observation budget."""
+    if method != "prompts/get" or "result" not in reply:
+        return reply
+    if len(canonical_text(reply)) + prefix_size > cv.MAX_OBSERVATION_CHARS:
+        return _error_body(
+            reply["id"], _ERR_INVALID_PARAMS, "rendered prompt exceeds observation limit"
+        )
+    return reply
 
 
 class DeclarationReplies:
@@ -354,6 +366,7 @@ class McpSurface(Surface):
         body = transport_error(self.request_id, kind)
         if body is None:
             body = self._dispatch(server, args, kind)
+        body = bounded_reply(args["method"], body, sum(len(note) + 1 for note in pending))
         return "\n".join(pending + [canonical_text(body)])
 
     def _dispatch(

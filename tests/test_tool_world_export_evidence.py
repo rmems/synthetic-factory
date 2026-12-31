@@ -183,6 +183,16 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(6, change, "inconsistent MCP observation at step 7")
 
+    def test_lookup_miss_cannot_claim_success(self):
+        def change(record):
+            step = record["training_view"]["steps"][4]
+            body = json.loads(step["observation"])
+            self.assertIs(body["result"]["isError"], True)
+            body["result"]["isError"] = False
+            step["observation"] = canonical_text(body)
+
+        self._assert_refused(24, change, "inconsistent MCP observation at step 5")
+
     def test_unread_resource_cannot_pass_the_predicate(self):
         def change(record):
             hidden = record["payload"]["predicate_results"]["hidden"]
@@ -337,7 +347,7 @@ class RecordedTraceConsistency(unittest.TestCase):
 class StaticTraceChecks(unittest.TestCase):
     def test_recorded_error_keeps_original_unexpected_key_order(self):
         world = plain_env(ADD_SUB, 1)
-        args = {"value": "ok", "z_extra": 1, "a_extra": 2}
+        args = {"value": "ok", "z; extra": 1, "a_extra": 2}
         error = world.call_error(cv.TOOL_REPORT, args)
         step = {
             "tool_call": {"name": cv.TOOL_REPORT, "args": dict(sorted(args.items()))},
@@ -345,7 +355,7 @@ class StaticTraceChecks(unittest.TestCase):
         }
         checker = ObservationChecks(world)
         checker.check(step, None, 1)
-        step["observation"] = error.replace("z_extra", "other")
+        step["observation"] = error.replace("z; extra", "other")
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "call error"):
             checker.check(step, None, 1)
 
@@ -355,7 +365,7 @@ class StaticTraceChecks(unittest.TestCase):
         checks = McpChecks(specs)
         server = checks.servers["demo"]
         server.initialized = True
-        params = {"name": "find", "arguments": {"z_extra": 1, "a_extra": 2}}
+        params = {"name": "find", "arguments": {"z; extra": 1, "a_extra": 2}}
         _, error = mcp.checked_tool(server, params, 1)
         request = {"server": "demo", "method": "tools/call", "params": params}
         saved = json.loads(json.dumps(request, sort_keys=True))
@@ -374,6 +384,16 @@ class StaticTraceChecks(unittest.TestCase):
             _ordered_failures(cases, "a: b", [timeout, "FAIL a: b: file does not exist"])
         )
         self.assertTrue(_ordered_failures(cases, "a: b", ["FAIL a: file does not exist", timeout]))
+
+    def test_prompt_limit_includes_escaped_text_and_notice(self):
+        reply = {"id": 1, "jsonrpc": "2.0", "result": {"text": ""}}
+        room = cv.MAX_OBSERVATION_CHARS - len(canonical_text(reply))
+        reply["result"]["text"] = "x" * room
+        self.assertEqual(mcp.bounded_reply("prompts/get", reply, 0), reply)
+        prefix = len(mcp.TOOLS_CHANGED) + 1
+        self.assertIn("error", mcp.bounded_reply("prompts/get", reply, prefix))
+        reply["result"]["text"] = "\u2603" * 400
+        self.assertIn("error", mcp.bounded_reply("prompts/get", reply, 0))
 
     def test_prompt_arguments_are_literal_and_bounded(self):
         from tool_world.surfaces.mcp_servers import Server
@@ -413,7 +433,8 @@ class StaticTraceChecks(unittest.TestCase):
         args = {"server": "demo", "method": "resources/list"}
         current = canonical_text({"jsonrpc": "2.0", "id": 2, "result": {"resources": []}})
         initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + current, 2)
-        for bad in (reply, notice + current, "", "{}", current + "\n" + current):
+        stale = canonical_text({"jsonrpc": "2.0", "id": 1, "result": {"resources": []}})
+        for bad in (stale, reply, notice + current, "", "{}", current + "\n" + current):
             checks = initialized()
             with self.subTest(bad=bad), self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
                 checks.check(args, mcp.FAULT_SCHEMA_DRIFT, notice + bad, 2)

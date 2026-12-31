@@ -10,7 +10,7 @@ from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json
 from .surfaces import mcp
 from .surfaces.base import canonical_text
-from .surfaces.mcp_servers import Server
+from .surfaces.mcp_servers import Server, lookup_result
 
 
 def _property_path(finding: str) -> str:
@@ -18,10 +18,32 @@ def _property_path(finding: str) -> str:
     return path if marker else ""
 
 
+def _findings(message: str) -> list[str]:
+    """Split outside quoted property names, respecting repr's backslash escapes."""
+    rows: list[str] = []
+    quote = ""
+    start = 0
+    escaped = False
+    for index, char in enumerate(message):
+        if escaped:
+            escaped = False
+        elif quote:
+            escaped = char == "\\"
+            if char == quote:
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif message.startswith("; ", index):
+            rows.append(message[start:index])
+            start = index + 2
+    rows.append(message[start:])
+    return rows
+
+
 def _ordered_findings(message: str) -> list[str]:
     """Ignore only the order of adjacent unexpected keys on the same object."""
     result: list[str] = []
-    for path, group in groupby(message.split("; "), _property_path):
+    for path, group in groupby(_findings(message), _property_path):
         rows = list(group)
         if path:
             rows.sort()
@@ -96,11 +118,13 @@ class McpChecks:
     def check(self, args: Mapping[str, Any], kind: str | None, text: str, n: int) -> None:
         self.requests += 1
         server = self.servers[args["server"]]
+        original_size = len(text)
         text = self._apply_fault(server, kind, text, n)
         expected = self._expected(server, args, kind)
         if expected is None:
             self._check_result(args, text, n)
             return
+        expected = mcp.bounded_reply(args["method"], expected, original_size - len(text))
         cv.refuse_when(
             not _reply_matches(text, expected),
             cv.FINDING_RECORD_MALFORMED,
@@ -145,22 +169,43 @@ class McpChecks:
         expected = mcp.transport_error(self.requests, kind)
         if expected is None:
             expected = mcp.DeclarationReplies(self.requests).response(server, args, kind)
-        if expected is None:
-            _, expected = mcp.checked_tool(server, args.get("params", {}), self.requests)
         return expected
 
     def _check_result(self, args: Mapping[str, Any], text: str, n: int) -> None:
-        is_error = _tool_error_flag(text, self.requests)
+        server = self.servers[args["server"]]
+        params = args.get("params", {})
+        tool, error = mcp.checked_tool(server, params, self.requests)
+        if error is not None:
+            cv.refuse_when(
+                not _reply_matches(text, error),
+                cv.FINDING_RECORD_MALFORMED,
+                f"inconsistent MCP observation at step {n}",
+            )
+            return
+        is_error = self._result_flag(tool, params, text)
         cv.refuse_when(
             is_error is None,
             cv.FINDING_RECORD_MALFORMED,
             f"inconsistent MCP observation at step {n}",
         )
-        server = self.servers[args["server"]]
         if server.first_call_at is None:
             server.first_call_at = self.requests
         if is_error is False:
             self.successful_calls.add((args["server"], args["params"]["name"]))
+
+    def _result_flag(
+        self, tool: Mapping[str, Any], params: Mapping[str, Any], text: str
+    ) -> bool | None:
+        behavior = tool.get("behavior", {})
+        kind = behavior.get("kind", "echo")
+        if kind == "lookup":
+            message, failed = lookup_result(behavior, params.get("arguments", {}))
+        elif kind == "fail":
+            message, failed = behavior.get("message", "tool failed"), True
+        else:
+            return _tool_error_flag(text, self.requests)
+        expected = canonical_text(mcp.tool_result(self.requests, message, failed))
+        return failed if text == expected else None
 
 
 bind_import_twin(__name__)
