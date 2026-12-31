@@ -9,9 +9,17 @@ if __package__:
     from .oracle_grounded import distill_contract as oc
     from .oracle_grounded.distill_vocabulary import is_timestamp
 else:
-    getattr(sys.modules.get("pipelines"), "_join_package_sibling", lambda name: None)(
-        "distillation_timestamps"
-    )
+    # Join an in-progress qualified import without changing the sealed package registry.
+    package = sys.modules.get("pipelines")
+    local_sibling = getattr(package, "_local_package_sibling", None)
+    load_sibling = getattr(package, "_load_package_sibling", None)
+    if local_sibling and load_sibling:
+        name = "distillation_timestamps"
+        if local_sibling(name, allow_initializing=True) is not None:
+            load_sibling(name)
+            sibling = local_sibling(name)
+            if sibling is not None:
+                sys.modules[name] = sibling
     from oracle_grounded import distill_contract as oc
     from oracle_grounded.distill_vocabulary import is_timestamp
 
