@@ -174,6 +174,29 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(6, change, "inconsistent MCP observation at step 7")
 
+    def test_successful_tool_call_requires_string_text(self):
+        def change(record):
+            step = record["training_view"]["steps"][6]
+            body = json.loads(step["observation"])
+            body["result"]["content"][0]["text"] = 7
+            step["observation"] = canonical_text(body)
+
+        self._assert_refused(6, change, "inconsistent MCP observation at step 7")
+
+    def test_unread_resource_cannot_pass_the_predicate(self):
+        def change(record):
+            hidden = record["payload"]["predicate_results"]["hidden"]
+            hidden["resource_read:server=tickets,uri=tickets://policy"] = True
+
+        self._assert_refused(7, change, "inconsistent resource_read")
+
+    def test_unobserved_mcp_call_cannot_pass_the_predicate(self):
+        def change(record):
+            hidden = record["payload"]["predicate_results"]["hidden"]
+            hidden["tool_called:server=tickets,tool=get_status"] = True
+
+        self._assert_refused(8, change, "inconsistent tool_called")
+
     def test_repeated_timeout_cannot_count_as_two_cases(self):
         def change(record):
             step = record["training_view"]["steps"][4]
@@ -312,6 +335,30 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 
 class StaticTraceChecks(unittest.TestCase):
+    def test_overlapping_case_ids_cannot_double_count_a_timeout(self):
+        from tool_world.export_observations import _ordered_failures
+
+        check = {"kind": "file_exists", "path": "file"}
+        cases = [{"id": name, "check": check} for name in ("a", "a: b")]
+        timeout = "FAIL a: b: ETIMEDOUT after 30s (environment)"
+        self.assertFalse(
+            _ordered_failures(cases, "a: b", [timeout, "FAIL a: b: file does not exist"])
+        )
+        self.assertTrue(_ordered_failures(cases, "a: b", ["FAIL a: file does not exist", timeout]))
+
+    def test_prompt_arguments_are_literal_and_bounded(self):
+        from tool_world.surfaces.mcp_servers import Server
+
+        server = Server({"name": "demo", "prompts": [{"name": "p", "text": "{{a}} {{b}}"}]})
+        server.initialized = True
+        params = {"name": "p", "arguments": {"a": "{{b}}", "b": "ok"}}
+        request = {"method": "prompts/get", "params": params}
+        replies = mcp.DeclarationReplies(2)
+        reply = replies.response(server, request, None)
+        self.assertEqual(reply["result"]["messages"][0]["content"]["text"], "{{b}} ok")
+        params["arguments"]["a"] = "x" * cv.MAX_OBSERVATION_CHARS
+        self.assertIn("error", replies.response(server, request, None))
+
     def test_drift_framing_tracks_request_ids_and_client_acknowledgments(self):
         def initialized():
             checks = McpChecks({"demo": {"name": "demo"}})

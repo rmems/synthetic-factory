@@ -13,6 +13,7 @@ precedes the next call's.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -157,6 +158,23 @@ def tool_result(request_id: int, text: str, is_error: bool) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": request_id, "result": {"content": content, "isError": is_error}}
 
 
+def _render_prompt(template: str, arguments: Mapping[str, Any]) -> str | None:
+    """Substitute original placeholders once, keeping inserted values literal."""
+    parts = []
+    offset = size = 0
+    for match in re.finditer(r"\{\{([^{}]+)\}\}", template):
+        value = str(arguments.get(match[1], match[0]))
+        size += match.start() - offset + len(value)
+        if size > cv.MAX_OBSERVATION_CHARS:
+            return None
+        parts.extend((template[offset : match.start()], value))
+        offset = match.end()
+    if size + len(template) - offset > cv.MAX_OBSERVATION_CHARS:
+        return None
+    parts.append(template[offset:])
+    return "".join(parts)
+
+
 class DeclarationReplies:
     """Pure protocol replies shared by the surface and recorded-trace checks."""
 
@@ -267,9 +285,9 @@ class DeclarationReplies:
         arguments = params.get("arguments", {})
         if not isinstance(arguments, Mapping):
             return self._error(_ERR_INVALID_PARAMS, "invalid params: arguments must be an object")
-        text = row["text"]
-        for key, value in arguments.items():
-            text = text.replace("{{" + str(key) + "}}", str(value))
+        text = _render_prompt(row["text"], arguments)
+        if text is None:
+            return self._error(_ERR_INVALID_PARAMS, "rendered prompt exceeds observation limit")
         return self._result(
             {
                 "description": row.get("description", ""),

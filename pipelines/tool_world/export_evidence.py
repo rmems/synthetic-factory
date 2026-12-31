@@ -87,7 +87,9 @@ def _check_step(action: Mapping[str, Any], step: Mapping[str, Any], n: int) -> e
 _Hits = list[faults.ScheduledFault | None]
 
 
-def _check_actions(actions: Any, steps: Any, world: env.Environment) -> tuple[str, _Hits]:
+def _check_actions(
+    actions: Any, steps: Any, world: env.Environment, observations: ObservationChecks | None = None
+) -> tuple[str, _Hits]:
     cv.refuse_when(
         not isinstance(actions, list) or not actions or len(actions) != len(steps),
         cv.FINDING_RECORD_MALFORMED,
@@ -96,7 +98,7 @@ def _check_actions(actions: Any, steps: Any, world: env.Environment) -> tuple[st
     # IDs may be shared across tools and kinds. Keep the specific schedule
     # entry selected for each call without dispatching the recorded tools.
     replay = faults.FaultEngine(world.fault_engine.scheduled)
-    observations = ObservationChecks(world)
+    observations = observations or ObservationChecks(world)
     hits: _Hits = []
     rows = []
     for n, (action, step) in enumerate(zip(actions, steps, strict=True), 1):
@@ -175,6 +177,17 @@ def _trace_facts(
     return len(actions), _last_report(actions, world), _confirmations_suffice(actions, world, hits)
 
 
+def _check_mcp_calls(
+    task: Any, results: Mapping[str, Any], observations: ObservationChecks
+) -> None:
+    for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
+        for name, args in declared:
+            expected = observations.mcp.predicate(name, args)
+            if expected is not None:
+                label = predicates.predicate_label(name, args)
+                _equal(results[group][label], expected, name)
+
+
 def _check_verdict(
     results: Mapping[str, Any],
     world: env.Environment,
@@ -246,7 +259,8 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     )
     records.check_training_view(view)
     steps = view["steps"]
-    digest, hits = _check_actions(payload["actions"], steps, world)
+    observations = ObservationChecks(world)
+    digest, hits = _check_actions(payload["actions"], steps, world, observations)
     evidence = payload["execution_evidence"]
     _equal(evidence["replay_digest"], digest, "recorded replay digest")
     _check_faults(evidence, hits, world)
@@ -267,6 +281,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
     trace = _trace_facts(payload["actions"], world, hits)
+    _check_mcp_calls(task, payload["predicate_results"], observations)
     _check_verdict(payload["predicate_results"], world, success, trace)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")

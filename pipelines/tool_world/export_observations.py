@@ -21,6 +21,20 @@ def _require(matches: bool, field: str, n: int) -> None:
     cv.refuse_when(not matches, cv.FINDING_RECORD_MALFORMED, f"inconsistent {field} at step {n}")
 
 
+def _matches_failure(line: str, case: Mapping[str, Any], timed_out: str) -> bool:
+    if case["id"] == timed_out:
+        return line == workspace_suites.timeout_line(timed_out)
+    check = case["check"]
+    prefix = f"FAIL {case['id']}: {check['path']}"
+    if line == f"{prefix} does not exist":
+        return True
+    if check["kind"] == "file_contains":
+        return line == f"{prefix} lacks {check['text']!r}"
+    if check["kind"] == "file_not_contains":
+        return line == f"{prefix} still contains {check['text']!r}"
+    return check["kind"] == "file_sha256" and line == f"{prefix} content differs"
+
+
 def _ordered_failures(cases: list, timed_out: str, failures: list[str]) -> bool:
     """A suite emits at most one failure per case, in declaration order."""
     timeout = workspace_suites.timeout_line(timed_out)
@@ -28,7 +42,7 @@ def _ordered_failures(cases: list, timed_out: str, failures: list[str]) -> bool:
         return False
     remaining = iter(cases)
     for failure in failures:
-        if not any(failure.startswith(f"FAIL {case['id']}: ") for case in remaining):
+        if not any(_matches_failure(failure, case, timed_out) for case in remaining):
             return False
     return True
 
