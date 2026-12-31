@@ -50,9 +50,11 @@ SHA-256. It never supplies the source commit.
   the command fails. A retry requires another fresh destination. Use a destination whose parent
   directories stay in place during the export. The writer requires Linux directory
   descriptors, `/proc/self/fd` and atomic `renameat2(RENAME_NOREPLACE)` support.
-  Sibling exports can share newly created parents. Each export checks rename
-  support with a temporary empty file in the pinned parent before reserving
-  its own fresh output directory.
+  Sibling exports can share newly created parents. Each export reserves its
+  own fresh directory and checks atomic rename support inside it before
+  writing either payload. The parent needs to allow directory creation.
+  Unsupported renames return `DESTINATION_UNAVAILABLE`. An empty reservation
+  can remain if the parent forbids removal.
 
 The line format uses sorted keys, ASCII escapes, comma-space and colon-space
 separators, exact decimal tokens and one LF, including the final line.

@@ -2,10 +2,15 @@
 
 import hashlib
 import json
+import os
+import tempfile
 import unittest
+from functools import wraps
+from pathlib import Path
 
 import tool_world_test_support as support
 from tool_world import export
+from tool_world._contract import ATOMIC_RENAME_UNSUPPORTED
 
 FIXTURE = support.REPO / "tests" / "fixtures" / "tool-world-run"
 COMMIT = "fdf392206e7425736c80d265504e3ef2c9e4c050"  # #421 fixture snapshot
@@ -16,6 +21,31 @@ requires_pinned_writer = unittest.skipUnless(
     export._DIR_FD_WRITES and export._PROC_FD.is_dir(),
     "successful export requires Linux directory descriptors and /proc/self/fd",
 )
+
+
+def check_temp_publication():
+    """Check real no-replace support on the filesystem used by TemporaryDirectory."""
+    with tempfile.TemporaryDirectory() as temp:
+        (Path(temp) / "source").touch()
+        directory = os.open(temp, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            export.rename_noreplace(directory, "source", "target")
+        except OSError as exc:
+            if exc.errno not in ATOMIC_RENAME_UNSUPPORTED:
+                raise
+            raise unittest.SkipTest(f"temporary filesystem lacks no-replace rename: {exc}") from exc
+        finally:
+            os.close(directory)
+
+
+def requires_publication(test):
+    @requires_pinned_writer
+    @wraps(test)
+    def checked(self):
+        check_temp_publication()
+        return test(self)
+
+    return checked
 
 
 def save_run(path, header, records):

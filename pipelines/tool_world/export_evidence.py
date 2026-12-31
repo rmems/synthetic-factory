@@ -192,6 +192,13 @@ def _confirmations_suffice(actions: list, world: env.Environment, hits: _Hits) -
     return True
 
 
+def _trace_facts(
+    actions: list, world: env.Environment, hits: _Hits
+) -> tuple[int, str | None, bool]:
+    """Derive the predicate inputs from the checked trace without executing it."""
+    return len(actions), _last_report(actions, world), _confirmations_suffice(actions, world, hits)
+
+
 def _check_verdict(
     results: Mapping[str, Any],
     world: env.Environment,
@@ -283,12 +290,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
-    actions = payload["actions"]
-    trace = (
-        len(actions),
-        _last_report(actions, world),
-        _confirmations_suffice(actions, world, hits),
-    )
+    trace = _trace_facts(payload["actions"], world, hits)
     _check_verdict(payload["predicate_results"], world, success, trace)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")

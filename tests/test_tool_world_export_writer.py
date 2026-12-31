@@ -32,7 +32,7 @@ class PinnedDestination(unittest.TestCase):
                 export.export_runs([support.FIXTURE], out, support.COMMIT)
             self.assertFalse(out.parent.exists())
 
-    @support.requires_pinned_writer
+    @support.requires_publication
     def test_missing_parents_are_created_for_a_fresh_destination(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "first" / "second" / "candidate"
@@ -64,7 +64,7 @@ class PinnedDestination(unittest.TestCase):
                 export.export_runs([support.FIXTURE], out, support.COMMIT)
             self.assertEqual(list((raw / "existing").iterdir()), [])
 
-    @support.requires_pinned_writer
+    @support.requires_publication
     def test_manifest_publication_without_hard_links(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "fresh"
@@ -73,7 +73,7 @@ class PinnedDestination(unittest.TestCase):
             self.assertEqual(json.loads((out / "EXPORT.json").read_bytes()), summary)
             self.assertEqual({p.name for p in out.iterdir()}, {"episodes.jsonl", "EXPORT.json"})
 
-    @support.requires_pinned_writer
+    @support.requires_publication
     def test_manifest_cannot_replace_a_concurrent_file(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "fresh"
@@ -110,7 +110,7 @@ class PinnedDestination(unittest.TestCase):
             ):
                 export.export_runs([support.FIXTURE], parent / "candidate", support.COMMIT)
 
-    @support.requires_pinned_writer
+    @support.requires_publication
     def test_parent_swapped_after_open_cannot_redirect_writes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -143,7 +143,7 @@ class PinnedDestination(unittest.TestCase):
             )
             self.assertTrue((moved / "EXPORT.json").is_file())
 
-    @support.requires_pinned_writer
+    @support.requires_publication
     def test_concurrent_siblings_share_a_fresh_parent(self):
         with tempfile.TemporaryDirectory() as temp:
             parent = Path(temp) / "shared"
@@ -211,7 +211,7 @@ class PinnedDestination(unittest.TestCase):
                 export.export_runs([support.FIXTURE], root / "shared" / "leaf", support.COMMIT)
             self.assertEqual(list(other.iterdir()), [])
 
-    @support.requires_pinned_writer
+    @support.requires_publication
     def test_deep_walk_holds_at_most_two_directory_handles(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp).joinpath(*(str(i) for i in range(24)))
@@ -240,7 +240,7 @@ class PinnedDestination(unittest.TestCase):
             self.assertTrue((out / "EXPORT.json").is_file())
 
     @support.requires_pinned_writer
-    def test_unsupported_rename_refuses_before_leaf_and_leaves_no_probe(self):
+    def test_unsupported_rename_refuses_before_payloads_and_removes_empty_leaf(self):
         with tempfile.TemporaryDirectory() as temp:
             parent = Path(temp)
             for code in (errno.ENOSYS, errno.EOPNOTSUPP):
@@ -253,3 +253,92 @@ class PinnedDestination(unittest.TestCase):
                 ):
                     export.export_runs([support.FIXTURE], parent / "leaf", support.COMMIT)
                 self.assertEqual(list(parent.iterdir()), [])
+
+    @support.requires_publication
+    def test_parent_allows_mkdir_but_not_file_renames_or_unlinks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp)
+            out = parent / "candidate"
+            rename, unlink = export.rename_noreplace, os.unlink
+
+            def child_rename(fd, source, target):
+                if os.path.samefile(parent, fd):
+                    raise PermissionError("parent denies rename")
+                return rename(fd, source, target)
+
+            def child_unlink(name, *, dir_fd):
+                if os.path.samefile(parent, dir_fd):
+                    raise PermissionError("parent denies unlink")
+                return unlink(name, dir_fd=dir_fd)
+
+            with (
+                mock.patch.object(export, "rename_noreplace", side_effect=child_rename),
+                mock.patch.object(export.os, "unlink", side_effect=child_unlink),
+            ):
+                summary = export.export_runs([support.FIXTURE], out, support.COMMIT)
+            self.assertEqual(list(parent.iterdir()), [out])
+            self.assertEqual({p.name for p in out.iterdir()}, {"episodes.jsonl", "EXPORT.json"})
+            self.assertIs(summary["admitted"], False)
+            self.assertEqual(summary["episodes_sha256"], support.EPISODES)
+
+    @support.requires_pinned_writer
+    def test_temp_gate_skips_only_unsupported_rename(self):
+        for code, expected in ((errno.EOPNOTSUPP, unittest.SkipTest), (errno.EIO, OSError)):
+            with (
+                self.subTest(code=code),
+                mock.patch.object(export, "rename_noreplace", side_effect=OSError(code, "probe")),
+                self.assertRaises(expected),
+            ):
+                support.check_temp_publication()
+
+    @support.requires_pinned_writer
+    def test_unsupported_rename_with_restricted_parent_preserves_refusal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            with (
+                mock.patch.object(
+                    export, "rename_noreplace", side_effect=OSError(errno.ENOSYS, "unsupported")
+                ),
+                mock.patch.object(export.os, "rmdir", side_effect=PermissionError("append only")),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+            ):
+                export.export_runs([support.FIXTURE], out, support.COMMIT)
+            self.assertEqual(list(out.iterdir()), [])
+
+    @support.requires_pinned_writer
+    def test_late_manifest_rename_failures_are_coded_refusals(self):
+        for code, finding in (
+            (errno.EOPNOTSUPP, cv.FINDING_DESTINATION_UNAVAILABLE),
+            (errno.EEXIST, cv.FINDING_DESTINATION_EXISTS),
+        ):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temp:
+                out = Path(temp) / "candidate"
+                with (
+                    mock.patch.object(export, "_check_publication"),
+                    mock.patch.object(
+                        export, "rename_noreplace", side_effect=OSError(code, "rename failed")
+                    ),
+                    self.assertRaisesRegex(cv.ToolWorldRefusal, finding),
+                ):
+                    export.export_runs([support.FIXTURE], out, support.COMMIT)
+                self.assertFalse((out / "EXPORT.json").exists())
+                self.assertTrue((out / export._PENDING_MANIFEST).is_file())
+
+    @support.requires_pinned_writer
+    def test_failed_probe_leaves_a_replacement_directory_alone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            moved = Path(temp) / "moved"
+
+            def replace_leaf(*_args):
+                out.rename(moved)
+                out.mkdir()
+                raise OSError(errno.EOPNOTSUPP, "unsupported")
+
+            with (
+                mock.patch.object(export, "rename_noreplace", side_effect=replace_leaf),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+            ):
+                export.export_runs([support.FIXTURE], out, support.COMMIT)
+            self.assertEqual(list(out.iterdir()), [])
+            self.assertEqual(list(moved.iterdir()), [])

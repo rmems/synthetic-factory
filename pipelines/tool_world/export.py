@@ -13,6 +13,7 @@ from typing import Any
 from . import catalog, export_evidence, run_files
 from . import vocabulary as cv
 from ._contract import (
+    ATOMIC_RENAME_UNSUPPORTED,
     bind_import_twin,
     dumps_exact_json,
     is_under_raw,
@@ -148,6 +149,7 @@ _DIR_FD_WRITES = (
     and os.open in os.supports_dir_fd
     and os.mkdir in os.supports_dir_fd
     and os.unlink in os.supports_dir_fd
+    and os.rmdir in os.supports_dir_fd
     and hasattr(os, "O_NOFOLLOW")
 )
 
@@ -197,21 +199,48 @@ def _check_child(parent_fd: int, name: str) -> None:
     )
 
 
+def _rename_at(directory: int, source: str, target: str) -> None:
+    try:
+        rename_noreplace(directory, source, target)
+    except OSError as exc:
+        if exc.errno not in ATOMIC_RENAME_UNSUPPORTED:
+            raise
+        raise cv.ToolWorldRefusal(
+            cv.FINDING_DESTINATION_UNAVAILABLE, f"atomic no-replace rename unavailable: {exc}"
+        ) from exc
+
+
 def _check_publication(directory: int) -> None:
-    """Exercise no-replace rename on the pinned filesystem before reserving the leaf."""
+    """Probe inside the fresh leaf before writing either payload."""
     source = private_entry_name("export-probe")
     target = private_entry_name("export-probe")
     _write_at(directory, source, b"")
     try:
-        rename_noreplace(directory, source, target)
-    except OSError as exc:
-        raise cv.ToolWorldRefusal(
-            cv.FINDING_DESTINATION_UNAVAILABLE, f"atomic no-replace rename unavailable: {exc}"
-        ) from exc
-    else:
+        _rename_at(directory, source, target)
         source = target
     finally:
         os.unlink(source, dir_fd=directory)
+
+
+def _reserve_leaf(parent: int, name: str, flags: int) -> int:
+    """A parent may permit mkdir but deny renaming and unlinking its entries."""
+    os.mkdir(name, dir_fd=parent)
+    leaf = os.open(name, flags, dir_fd=parent)
+    try:
+        _check_publication(leaf)
+    except BaseException as failure:
+        try:
+            # Only remove our own still-empty reservation. Never recurse or
+            # mask the refusal if the parent disallows removing the directory.
+            current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if os.path.samestat(current, os.fstat(leaf)):
+                os.rmdir(name, dir_fd=parent)
+        except OSError as cleanup:
+            failure.add_note(f"Could not remove empty reservation {name!r}: {cleanup}")
+        finally:
+            os.close(leaf)
+        raise
+    return leaf
 
 
 def _open_destination(out: Path) -> int:
@@ -235,9 +264,7 @@ def _open_destination(out: Path) -> int:
             directory = os.open(name, flags, dir_fd=parent)
             os.close(parent)
         _check_child(directory, out.name)
-        _check_publication(directory)
-        os.mkdir(out.name, dir_fd=directory)
-        return os.open(out.name, flags, dir_fd=directory)
+        return _reserve_leaf(directory, out.name, flags)
     finally:
         os.close(directory)
 
@@ -253,7 +280,7 @@ def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> Non
     try:
         _write_at(directory, "episodes.jsonl", data)
         _write_at(directory, _PENDING_MANIFEST, _line(summary).encode("ascii"))
-        rename_noreplace(directory, _PENDING_MANIFEST, "EXPORT.json")
+        _rename_at(directory, _PENDING_MANIFEST, "EXPORT.json")
     finally:
         os.close(directory)
 

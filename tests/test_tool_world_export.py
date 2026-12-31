@@ -16,7 +16,7 @@ import tool_world_test_support as support
 from tool_world import cli, env, export, generate, run_files
 from tool_world import vocabulary as cv
 from tool_world._contract import load_strict_json
-from tool_world_export_support import COMMIT, EPISODES, FIXTURE, requires_pinned_writer, save_run
+from tool_world_export_support import COMMIT, EPISODES, FIXTURE, requires_publication, save_run
 
 
 class CandidateExport(unittest.TestCase):
@@ -26,7 +26,7 @@ class CandidateExport(unittest.TestCase):
         self.root = Path(temp.name)
         self.out = self.root / "fresh destination"
 
-    @requires_pinned_writer
+    @requires_publication
     def test_fixture_bytes_and_unchanged_evidence_without_dispatch(self):
         before = (FIXTURE / "candidates.jsonl").read_bytes()
         with (
@@ -80,7 +80,7 @@ class CandidateExport(unittest.TestCase):
             export.export_runs([FIXTURE], self.out, COMMIT)
         self.assertFalse(self.out.exists())
 
-    @requires_pinned_writer
+    @requires_publication
     def test_repeated_content_across_seed_metadata_retains_both_sources(self):
         # Relabel one existing gold trace with a second draw identity. No actions run.
         header, records = run_files.load_run(FIXTURE)
@@ -246,7 +246,7 @@ class CandidateExport(unittest.TestCase):
         self.assertIn(cv.FINDING_DESTINATION_UNAVAILABLE, stderr)
         self.assertFalse(self.out.exists())
 
-    @requires_pinned_writer
+    @requires_publication
     def test_cli_exports_fixture(self):
         self._assert_cli(self.out, COMMIT, 0)
         self._assert_cli(self.out, COMMIT, 2)
