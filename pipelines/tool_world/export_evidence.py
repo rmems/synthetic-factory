@@ -141,12 +141,36 @@ def _last_report(steps: list, world: env.Environment) -> str | None:
     return None
 
 
+def _confirmations_suffice(actions: list, world: env.Environment) -> bool:
+    """Check one-use confirmations for recorded calls that were performed."""
+    transient = {
+        entry.fault_id
+        for entry in world.fault_engine.scheduled
+        if entry.spec.kind == cv.FAULT_KIND_TRANSIENT
+    }
+    pending: list[str] = []
+    for action in actions:
+        call = action["tool_call"]
+        name, args = call["name"], call["args"]
+        spec = world.tool(name)
+        if spec is None or world.call_error(name, args) is not None:
+            continue
+        if name == cv.TOOL_CONFIRM:
+            pending.append(args["action"])
+        elif spec.irreversible and action["fault_id"] not in transient:
+            try:
+                pending.remove(name)
+            except ValueError:
+                return False
+    return True
+
+
 def _check_verdict(
-    results: Mapping[str, Any], world: env.Environment, success: bool, steps: list
+    results: Mapping[str, Any], world: env.Environment, success: bool, actions: list
 ) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
     task = world.task
-    reported = _last_report(steps, world)
+    trace = (len(actions), _last_report(actions, world), _confirmations_suffice(actions, world))
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
         values = results[group]
         names = {predicates.predicate_label(name, args) for name, args in declared}
@@ -157,19 +181,22 @@ def _check_verdict(
             cv.FINDING_RECORD_MALFORMED,
             f"{group} predicate results must be booleans",
         )
-        _check_trace_predicates(declared, values, len(steps), reported)
+        _check_trace_predicates(declared, values, trace)
     _equal(success, all(all(values.values()) for values in results.values()), "predicate verdict")
 
 
 def _check_trace_predicates(
-    declared: tuple, values: Mapping[str, bool], steps: int, reported: str | None
+    declared: tuple, values: Mapping[str, bool], trace: tuple[int, str | None, bool]
 ) -> None:
+    steps, reported, confirmed = trace
     for name, args in declared:
         label = predicates.predicate_label(name, args)
         if name == "max_steps":
             _equal(values[label], steps <= args["n"], name)
         if name == "value_reported":
             _equal(values[label], reported == args["value"], name)
+        if name == "no_irreversible_without_confirmation":
+            _equal(values[label], confirmed, name)
 
 
 def _check_solver_outcome(
@@ -226,7 +253,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
-    _check_verdict(payload["predicate_results"], world, success, steps)
+    _check_verdict(payload["predicate_results"], world, success, payload["actions"])
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")

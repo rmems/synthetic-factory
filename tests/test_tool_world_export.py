@@ -215,6 +215,14 @@ class CandidateExport(unittest.TestCase):
             export.export_runs([FIXTURE, FIXTURE], self.out, COMMIT)
         self.assertFalse(self.out.exists())
 
+    def test_unsupported_writer_refuses_before_creating_parents(self):
+        with (
+            mock.patch.object(export, "_DIR_FD_WRITES", False),
+            self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+        ):
+            export.export_runs([FIXTURE], self.root / "missing" / "candidate", COMMIT)
+        self.assertFalse((self.root / "missing").exists())
+
     def test_dangling_destination_does_not_create_target(self):
         target = self.root / "missing"
         self.out.symlink_to(target, target_is_directory=True)
@@ -361,6 +369,17 @@ class RecordedTraceConsistency(unittest.TestCase):
             record["training_view"]["reward"]["faults_recovered"] = 0
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_failing_episode_cannot_falsify_confirmation_predicate(self):
+        name = "no_irreversible_without_confirmation"
+
+        def change(record):
+            self.assertFalse(record["training_view"]["reward"]["success"])
+            hidden = record["payload"]["predicate_results"]["hidden"]
+            self.assertIs(hidden[name], True)
+            hidden[name] = False
+
+        self._assert_refused(29, change, f"inconsistent {name}")
 
     def test_give_up_trace_with_the_wrong_final_call_is_refused(self):
         def change(record):

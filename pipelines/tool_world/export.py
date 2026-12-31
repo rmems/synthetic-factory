@@ -152,18 +152,13 @@ _DIR_FD_WRITES = (
 def _write_new(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
     """Reserve a fresh directory and write the completion manifest last."""
     cv.refuse_when(is_under_raw(out), cv.FINDING_DESTINATION_UNDER_RAW, f"raw tree: {out}")
+    cv.refuse_when(
+        not _DIR_FD_WRITES,
+        cv.FINDING_DESTINATION_UNAVAILABLE,
+        "pinned export requires Linux directory-descriptor support",
+    )
     try:
-        if _DIR_FD_WRITES:
-            _write_new_pinned(out, data, summary)
-            return
-        out.mkdir(parents=True)
-        with (out / "episodes.jsonl").open("xb") as stream:
-            stream.write(data)
-        pending = out / ".EXPORT.json.pending"
-        with pending.open("xb") as stream:
-            stream.write(_line(summary).encode("ascii"))
-        os.link(pending, out / "EXPORT.json")
-        pending.unlink()
+        _write_new_pinned(out, data, summary)
     except FileExistsError as exc:
         raise cv.ToolWorldRefusal(cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}") from exc
 
