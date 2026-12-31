@@ -10,7 +10,7 @@ from typing import Any
 from . import env, faults, predicates, records
 from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
-from .policies import scripted
+from .policies import scripted, variant_plan
 from .surfaces.base import ToolSpec
 from .surfaces.workspace import transient_observation
 
@@ -52,7 +52,7 @@ def check_header(header: Mapping[str, Any], catalog: Any) -> records.RunContext:
 
 def _check_initial_step(step: Mapping[str, Any], world: env.Environment, variant: str) -> None:
     """The opening intent and call are fixed before any observations or captures."""
-    plan = scripted._plan(world.task, variant)
+    plan = variant_plan(world.task, variant)
     cv.refuse_when(not plan, cv.FINDING_RECORD_MALFORMED, "unexpected step for empty plan")
     prefix, action = plan[0]
     _equal(step["tool_call"], scripted.substitute(action.tool_call, {}), "initial tool call")
@@ -122,7 +122,7 @@ def _check_observation(
         # Core calls answer with fixed text built from their arguments.
         expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
         _equal(step["observation"], expected, f"core observation at step {n}")
-    elif env._unperformed(hit):
+    elif env.unperformed(hit):
         expected = transient_observation(call["name"], call["args"])
         _equal(step["observation"], expected, f"transient observation at step {n}")
 
@@ -184,7 +184,7 @@ def _confirmations_suffice(actions: list, world: env.Environment, hits: _Hits) -
         if name == cv.TOOL_CONFIRM:
             pending.append(args["action"])
             continue
-        if not spec.irreversible or env._unperformed(hit):
+        if not spec.irreversible or env.unperformed(hit):
             continue
         if name not in pending:
             return False
@@ -193,15 +193,13 @@ def _confirmations_suffice(actions: list, world: env.Environment, hits: _Hits) -
 
 
 def _check_verdict(
-    results: Mapping[str, Any], world: env.Environment, success: bool, actions: list, hits: _Hits
+    results: Mapping[str, Any],
+    world: env.Environment,
+    success: bool,
+    trace: tuple[int, str | None, bool],
 ) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
     task = world.task
-    trace = (
-        len(actions),
-        _last_report(actions, world),
-        _confirmations_suffice(actions, world, hits),
-    )
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
         values = results[group]
         names = {predicates.predicate_label(name, args) for name, args in declared}
@@ -285,7 +283,13 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
-    _check_verdict(payload["predicate_results"], world, success, payload["actions"], hits)
+    actions = payload["actions"]
+    trace = (
+        len(actions),
+        _last_report(actions, world),
+        _confirmations_suffice(actions, world, hits),
+    )
+    _check_verdict(payload["predicate_results"], world, success, trace)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")

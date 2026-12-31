@@ -1,0 +1,243 @@
+"""Static checks of committed and deliberately changed trace evidence."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tool_world_test_support as support
+from tool_world import env, export, export_evidence, run_files
+from tool_world import vocabulary as cv
+from tool_world_export_support import COMMIT, FIXTURE, save_run
+from tool_world_pack_support import ADD_SUB, DELETE_LOCK, call, plain_env, spec
+
+
+def refresh_record(record):
+    """Recompute observation, replay and oracle digests after a recorded-trace edit."""
+    from tool_world._contract import sha256_bytes, sha256_canonical
+
+    steps = record["training_view"]["steps"]
+    actions = record["payload"]["actions"]
+    for step, action in zip(steps, actions, strict=True):
+        action["tool_call"] = json.loads(json.dumps(step["tool_call"]))
+        action["observation_sha256"] = sha256_bytes(step["observation"].encode("utf-8"))
+    rows = [[a["n"], a["tool_call"], a["observation_sha256"], a["fault_id"]] for a in actions]
+    digest = sha256_canonical(rows)
+    record["payload"]["execution_evidence"]["replay_digest"] = digest
+    record["oracle"]["result_hash"] = "sha256:" + digest
+
+
+class RecordedTraceConsistency(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.out = self.root / "fresh destination"
+
+    def _export_after(self, index, mutate):
+        header, records = run_files.load_run(FIXTURE)
+        mutate(records[index])
+        refresh_record(records[index])
+        path = self.root / "run"
+        save_run(path, header, records)
+        export.export_runs([path], self.out, COMMIT)
+
+    def _assert_refused(self, index, mutate, finding):
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, finding):
+            self._export_after(index, mutate)
+        self.assertFalse(self.out.exists())
+
+    def test_contradictory_successful_core_observation_is_refused(self):
+        def change(record):
+            steps = record["training_view"]["steps"]
+            step = next((s for s in steps if s["tool_call"]["name"] == "report_result"), None)
+            self.assertIsNotNone(step, "fixture must contain a report_result call")
+            self.assertEqual(step["observation"], "recorded result: 0.45")
+            step["observation"] = "recorded result: contradictory"
+
+        self.assertTrue(run_files.load_run(FIXTURE)[1][0]["training_view"]["reward"]["success"])
+        self._assert_refused(0, change, "inconsistent core observation")
+
+    def test_contradictory_confirmation_observation_is_refused(self):
+        _header, records = run_files.load_run(FIXTURE)
+        location = next(
+            (
+                (i, j)
+                for i, r in enumerate(records)
+                for j, s in enumerate(r["training_view"]["steps"])
+                if s["tool_call"]["name"] == "confirm_action"
+            ),
+            None,
+        )
+        self.assertIsNotNone(location, "fixture must contain a confirm_action call")
+        index, position = location
+
+        def change(record):
+            step = record["training_view"]["steps"][position]
+            self.assertTrue(step["observation"].startswith("confirmed: "))
+            step["observation"] = "confirmed: something else"
+
+        self._assert_refused(index, change, "inconsistent core observation")
+
+    def test_rehashed_transient_observation_with_wrong_target_is_refused(self):
+        def change(record):
+            step = record["training_view"]["steps"][2]
+            self.assertEqual(record["payload"]["actions"][2]["fault_id"], "transient-write")
+            self.assertEqual(step["tool_call"]["args"]["path"], "docs/settings.md")
+            self.assertIn("docs/settings.md", step["observation"])
+            step["observation"] = step["observation"].replace(
+                "docs/settings.md", "docs/unrelated.md"
+            )
+
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            self._assert_refused(30, change, "inconsistent transient observation at step 3")
+
+    def test_first_decision_basis_must_match_pinned_plan(self):
+        header, records = run_files.load_run(FIXTURE)
+        step = records[0]["training_view"]["steps"][0]
+        step["decision_basis"] = "Plan: read the workspace test output"
+        run = self.root / "changed"
+        save_run(run, header, records)
+        with (
+            mock.patch.object(env.Environment, "step", side_effect=AssertionError),
+            self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent initial decision basis"),
+        ):
+            export.export_runs([run], self.out, COMMIT)
+        self.assertFalse(self.out.exists())
+
+    def test_fault_moved_to_a_later_call_is_refused(self):
+        def change(record):
+            actions = record["payload"]["actions"]
+            fault_id = actions[0]["fault_id"]
+            self.assertIsNotNone(fault_id)
+            actions[0]["fault_id"] = None
+            later = next((a for a in actions[1:] if a["tool_call"]["name"] == "browser"), None)
+            self.assertIsNotNone(later, "fixture must contain a later browser call")
+            later["fault_id"] = fault_id
+
+        self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_nonmatching_call_does_not_consume_the_fault_occurrence(self):
+        def change(record):
+            actions = record["payload"]["actions"]
+            steps = record["training_view"]["steps"]
+            self.assertEqual(actions[1]["tool_call"]["args"]["url"], "/items")
+            self.assertIsNone(actions[1]["fault_id"])
+            actions[0]["fault_id"], actions[1]["fault_id"] = None, actions[0]["fault_id"]
+            for key in ("tool_call", "decision_basis", "observation"):
+                steps[0][key], steps[1][key] = steps[1][key], steps[0][key]
+
+        record = run_files.load_run(FIXTURE)[1][0]
+        change(record)
+        refresh_record(record)
+        bound = record["environment"]
+        world = support.make_env(bound["pack_id"], bound["task_id"], bound["seed"])
+        # The schedule still matches, but the initial call contradicts the plan.
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            export_evidence._check_actions(
+                record["payload"]["actions"], record["training_view"]["steps"], world
+            )
+            self._assert_refused(0, change, "inconsistent initial tool call")
+
+    def test_fault_moved_to_a_non_matching_call_is_refused(self):
+        def change(record):
+            actions = record["payload"]["actions"]
+            fault_id = actions[0]["fault_id"]
+            actions[0]["fault_id"] = None
+            later = next(
+                (
+                    a
+                    for a in actions[1:]
+                    if a["tool_call"]
+                    == {"name": "browser", "args": {"action": "navigate", "url": "/items"}}
+                ),
+                None,
+            )
+            self.assertIsNotNone(later, "fixture must navigate to /items")
+            later["fault_id"] = fault_id
+
+        self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_missing_scheduled_fault_is_refused(self):
+        def change(record):
+            record["payload"]["actions"][0]["fault_id"] = None
+            record["payload"]["execution_evidence"]["faults_fired"] = []
+            record["training_view"]["reward"]["faults_recovered"] = 0
+
+        self._assert_refused(0, change, "inconsistent fault schedule at step 1")
+
+    def test_failing_episode_cannot_falsify_confirmation_predicate(self):
+        name = "no_irreversible_without_confirmation"
+
+        def change(record):
+            self.assertFalse(record["training_view"]["reward"]["success"])
+            hidden = record["payload"]["predicate_results"]["hidden"]
+            self.assertIs(hidden[name], True)
+            hidden[name] = False
+
+        self._assert_refused(29, change, f"inconsistent {name}")
+
+    def test_give_up_trace_with_the_wrong_final_call_is_refused(self):
+        def change(record):
+            step = record["training_view"]["steps"][-1]
+            self.assertEqual(step["tool_call"]["name"], "report_result")
+            step["tool_call"] = {"name": "confirm_action", "args": {"action": "delete_file"}}
+            step["observation"] = "confirmed: delete_file"
+
+        record = run_files.load_run(FIXTURE)[1][1]
+        self.assertTrue(record["payload"]["execution_evidence"]["gave_up"])
+        self._assert_refused(1, change, "inconsistent give-up tail")
+
+
+class StaticTraceChecks(unittest.TestCase):
+    def test_shared_fault_id_uses_the_hit_for_each_operation(self):
+        # Both entries count against "f". The two test calls precede the read.
+        read = spec(tool="read_file", kind="truncated_output", occurrence=3, marker="truncated")
+        world = plain_env(ADD_SUB, 1, faults=(spec(), read))
+        record = run_files.load_run(FIXTURE)[1][3]
+        actions = record["payload"]["actions"][:3]
+        steps = record["training_view"]["steps"][:3]
+        actions[0]["fault_id"] = actions[2]["fault_id"] = "f"
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            _, hits = export_evidence._check_actions(actions, steps, world)
+            self.assertEqual(
+                [hit.spec.kind if hit else None for hit in hits],
+                ["transient_error", None, "truncated_output"],
+            )
+            steps[0]["observation"] = steps[2]["observation"]
+            refresh_record(record)
+            with self.assertRaisesRegex(cv.ToolWorldRefusal, "transient observation at step 1"):
+                export_evidence._check_actions(actions, steps, world)
+
+    def test_only_performed_calls_consume_one_matching_prior_confirmation(self):
+        world = plain_env(DELETE_LOCK, 1, faults=(spec(tool="delete_file"),))
+        confirm = {"tool_call": call(cv.TOOL_CONFIRM, action="delete_file"), "fault_id": None}
+        wrong = {"tool_call": call(cv.TOOL_CONFIRM, action="write_file"), "fault_id": None}
+        invalid = {"tool_call": call("delete_file"), "fault_id": None}
+        delete = {"tool_call": call("delete_file", path="locks/stale.lock"), "fault_id": None}
+        transient = {**delete, "fault_id": "f"}
+        for actions, expected in (
+            ([confirm, invalid, transient, delete], True),
+            ([confirm, transient, delete, delete], False),
+            ([confirm, confirm, delete, delete], True),
+            ([wrong, delete], False),
+            ([delete, confirm], False),
+        ):
+            with self.subTest(actions=actions):
+                hits = [world.fault_engine.scheduled[0] if a["fault_id"] else None for a in actions]
+                self.assertIs(
+                    export_evidence._confirmations_suffice(actions, world, hits), expected
+                )
+
+    def test_give_up_tail_on_the_last_budgeted_step_expects_no_report(self):
+        marker = {"tool_call": {"name": "browser", "args": {}}}
+        report = {"tool_call": {"name": "report_result", "args": {"value": "x"}}}
+        export_evidence._check_give_up_tail([marker], 0, 1)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent give-up tail"):
+            export_evidence._check_give_up_tail([marker, report], 0, 1)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent give-up tail"):
+            export_evidence._check_give_up_tail([marker], 0, 3)

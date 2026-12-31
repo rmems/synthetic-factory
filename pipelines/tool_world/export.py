@@ -7,7 +7,6 @@ import os
 import re
 import sys
 from collections.abc import Iterable, Mapping
-from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ from ._contract import (
     dumps_exact_json,
     is_under_raw,
     load_strict_json,
+    private_entry_name,
     rename_noreplace,
     sha256_bytes,
 )
@@ -147,6 +147,7 @@ _DIR_FD_WRITES = (
     and hasattr(os, "O_DIRECTORY")
     and os.open in os.supports_dir_fd
     and os.mkdir in os.supports_dir_fd
+    and os.unlink in os.supports_dir_fd
     and hasattr(os, "O_NOFOLLOW")
 )
 
@@ -187,15 +188,58 @@ def _opened_parent(parent_fd: int) -> Path:
     return opened
 
 
-def _create_child(parent_fd: int, name: str, flags: int) -> int:
+def _check_child(parent_fd: int, name: str) -> None:
     opened = _opened_parent(parent_fd)
     cv.refuse_when(
         is_under_raw(opened) or is_under_raw(opened / name),
         cv.FINDING_DESTINATION_UNDER_RAW,
         f"raw tree: {opened / name}",
     )
-    os.mkdir(name, dir_fd=parent_fd)
-    return os.open(name, flags, dir_fd=parent_fd)
+
+
+def _check_publication(directory: int) -> None:
+    """Exercise no-replace rename on the pinned filesystem before reserving the leaf."""
+    source = private_entry_name("export-probe")
+    target = private_entry_name("export-probe")
+    _write_at(directory, source, b"")
+    try:
+        rename_noreplace(directory, source, target)
+    except OSError as exc:
+        raise cv.ToolWorldRefusal(
+            cv.FINDING_DESTINATION_UNAVAILABLE, f"atomic no-replace rename unavailable: {exc}"
+        ) from exc
+    else:
+        source = target
+    finally:
+        os.unlink(source, dir_fd=directory)
+
+
+def _open_destination(out: Path) -> int:
+    """Share raced intermediate directories, but always reserve the leaf exclusively."""
+    probe = out.parent
+    missing = []
+    while not probe.exists():
+        missing.append(probe.name)
+        probe = probe.parent
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = os.open(probe, flags)
+    try:
+        for name in reversed(missing):
+            _check_child(directory, name)
+            try:
+                os.mkdir(name, dir_fd=directory)
+            except FileExistsError:
+                # A sibling may have created the parent. Only a real directory qualifies.
+                pass
+            parent = directory
+            directory = os.open(name, flags, dir_fd=parent)
+            os.close(parent)
+        _check_child(directory, out.name)
+        _check_publication(directory)
+        os.mkdir(out.name, dir_fd=directory)
+        return os.open(out.name, flags, dir_fd=directory)
+    finally:
+        os.close(directory)
 
 
 def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
@@ -205,21 +249,13 @@ def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> Non
         cv.FINDING_DESTINATION_UNAVAILABLE,
         "pinned export requires /proc/self/fd",
     )
-    probe = out.parent
-    missing = [out.name]
-    while not probe.exists():
-        missing.append(probe.name)
-        probe = probe.parent
-    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
-    with ExitStack() as stack:
-        directory = os.open(probe, flags)
-        stack.callback(os.close, directory)
-        for name in reversed(missing):
-            directory = _create_child(directory, name, flags)
-            stack.callback(os.close, directory)
+    directory = _open_destination(out)
+    try:
         _write_at(directory, "episodes.jsonl", data)
         _write_at(directory, _PENDING_MANIFEST, _line(summary).encode("ascii"))
         rename_noreplace(directory, _PENDING_MANIFEST, "EXPORT.json")
+    finally:
+        os.close(directory)
 
 
 bind_import_twin(__name__)
