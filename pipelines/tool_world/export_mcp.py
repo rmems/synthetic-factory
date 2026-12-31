@@ -155,12 +155,27 @@ class McpChecks:
             return (args["server"], args["tool"]) in self.successful_calls
         if name == "resource_read":
             return (args["server"], args["uri"]) in self.resource_reads
+        if name == "server_value":
+            return self._server_value(args)
         if name == "listed_before_call":
             server = self.servers.get(args["server"])
             if server is None or server.first_call_at is None:
                 return False
             return any(step < server.first_call_at for step in server.listed_at)
         return None
+
+    def _server_value(self, args: Mapping[str, Any]) -> bool | None:
+        name, key = args["server"], args["key"]
+        server = self.servers.get(name)
+        if server is None:
+            return False
+        if key in self.uncertain_keys[name]:
+            return None
+        if key in server.store:
+            return server.store[key] == args["value"]
+        if name in self.uncertain_stores:
+            return None
+        return False
 
     def _apply_fault(self, server: Server, kind: str | None, text: str, n: int) -> str:
         if kind == mcp.FAULT_SCHEMA_DRIFT and not server.drifted:

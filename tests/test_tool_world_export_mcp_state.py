@@ -1,19 +1,26 @@
 """Offline MCP export state and framing regression checks."""
 
 import json
+import sys
 import unittest
+from pathlib import Path
 
-from tests import tool_world_test_support as support  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from tool_world import vocabulary as cv
+import tool_world_test_support as support
+
+# isort: split
 from tool_world.export_mcp import McpChecks
 from tool_world.surfaces import mcp
 from tool_world.surfaces.base import canonical_text
 
+cv = support.cv
+
 
 class McpStateTests(unittest.TestCase):
     def test_drift_notice_near_prompt_limit_round_trips_through_environment(self):
-        from tests.tool_world_mcp_support import TRIAGE, fault_env, mcp_call
+        from tool_world_mcp_support import TRIAGE, fault_env, mcp_call
 
         world = fault_env(TRIAGE, "schema_drift", {"method": "prompts/get"})
         server = world.surface("mcp").servers["tickets"]
@@ -52,11 +59,21 @@ class McpStateTests(unittest.TestCase):
         for key, value in ((5, 7), (True, None), ("x", False)):
             call("set", {"key": key, "value": value}, f"stored {key}")
             call("get", {"key": key}, str(value))
+        self.assertFalse(
+            checker.predicate("server_value", {"server": "demo", "key": "absent", "value": "v"})
+        )
+        self.assertTrue(
+            checker.predicate("server_value", {"server": "demo", "key": "5", "value": "7"})
+        )
         call("get", {"key": "absent"}, "nothing stored under 'absent'", True)
         call("set", {"key": {"z": 1}, "value": "x"}, "stored {'z': 1}")
         call("get", {"key": "absent"}, "unknown", True)
+        self.assertIsNone(
+            checker.predicate("server_value", {"server": "demo", "key": "absent", "value": "v"})
+        )
         call("set", {"key": "known", "value": "v"}, "stored known")
         call("get", {"key": "known"}, "v")
+        self.assertEqual(server.store["known"], "v")
         checker._apply_fault(server, mcp.FAULT_SERVER_RESTART, "", checker.requests + 1)
         server.initialized = True
         call("get", {"key": "known"}, "nothing stored under 'known'", True)
@@ -93,6 +110,15 @@ class McpStateTests(unittest.TestCase):
             "set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other", checker.requests + 1
         )
         self.assertEqual(checker.servers["demo"].store, {"a": "v"})
+        self.assertTrue(
+            checker.predicate("server_value", {"server": "demo", "key": "a", "value": "v"})
+        )
+        self.assertIsNone(
+            checker.predicate("server_value", {"server": "demo", "key": "other", "value": "v"})
+        )
+        self.assertFalse(
+            checker.predicate("server_value", {"server": "missing", "key": "a", "value": "v"})
+        )
         call_tool("get", {"key": "a"}, "v", checker.requests + 1)
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
             call_tool("get", {"key": "missing"}, "fabricated", checker.requests + 1)
@@ -104,3 +130,7 @@ class McpStateTests(unittest.TestCase):
             checker.servers["demo"], mcp.FAULT_SERVER_RESTART, "", checker.requests + 1
         )
         self.assertEqual(checker.servers["demo"].store, {})
+
+
+if __name__ == "__main__":
+    unittest.main()
