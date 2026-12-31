@@ -549,15 +549,15 @@ def build_records(
 
     _check_run_knobs(spec)
     stamp = resolve_produced_at(produced_at)
-    provenance = oc.new_provenance(
-        "pipelines/energy_preferences.py",
-        produced_at=stamp,
-        host={
+    provenance = {
+        "producer": "pipelines/energy_preferences.py",
+        "produced_at": stamp,
+        "host": {
             "platform": platform.platform(),
             "machine": platform.machine(),
             "python": platform.python_version(),
         },
-    )
+    }
     meter, probe = _resolve_meter(spec.meter, spec.meter_probe)
     run = _MeterRun(meter=meter, probe=probe, protocol=spec)
     generator = oc.new_generator(

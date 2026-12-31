@@ -161,7 +161,7 @@ def build_records(
         raise TypeError(f"build_records() got an unexpected keyword argument {min(unexpected)!r}")
     id_prefix = options.get("id_prefix", "mr")
     stamp = resolve_produced_at(options.get("produced_at"))
-    provenance = oc.new_provenance("pipelines/moe_router.py", produced_at=stamp)
+    provenance = {"producer": "pipelines/moe_router.py", "produced_at": stamp}
     engine = oracle or ReferenceMoERouter()
     ok, detail = engine.available()
     if not ok:

@@ -63,6 +63,15 @@ class ProducedAtReplay(unittest.TestCase):
                 with self.assertRaisesRegex(distill_contract.ContractError, "produced_at"):
                     build("2026-09-05T00:00:00+00:60")
 
+    def test_pinned_batch_never_reads_wall_clock(self):
+        for build in (moe_records, energy_records):
+            with (
+                self.subTest(builder=build.__name__),
+                patch.object(envelope, "utc_now_iso", side_effect=AssertionError("unexpected wall clock")),
+                patch.object(distill_contract, "utc_now_iso", side_effect=AssertionError("unexpected wall clock")),
+            ):
+                self.assertEqual(len(build("2026-09-05T00:00:00Z")), 2)
+
     def test_defaults_to_one_utc_timestamp_per_batch(self):
         stamps = tuple(f"2026-09-05T00:00:0{second}Z" for second in range(4))
         meter = energy_preferences.MeterSpec(meter=FakeMeter(), repeats=2)
@@ -76,6 +85,7 @@ class ProducedAtReplay(unittest.TestCase):
                 patch.object(envelope, "utc_now_iso", clock),
             ):
                 records = build(*args)
+                self.assertEqual(clock.call_count, 1)
                 self.assertEqual(
                     [record["provenance"]["produced_at"] for record in records],
                     [stamps[0], stamps[0]],

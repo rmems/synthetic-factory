@@ -107,6 +107,18 @@ class FreshInterpreter(unittest.TestCase):
         self.assertEqual(sum(map(len, ALLOWLISTS)), len(ALLOWED_TO_SPLIT))
         self.assertIn("preference_model", modules)
 
+    def test_timestamp_sibling_is_registered_and_unified(self):
+        import pipelines
+
+        self.assertIn("distillation_timestamps", pipelines._PACKAGE_SIBLING_NAMES)
+        for order in probe.ORDERS:
+            with self.subTest(order=order):
+                report = probe.in_fresh_interpreter(
+                    probe.isolated_report, order, ("distillation_timestamps",)
+                )
+                self.assertEqual(report["split"], [])
+                self.assertEqual(report["preloaded"], [])
+
     def test_only_allowlisted_modules_split_in_either_order(self):
         for order in probe.ORDERS:
             with self.subTest(order=order):
