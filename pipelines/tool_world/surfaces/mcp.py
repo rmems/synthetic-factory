@@ -160,7 +160,7 @@ def tool_result(request_id: int, text: str, is_error: bool) -> dict[str, Any]:
 
 def _render_prompt(template: str, arguments: Mapping[str, Any]) -> str | None:
     """Substitute original placeholders once, keeping inserted values literal."""
-    parts = []
+    parts: list[str] = []
     offset = size = 0
     for match in re.finditer(r"\{\{([^{}]+)\}\}", template):
         value = str(arguments.get(match[1], match[0]))
