@@ -14,7 +14,11 @@
     "DeepSeek V4.1 Flash 1214": "unmapped",
     "DeepSeek V4.1 Flash": "scope_review_required",
     "DeepSeek V4 Pro": "unmapped",
-    "DeepSeek V4 Flash": "unmapped"
+    "DeepSeek V4 Flash": "unmapped",
+    "Kimi K3.1 Pro": "unmapped",
+    "Kimi K3": "unmapped",
+    "Kimi K2.6": "unmapped",
+    "Mistral Large 4": "unmapped"
   },
   "project_training_policy": "blocked",
   "export_policy": "blocked"

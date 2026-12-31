@@ -93,7 +93,7 @@ replay, and completed-round gates; approved model-channel rows carry
 unresolved web-ingestion rows remain `research_only` / `blocked`
 ([legacy import](docs/hyperagent-web-ingestion.md)). The
 [direct Hyperagent metadata contract](docs/hyperagent-artifact-metadata.md)
-records the four DeepSeek picker labels under one channel.
+records eight DeepSeek, Kimi, and Mistral picker labels under one channel.
 Project policy and provider training
 status are independent: both must be `allowed`, with reviewed evidence and an
 exact source-byte binding, before a record can enter a training-ready export.

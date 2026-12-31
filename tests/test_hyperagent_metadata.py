@@ -10,16 +10,21 @@ import signal
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import hyperagent_metadata
+from scripts import hyperagent_inputs, hyperagent_metadata
 
 MODEL_LABELS = (
     "DeepSeek V4.1 Flash 1214",
     "DeepSeek V4.1 Flash",
     "DeepSeek V4 Pro",
     "DeepSeek V4 Flash",
+    "Kimi K3.1 Pro",
+    "Kimi K3",
+    "Kimi K2.6",
+    "Mistral Large 4",
 )
 
 
@@ -38,28 +43,48 @@ class HyperagentMetadataTests(unittest.TestCase):
             "export_policy": "blocked",
         }
 
-    def worksheet_receipt(self):
+    def worksheet_receipt(self, label=MODEL_LABELS[0]):
+        return self.receipt_fixture(
+            label,
+            {
+                "task.json": b'{"topic":"adding fractions","problem_count":1}',
+                "worksheet.txt": b"Add 1/4 and 2/4.\nAnswer: 3/4.\n",
+                "manifest.json": b'{"filename":"worksheet.txt","problem_count":1}',
+            },
+        )
+
+    def receipt_fixture(self, label, inputs, count=1):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        task = root / "task.json"
-        worksheet = root / "worksheet.txt"
-        manifest = root / "manifest.json"
-        task.write_bytes(b'{"topic":"adding fractions","problem_count":1}')
-        worksheet.write_bytes(b"Add 1/4 and 2/4.\nAnswer: 3/4.\n")
-        manifest.write_bytes(b'{"filename":"worksheet.txt","problem_count":1}')
-        files = (task, worksheet, manifest)
+        files = []
+        for filename, raw in inputs.items():
+            path = root / filename
+            path.write_bytes(raw)
+            files.append(path)
         digests = {
             field: hashlib.sha256(path.read_bytes()).hexdigest()
             for field, path in zip(
                 ("task_pack_sha256", "artifact_sha256", "manifest_sha256"), files, strict=True
             )
         }
-        metadata = self.metadata | digests
+        metadata = dict(
+            self.metadata, **digests, model_identity=label, record_model_identities=[label] * count
+        )
         envelope = root / "metadata.json"
         envelope.write_text(json.dumps(metadata), encoding="utf-8")
         command = ["hyperagent_metadata", str(envelope), "--receipt", *map(str, files)]
         return metadata, files, command
+
+    def tile_receipt(self, artifact, *, filename="artifact.json", count=1, overrides=None):
+        label = "DeepSeek V4.1 Flash"
+        inputs = {
+            "task.json": b'{"task":"fictional-tile","model":"DeepSeek V4.1 Flash"}',
+            filename: artifact,
+            "manifest.json": json.dumps({"count": count, "model": label}).encode(),
+        }
+        _, _, command = self.receipt_fixture(label, inputs | (overrides or {}), count)
+        return command
 
     def test_receipt_requires_artifact_even_when_metadata_is_valid(self):
         metadata, (_, worksheet, _), command = self.worksheet_receipt()
@@ -79,7 +104,10 @@ class HyperagentMetadataTests(unittest.TestCase):
         previous = signal.signal(signal.SIGALRM, deadline)
         try:
             signal.setitimer(signal.ITIMER_REAL, 5)
-            self.assert_receipt_error(command, "artifact_sha256 requires a regular file")
+            self.assert_receipt_error(command, "special file")
+            fifo = worksheet.stat()
+            with self.assertRaisesRegex(ValueError, "artifact_sha256 requires a regular file"):
+                hyperagent_inputs._check_opened_file(fifo, fifo, "artifact_sha256")
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
@@ -90,6 +118,36 @@ class HyperagentMetadataTests(unittest.TestCase):
                 _, files, command = self.worksheet_receipt()
                 files[index].write_bytes(b"Changed worksheet handoff file.\n")
                 self.assert_receipt_error(command, f"{field} does not match")
+
+    def test_receipt_rejects_oversized_file_instead_of_reading_a_prefix(self):
+        command = self.tile_receipt(b'{"model":"DeepSeek V4.1 Flash"}' + b" " * 1024)
+        with patch.object(hyperagent_inputs, "MAX_RECEIPT_FILE_BYTES", 1024):
+            self.assert_receipt_error(command, "artifact_sha256 exceeds the receipt size limit")
+            with io.BytesIO(b" " * 2048) as source:
+                with self.assertRaisesRegex(ValueError, "receipt size limit"):
+                    hyperagent_inputs._read_bounded(source, "artifact_sha256")
+                self.assertEqual(source.tell(), 1025)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX requires intermediate directories to exist")
+    def test_nonexistent_parent_cannot_be_normalized_away(self):
+        _, _, command = self.worksheet_receipt()
+        for index in (1, 3, 4, 5):
+            with self.subTest(index=index):
+                original = Path(command[index])
+                changed = command.copy()
+                changed[index] = str(original.parent / "missing" / ".." / original.name)
+                self.assert_receipt_error(changed, "missing")
+
+    def test_opened_file_must_match_supplied_path(self):
+        _, (task, worksheet, _), _ = self.worksheet_receipt()
+        before, opened = task.stat(), worksheet.stat()
+        with self.assertRaisesRegex(ValueError, "changed while opening"):
+            hyperagent_inputs._check_opened_file(before, opened, "task_pack_sha256")
+
+    def test_file_must_still_be_under_an_operator_root_at_open(self):
+        _, _, command = self.worksheet_receipt()
+        with patch.object(hyperagent_inputs, "operator_roots", return_value=()):
+            self.assert_receipt_error(command, "outside the operator roots")
 
     def assert_receipt_error(self, command, message):
         with (
@@ -104,26 +162,32 @@ class HyperagentMetadataTests(unittest.TestCase):
         self.assertIn(message, errors.getvalue())
 
     def test_matching_receipt_is_review_only(self):
-        metadata, _, command = self.worksheet_receipt()
-        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
-            hyperagent_metadata.main()
-        self.assertEqual(
-            json.loads(output.getvalue()),
-            {
-                "channel": "hyperagent",
-                "model_identity": MODEL_LABELS[0],
-                "task_pack_sha256": metadata["task_pack_sha256"],
-                "artifact_sha256": metadata["artifact_sha256"],
-                "manifest_sha256": metadata["manifest_sha256"],
-                "status": "review_only",
-                "rights_status": "unresolved",
-                "eligible": 0,
-                "admitted": 0,
-                "exported": 0,
-            },
-        )
+        for label in MODEL_LABELS:
+            with self.subTest(label=label):
+                metadata, _, command = self.worksheet_receipt(label)
+                with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+                    hyperagent_metadata.main()
+                self.assertEqual(
+                    json.loads(output.getvalue()),
+                    {
+                        "channel": "hyperagent",
+                        "model_identity": label,
+                        "task_pack_sha256": metadata["task_pack_sha256"],
+                        "artifact_sha256": metadata["artifact_sha256"],
+                        "manifest_sha256": metadata["manifest_sha256"],
+                        "status": "review_only",
+                        "rights_status": "unresolved",
+                        "eligible": 0,
+                        "admitted": 0,
+                        "exported": 0,
+                    },
+                )
 
-    def test_exact_deepseek_labels(self):
+    def test_exact_hyperagent_labels(self):
+        roster = json.loads(hyperagent_metadata.ROSTER_PATH.read_text(encoding="utf-8"))
+        expected = dict.fromkeys(MODEL_LABELS, "unmapped")
+        expected["DeepSeek V4.1 Flash"] = "scope_review_required"
+        self.assertEqual(roster["models"], expected)
         for label in MODEL_LABELS:
             with self.subTest(label=label):
                 metadata = dict(
@@ -131,13 +195,209 @@ class HyperagentMetadataTests(unittest.TestCase):
                 )
                 self.assertEqual(hyperagent_metadata.validate_metadata(metadata), label)
 
+    def test_matching_hashes_cannot_override_a_different_artifact_model(self):
+        wrong = b'{"task":"fictional-tile","model":"Kimi K3"}'
+        for filename in ("artifact.json", "artifact.jsonl", "worksheet.txt"):
+            with self.subTest(filename=filename):
+                command = self.tile_receipt(wrong, filename=filename)
+                self.assert_receipt_error(command, "model")
+
+    def test_worksheet_headings_cannot_mask_embedded_records(self):
+        headings = (
+            "[Fractions worksheet]",
+            "[Fractions: review]",
+            "[true, false, or neither?]",
+            "[Révision]",
+            "Fractions",
+            "[1. Warm-up]",
+            "[1] Add 1/4 and 2/4.",
+            "{-1, 1/2, 2.5}",
+        )
+        for heading, newline in product(headings, ("\n", "\r\n", "\r", "\u2028", "\u2029", "\x85")):
+            with self.subTest(heading=heading, newline=newline):
+                lines = (
+                    heading,
+                    "[Warm-up]",
+                    "[1] Add 1/4 and 2/4.",
+                    "{1, 2, 3}",
+                    "[Answer key]",
+                    "3/4",
+                )
+                worksheet = newline.join(lines).encode()
+                command = self.tile_receipt(worksheet, filename="worksheet.txt")
+                with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+                    hyperagent_metadata.main()
+                receipt = json.loads(output.getvalue())
+                self.assertEqual(receipt["artifact_sha256"], hashlib.sha256(worksheet).hexdigest())
+                self.assertEqual(receipt["status"], "review_only")
+                mixed = newline.join((*lines, '{"model":"Kimi K3"}')).encode()
+                command = self.tile_receipt(mixed, filename="worksheet.txt")
+                self.assert_receipt_error(command, "mixed worksheet")
+
+    def test_malformed_array_in_text_file_is_rejected(self):
+        command = self.tile_receipt(b'[{"model":"Kimi K3"}', filename="worksheet.txt")
+        self.assert_receipt_error(command, "Expecting")
+
+    def test_jsonl_is_a_record_format_and_cannot_replace_the_manifest(self):
+        _, _, command = self.receipt_fixture(
+            "Kimi K3",
+            {
+                "task.json": b'{"model":"Kimi K3"}',
+                "artifact.jsonl": b'{"model":"Kimi K3"}\n',
+                "manifest.jsonl": b'{"count":1}\n',
+            },
+        )
+        self.assert_receipt_error(command, "manifest must be a single JSON object")
+
+    def test_all_structured_rows_must_match_the_batch(self):
+        first = b'{"model":"DeepSeek V4.1 Flash"}'
+        second = b'{"model_identity":"DeepSeek V4.1 Flash"}'
+        for filename, raw in (
+            ("artifact.json", b"[" + first + b"," + second + b"]"),
+            ("worksheet.txt", b"[" + first + b"," + second + b"]"),
+            ("artifact.json", b'{"records":[' + first + b"," + second + b"]}"),
+            ("artifact.jsonl", first + b"\n" + second + b"\n"),
+        ):
+            with self.subTest(filename=filename, raw=raw):
+                command = self.tile_receipt(raw, filename=filename, count=2)
+                with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+                    hyperagent_metadata.main()
+                self.assertEqual(json.loads(output.getvalue())["status"], "review_only")
+                mixed = raw.replace(second, b'{"model_identity":"Kimi K3"}')
+                command = self.tile_receipt(mixed, filename=filename, count=2)
+                self.assert_receipt_error(command, "model_identity conflicts")
+
+    def test_jsonl_stops_at_first_excess_row(self):
+        row = b'{"model":"DeepSeek V4.1 Flash"}\n'
+        command = self.tile_receipt(row + row + b"invalid\n", filename="artifact.jsonl")
+        self.assert_receipt_error(command, "row count exceeds")
+
+    def test_jsonl_task_pack_checks_nested_model_claims(self):
+        _, _, command = self.receipt_fixture(
+            "Kimi K3",
+            {
+                "task.jsonl": b'{"model":"Kimi K3"}\n{"tasks":[{"model":"Kimi K2.6"}]}\n',
+                "artifact.json": b'{"model":"Kimi K3"}',
+                "manifest.json": b'{"count":1}',
+            },
+        )
+        self.assert_receipt_error(command, "task_pack model conflicts")
+
+    def test_empty_jsonl_task_pack_cannot_receive_a_receipt(self):
+        _, _, command = self.receipt_fixture(
+            "Kimi K3",
+            {"task.jsonl": b"", "worksheet.txt": b"1 + 2", "manifest.json": b'{"count":1}'},
+        )
+        self.assert_receipt_error(command, "JSONL input must contain at least one object")
+
+    def test_receipt_checks_batch_ids_even_when_metadata_omits_them(self):
+        for field in ("thread_id", "run_id"):
+            with self.subTest(field=field):
+                row = json.dumps({"model": "DeepSeek V4.1 Flash", field: "batch-one"}).encode()
+                manifest = json.dumps(
+                    {
+                        "records_artifact": {
+                            "record_count": 1,
+                            "sha256": hashlib.sha256(row).hexdigest(),
+                        },
+                        field: "batch-two",
+                    }
+                ).encode()
+                command = self.tile_receipt(row, overrides={"manifest.json": manifest})
+                self.assert_receipt_error(
+                    command, f"manifest {field} conflicts with an earlier receipt declaration"
+                )
+
+    def test_declared_metadata_ids_bind_the_entire_receipt(self):
+        self.metadata.update(thread_id="thread-one", run_id="run-one")
+        for field, value in (("thread_id", "thread-two"), ("run_id", "run-two"), ("run_id", "")):
+            with self.subTest(field=field, value=value):
+                row = json.dumps({"model": "DeepSeek V4.1 Flash", field: value}).encode()
+                self.assert_receipt_error(self.tile_receipt(row), field)
+
+    def test_matching_nested_manifest_binding_preserves_review_only_status(self):
+        row = b'{"model":"Mistral Large 4"}\n'
+        binding = {"record_count": 1, "sha256": hashlib.sha256(row).hexdigest()}
+        _, _, command = self.receipt_fixture(
+            "Mistral Large 4",
+            {
+                "task.jsonl": b'{"model":"Mistral Large 4"}\n',
+                "artifact.jsonl": row,
+                "manifest.json": json.dumps({"records_artifact": binding}).encode(),
+            },
+        )
+        with patch("sys.argv", command), redirect_stdout(io.StringIO()) as output:
+            hyperagent_metadata.main()
+        receipt = json.loads(output.getvalue())
+        self.assertEqual(receipt["status"], "review_only")
+        self.assertEqual(receipt["artifact_sha256"], binding["sha256"])
+
+    def test_receipt_rejects_ambiguous_or_invalid_structured_data(self):
+        for raw, reason in (
+            (b'{"model":"DeepSeek V4.1 Flash","model_identity":"Kimi K3"}', "model_identity"),
+            (b'{"model":"DeepSeek V4.1 Flash","model_label":"Kimi K3"}', "model_label"),
+            (b'{"model":"Kimi K3","model":"DeepSeek V4.1 Flash"}', "duplicate"),
+            (b'{"model":"DeepSeek V4.1 Flash "}', "model"),
+            (b'{"model":"DeepSeek V4.1 Flash","meta":{"model":"Kimi K3"}}', "model"),
+            (b'{"model":"DeepSeek V4.1 Flash","channel":"openrouter_api"}', "channel"),
+            (b'{"model":"DeepSeek V4.1 Flash","generation_surface":"hyperagent_web"}', "surface"),
+            (b'{"model":"DeepSeek V4.1 Flash","serving_provider":"claimed"}', "serving_provider"),
+            (b'{"model":"DeepSeek V4.1 Flash","export_policy":"allowed"}', "export_policy"),
+            (b'{"model":"DeepSeek V4.1 Flash","rights_status":"approved"}', "rights_status"),
+            (b'{"model":"DeepSeek V4.1 Flash","records":{}}', "artifact records"),
+            (b'{"task":"fictional-tile"}', "model"),
+            (b'{"model":null}', "model"),
+            (b'{"model":', "error:"),
+            (b"null", "receipt JSON"),
+            (b"[null]", "artifact row 1"),
+            (b"[]", "count"),
+        ):
+            with self.subTest(raw=raw):
+                self.assert_receipt_error(self.tile_receipt(raw), reason)
+
+    def test_jsonl_rejects_duplicate_keys_on_a_later_line(self):
+        raw = (
+            b'{"model":"DeepSeek V4.1 Flash"}\n{"model":"Kimi K3","model":"DeepSeek V4.1 Flash"}\n'
+        )
+        command = self.tile_receipt(raw, filename="artifact.ndjson", count=2)
+        self.assert_receipt_error(command, "duplicate")
+
+    def test_receipt_checks_task_and_manifest_claims(self):
+        row = b'{"model":"DeepSeek V4.1 Flash"}'
+        for filename, raw, reason in (
+            ("task.json", b'{"model_identity":"Kimi K3"}', "model_identity"),
+            ("manifest.json", b'{"model":"Mistral Large 4"}', "model"),
+            ("manifest.json", b"[]", "manifest must be a single JSON object"),
+            ("manifest.json", b'{"count":2}', "count"),
+            ("manifest.json", b'{"count":true}', "count"),
+            ("manifest.json", b'{"count":1,"record_count":2}', "record_count"),
+            ("manifest.json", b'{"records_artifact":{"record_count":2}}', "record_count"),
+            (
+                "manifest.json",
+                b'{"records_artifact":{"sha256":"wrong"}}',
+                "records_artifact.sha256",
+            ),
+        ):
+            with self.subTest(filename=filename, raw=raw):
+                command = self.tile_receipt(row, overrides={filename: raw})
+                self.assert_receipt_error(command, reason)
+
     def test_invalid_metadata(self):
         for overrides in (
             {"channel": "hyperagent_web"},
             {"channel": "openrouter_api"},
             {"model_identity": "DeepSeek V4.1 Flash 1214 "},
             {"model_identity": "deepseek/deepseek-v4.1-flash-1017"},
+            {"model_identity": "Kimi K3.1", "record_model_identities": ["Kimi K3.1"]},
             {"record_model_identities": list(MODEL_LABELS[:2])},
+            {"record_model_identities": [MODEL_LABELS[0], "Kimi K3", "Mistral Large 4"]},
+            {"serving_provider": "unverified-provider"},
+            {"rights_status": "approved"},
+            {"evidence": {"distillation_rights": "approved"}},
+            {
+                "evidence": {"distillation_rights": "a" * 64},
+                "project_training_policy": "allowed",
+            },
             {"record_model_identities": []},
             {"artifact_sha256": "x" * 64},
             {"thread_id": " "},
