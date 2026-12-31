@@ -55,6 +55,14 @@ class ProducedAtReplay(unittest.TestCase):
                 ):
                     build(stamp)
 
+    def test_timezone_offset_minute_boundary(self):
+        for build in (moe_records, energy_records):
+            with self.subTest(builder=build.__name__):
+                valid = "2026-09-05T00:00:00+00:59"
+                self.assertEqual(build(valid)[0]["provenance"]["produced_at"], valid)
+                with self.assertRaisesRegex(distill_contract.ContractError, "produced_at"):
+                    build("2026-09-05T00:00:00+00:60")
+
     def test_defaults_to_one_utc_timestamp_per_batch(self):
         stamps = tuple(f"2026-09-05T00:00:0{second}Z" for second in range(4))
         meter = energy_preferences.MeterSpec(meter=FakeMeter(), repeats=2)

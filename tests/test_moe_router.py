@@ -477,6 +477,21 @@ class FamilyChecks(unittest.TestCase):
             errors,
         )
 
+    def test_nonnumeric_margin_and_entropy_are_rejected(self):
+        layer = self.record["result"]["routing"]["layers"][0]
+        for field in ("top1_top2_margin", "routing_entropy"):
+            with self.subTest(field=field):
+                original = layer[field]
+                layer[field] = "not a number"
+                errors = mr.check_family(self.record, "x")
+                self.assertTrue(any(f"{field} must be a non-negative number" in e for e in errors), errors)
+                layer[field] = original
+
+    def test_negative_entropy_is_rejected(self):
+        self.record["result"]["routing"]["layers"][0]["routing_entropy"] = -0.5
+        errors = mr.check_family(self.record, "x")
+        self.assertTrue(any("routing_entropy must be a non-negative number" in e for e in errors), errors)
+
     def test_negative_margin_is_rejected(self):
         layer = self.record["result"]["routing"]["layers"][0]
         layer["top1_top2_margin"] = -0.5
