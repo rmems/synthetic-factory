@@ -7,6 +7,7 @@ import os
 import re
 import sys
 from collections.abc import Iterable, Mapping
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from ._contract import (
     dumps_exact_json,
     is_under_raw,
     load_strict_json,
+    rename_noreplace,
     sha256_bytes,
 )
 
@@ -145,8 +147,7 @@ _DIR_FD_WRITES = (
     and hasattr(os, "O_DIRECTORY")
     and os.open in os.supports_dir_fd
     and os.mkdir in os.supports_dir_fd
-    and os.link in os.supports_dir_fd
-    and os.unlink in os.supports_dir_fd
+    and hasattr(os, "O_NOFOLLOW")
 )
 
 
@@ -186,49 +187,39 @@ def _opened_parent(parent_fd: int) -> Path:
     return opened
 
 
-def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
-    """Bind every write to the opened parent and destination directories.
+def _create_child(parent_fd: int, name: str, flags: int) -> int:
+    opened = _opened_parent(parent_fd)
+    cv.refuse_when(
+        is_under_raw(opened) or is_under_raw(opened / name),
+        cv.FINDING_DESTINATION_UNDER_RAW,
+        f"raw tree: {opened / name}",
+    )
+    os.mkdir(name, dir_fd=parent_fd)
+    return os.open(name, flags, dir_fd=parent_fd)
 
-    Writes go through directory descriptors, so renaming or replacing an
-    ancestor after the parent is opened cannot redirect them elsewhere.
-    """
+
+def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
+    """Pin the nearest existing ancestor before creating any missing components."""
     cv.refuse_when(
         not _PROC_FD.is_dir(),
         cv.FINDING_DESTINATION_UNAVAILABLE,
         "pinned export requires /proc/self/fd",
     )
-    parent = out.parent
-    missing = []
-    probe = parent
+    probe = out.parent
+    missing = [out.name]
     while not probe.exists():
-        missing.append(probe)
+        missing.append(probe.name)
         probe = probe.parent
-    for directory in reversed(missing):
-        directory.mkdir(exist_ok=True)
-    parent_fd = os.open(parent, getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY)
-    try:
-        opened = _opened_parent(parent_fd)
-        cv.refuse_when(
-            is_under_raw(opened) or is_under_raw(opened / out.name),
-            cv.FINDING_DESTINATION_UNDER_RAW,
-            f"raw tree: {opened / out.name}",
-        )
-        os.mkdir(out.name, dir_fd=parent_fd)
-        dest_fd = os.open(out.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
-        try:
-            _write_at(dest_fd, "episodes.jsonl", data)
-            _write_at(dest_fd, _PENDING_MANIFEST, _line(summary).encode("ascii"))
-            os.link(
-                _PENDING_MANIFEST,
-                "EXPORT.json",
-                src_dir_fd=dest_fd,
-                dst_dir_fd=dest_fd,
-            )
-            os.unlink(_PENDING_MANIFEST, dir_fd=dest_fd)
-        finally:
-            os.close(dest_fd)
-    finally:
-        os.close(parent_fd)
+    flags = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        directory = os.open(probe, flags)
+        stack.callback(os.close, directory)
+        for name in reversed(missing):
+            directory = _create_child(directory, name, flags)
+            stack.callback(os.close, directory)
+        _write_at(directory, "episodes.jsonl", data)
+        _write_at(directory, _PENDING_MANIFEST, _line(summary).encode("ascii"))
+        rename_noreplace(directory, _PENDING_MANIFEST, "EXPORT.json")
 
 
 bind_import_twin(__name__)

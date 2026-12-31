@@ -48,8 +48,8 @@ SHA-256. It never supplies the source commit.
 * `EXPORT.json` records format, status, source commit, counts and the SHA-256
   of the complete JSONL. It appears atomically after both files have been written and closed. Discard incomplete output if
   the command fails. A retry requires another fresh destination. Use a destination whose parent
-  directories stay in place during the export and a filesystem that supports hard links.
-  The writer requires Linux directory-descriptor support and /proc/self/fd.
+  directories stay in place during the export. The writer requires Linux directory
+  descriptors, `/proc/self/fd` and atomic `renameat2(RENAME_NOREPLACE)` support.
 
 The line format uses sorted keys, ASCII escapes, comma-space and colon-space
 separators, exact decimal tokens and one LF, including the final line.
@@ -61,8 +61,13 @@ and repeated identical input files are refused.
 
 The exporter validates strict run bytes, inventory and draw, the pinned
 catalog and scripted policy, episode shape, decisions, tool calls and
-observation hashes. It also checks predicate results against the projected
-verdict and checks the recorded fault schedule and recovery markers. It instantiates the pinned declarations without
+observation hashes. It checks the opening call and intent against the variant
+plan before any captures. Later decision bases receive syntax checks only.
+The exporter also checks the projected verdict against predicate results
+and verifies the recorded fault schedule and recovery markers. Fault kind
+comes from the entry selected for each call, even when IDs repeat.
+
+The exporter instantiates the pinned declarations without
 stepping the environment. It refuses truncated observations because the
 full text cannot be checked. Static consistency cannot establish independent
 replay or detect coordinated rewrites of a candidate and all its evidence.

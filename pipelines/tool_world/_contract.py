@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 # Type checkers read the package spelling; at run time TYPE_CHECKING is False, so the
 # branch is chosen by __name__ alone and both spellings bind the same objects.
 if TYPE_CHECKING or __name__.startswith("pipelines."):
+    from ..compose_destination_rename import rename_noreplace
     from ..curate_coding import contains_hidden_reasoning_key
     from ..exact_json import ExactJSONFloat, dumps_exact_json
     from ..oracle_grounded import envelope, refusals, rng
@@ -26,6 +27,7 @@ if TYPE_CHECKING or __name__.startswith("pipelines."):
     from ..validate_run_episode_turns import OBSERVABLE_BASIS_RE
     from ..validate_run_outcomes import terminal_outcome_agrees
 else:
+    from compose_destination_rename import rename_noreplace
     from curate_coding import contains_hidden_reasoning_key
     from exact_json import ExactJSONFloat, dumps_exact_json
     from oracle_grounded import envelope, refusals, rng
@@ -47,6 +49,7 @@ __all__ = [
     "is_under_raw",
     "load_strict_json",
     "refusals",
+    "rename_noreplace",
     "rng",
     "sha256_bytes",
     "sha256_canonical",

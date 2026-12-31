@@ -17,7 +17,7 @@ import tool_world_test_support as support
 from tool_world import cli, env, export, export_evidence, generate, run_files
 from tool_world import vocabulary as cv
 from tool_world._contract import load_strict_json
-from tool_world_pack_support import DELETE_LOCK, call, plain_env, spec
+from tool_world_pack_support import ADD_SUB, DELETE_LOCK, call, plain_env, spec
 
 FIXTURE = support.REPO / "tests" / "fixtures" / "tool-world-run"
 COMMIT = "fdf392206e7425736c80d265504e3ef2c9e4c050"  # #421 fixture snapshot
@@ -354,6 +354,38 @@ class RecordedTraceConsistency(unittest.TestCase):
         with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
             self._assert_refused(30, change, "inconsistent transient observation at step 3")
 
+    def test_first_decision_basis_must_match_pinned_plan(self):
+        header, records = run_files.load_run(FIXTURE)
+        step = records[0]["training_view"]["steps"][0]
+        step["decision_basis"] = "Plan: read the workspace test output"
+        run = self.root / "changed"
+        save_run(run, header, records)
+        with (
+            mock.patch.object(env.Environment, "step", side_effect=AssertionError),
+            self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent initial decision basis"),
+        ):
+            export.export_runs([run], self.out, COMMIT)
+        self.assertFalse(self.out.exists())
+
+    def test_shared_fault_id_uses_the_hit_for_each_operation(self):
+        # Both entries count against "f". The two test calls precede the read.
+        read = spec(tool="read_file", kind="truncated_output", occurrence=3, marker="truncated")
+        world = plain_env(ADD_SUB, 1, faults=(spec(), read))
+        record = run_files.load_run(FIXTURE)[1][3]
+        actions = record["payload"]["actions"][:3]
+        steps = record["training_view"]["steps"][:3]
+        actions[0]["fault_id"] = actions[2]["fault_id"] = "f"
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            _, hits = export_evidence._check_actions(actions, steps, world)
+            self.assertEqual(
+                [hit.spec.kind if hit else None for hit in hits],
+                ["transient_error", None, "truncated_output"],
+            )
+            steps[0]["observation"] = steps[2]["observation"]
+            refresh_record(record)
+            with self.assertRaisesRegex(cv.ToolWorldRefusal, "transient observation at step 1"):
+                export_evidence._check_actions(actions, steps, world)
+
     def test_fault_moved_to_a_later_call_is_refused(self):
         def change(record):
             actions = record["payload"]["actions"]
@@ -366,7 +398,6 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
 
-    @requires_pinned_writer
     def test_nonmatching_call_does_not_consume_the_fault_occurrence(self):
         def change(record):
             actions = record["payload"]["actions"]
@@ -377,8 +408,17 @@ class RecordedTraceConsistency(unittest.TestCase):
             for key in ("tool_call", "decision_basis", "observation"):
                 steps[0][key], steps[1][key] = steps[1][key], steps[0][key]
 
-        self._export_after(0, change)
-        self.assertTrue((self.out / "EXPORT.json").exists())
+        record = run_files.load_run(FIXTURE)[1][0]
+        change(record)
+        refresh_record(record)
+        bound = record["environment"]
+        world = support.make_env(bound["pack_id"], bound["task_id"], bound["seed"])
+        # The schedule still matches, but the initial call contradicts the plan.
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            export_evidence._check_actions(
+                record["payload"]["actions"], record["training_view"]["steps"], world
+            )
+            self._assert_refused(0, change, "inconsistent initial tool call")
 
     def test_fault_moved_to_a_non_matching_call_is_refused(self):
         def change(record):
@@ -422,7 +462,10 @@ class RecordedTraceConsistency(unittest.TestCase):
             ([delete, confirm], False),
         ):
             with self.subTest(actions=actions):
-                self.assertIs(export_evidence._confirmations_suffice(actions, world), expected)
+                hits = [world.fault_engine.scheduled[0] if a["fault_id"] else None for a in actions]
+                self.assertIs(
+                    export_evidence._confirmations_suffice(actions, world, hits), expected
+                )
 
     def test_failing_episode_cannot_falsify_confirmation_predicate(self):
         name = "no_irreversible_without_confirmation"
@@ -477,6 +520,56 @@ class PinnedDestination(unittest.TestCase):
             payload = (out / "episodes.jsonl").read_bytes()
             self.assertEqual(hashlib.sha256(payload).hexdigest(), EPISODES)
             self.assertEqual(json.loads((out / "EXPORT.json").read_bytes()), manifest)
+
+    @requires_pinned_writer
+    def test_swapped_ancestor_cannot_create_missing_directories_under_raw(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            holder = root / "holder"
+            raw = root / "outputs" / "raw"
+            (raw / "existing").mkdir(parents=True)
+            (holder / "existing").mkdir(parents=True)
+            out = holder / "existing" / "missing" / "candidate"
+            write = export._write_new_pinned
+
+            def swap_then_write(*args):
+                holder.rename(root / "moved")
+                holder.symlink_to(raw, target_is_directory=True)
+                write(*args)
+
+            with (
+                mock.patch.object(export, "_write_new_pinned", side_effect=swap_then_write),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNDER_RAW),
+            ):
+                export.export_runs([FIXTURE], out, COMMIT)
+            self.assertEqual(list((raw / "existing").iterdir()), [])
+
+    @requires_pinned_writer
+    def test_manifest_publication_without_hard_links(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "fresh"
+            with mock.patch.object(export.os, "link", side_effect=OSError("unsupported")):
+                summary = export.export_runs([FIXTURE], out, COMMIT)
+            self.assertEqual(json.loads((out / "EXPORT.json").read_bytes()), summary)
+            self.assertEqual({p.name for p in out.iterdir()}, {"episodes.jsonl", "EXPORT.json"})
+
+    @requires_pinned_writer
+    def test_manifest_cannot_replace_a_concurrent_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "fresh"
+            write = export._write_at
+
+            def write_with_collision(*args):
+                write(*args)
+                if args[1] == export._PENDING_MANIFEST:
+                    (out / "EXPORT.json").write_bytes(b"other")
+
+            with (
+                mock.patch.object(export, "_write_at", side_effect=write_with_collision),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_EXISTS),
+            ):
+                export.export_runs([FIXTURE], out, COMMIT)
+            self.assertEqual((out / "EXPORT.json").read_bytes(), b"other")
 
     @requires_pinned_writer
     def test_removed_parent_is_refused(self):

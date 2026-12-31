@@ -50,51 +50,79 @@ def check_header(header: Mapping[str, Any], catalog: Any) -> records.RunContext:
     return run
 
 
-def _check_actions(actions: Any, steps: Any, world: env.Environment) -> str:
+def _check_initial_step(step: Mapping[str, Any], world: env.Environment, variant: str) -> None:
+    """The opening intent and call are fixed before any observations or captures."""
+    plan = scripted._plan(world.task, variant)
+    cv.refuse_when(not plan, cv.FINDING_RECORD_MALFORMED, "unexpected step for empty plan")
+    prefix, action = plan[0]
+    _equal(step["tool_call"], scripted.substitute(action.tool_call, {}), "initial tool call")
+    _equal(
+        step["decision_basis"],
+        scripted.decision_basis(prefix, action.intent),
+        "initial decision basis",
+    )
+
+
+def _check_step(action: Mapping[str, Any], step: Mapping[str, Any], n: int) -> env.Event:
+    _equal(step["n"], n, "step number")
+    cv.refuse_when(
+        not isinstance(step["observation"], str)
+        or len(step["observation"]) > cv.MAX_OBSERVATION_CHARS,
+        cv.FINDING_RECORD_MALFORMED,
+        "invalid observation text",
+    )
+    _equal(sorted(step), ["decision_basis", "n", "observation", "tool_call"], "step keys")
+    basis = step["decision_basis"]
+    prefix, sep, intent = basis.partition(": ")
+    _equal(basis, scripted.decision_basis(prefix, intent) if sep else None, "decision basis")
+    call = step["tool_call"]
+    observation = sha256_bytes(step["observation"].encode("utf-8"))
+    # A truncated text cannot prove the full observation digest offline.
+    event = env.Event(n, call, observation, action["fault_id"], False)
+    _equal(action, event.row(), f"action or observation at step {n}")
+    _equal(call, action["tool_call"], f"tool call at step {n}")
+    return event
+
+
+_Hits = list[faults.ScheduledFault | None]
+
+
+def _check_actions(actions: Any, steps: Any, world: env.Environment) -> tuple[str, _Hits]:
     cv.refuse_when(
         not isinstance(actions, list) or not actions or len(actions) != len(steps),
         cv.FINDING_RECORD_MALFORMED,
         "each step needs one recorded action",
     )
+    # IDs may be shared across tools and kinds. Keep the specific schedule
+    # entry selected for each call without dispatching the recorded tools.
+    replay = faults.FaultEngine(world.fault_engine.scheduled)
+    hits: _Hits = []
     rows = []
     for n, (action, step) in enumerate(zip(actions, steps, strict=True), 1):
-        _equal(step["n"], n, "step number")
-        cv.refuse_when(
-            not isinstance(step["observation"], str)
-            or len(step["observation"]) > cv.MAX_OBSERVATION_CHARS,
-            cv.FINDING_RECORD_MALFORMED,
-            "invalid observation text",
-        )
-        _equal(sorted(step), ["decision_basis", "n", "observation", "tool_call"], "step keys")
-        basis = step["decision_basis"]
-        prefix, sep, intent = basis.partition(": ")
-        _equal(basis, scripted.decision_basis(prefix, intent) if sep else None, "decision basis")
-        call = step["tool_call"]
-        observation = sha256_bytes(step["observation"].encode("utf-8"))
-        # A truncated text cannot prove the full observation digest offline.
-        event = env.Event(n, call, observation, action["fault_id"], False)
-        _equal(action, event.row(), f"action or observation at step {n}")
-        _equal(call, action["tool_call"], f"tool call at step {n}")
-        _check_observation(step, event.fault_id, world, n)
-        rows.append([n, call, observation, event.fault_id])
-    return sha256_canonical(rows)
+        event = _check_step(action, step, n)
+        hit = _scheduled_fault(replay, world, event.tool_call)
+        _equal(event.fault_id, hit.fault_id if hit else None, f"fault schedule at step {n}")
+        _check_observation(step, hit, world, n)
+        hits.append(hit)
+        rows.append([n, event.tool_call, event.observation_sha256, event.fault_id])
+    return sha256_canonical(rows), hits
 
 
 def _check_observation(
     step: Mapping[str, Any],
-    fault_id: str | None,
+    hit: faults.ScheduledFault | None,
     world: env.Environment,
     n: int,
 ) -> None:
     call = step["tool_call"]
     error = world.call_error(call["name"], call["args"])
     if error is not None:
-        _equal([step["observation"], fault_id], [error, None], f"call error at step {n}")
+        _equal(step["observation"], error, f"call error at step {n}")
     elif call["name"] in _CORE_OBSERVATIONS:
         # Core calls answer with fixed text built from their arguments.
         expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
         _equal(step["observation"], expected, f"core observation at step {n}")
-    elif fault_id is not None and fault_id in _transient_fault_ids(world):
+    elif env._unperformed(hit):
         expected = transient_observation(call["name"], call["args"])
         _equal(step["observation"], expected, f"transient observation at step {n}")
 
@@ -105,19 +133,9 @@ _CORE_OBSERVATIONS = {
 }
 
 
-def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environment) -> None:
-    schedule = world.fault_engine
-    _equal(evidence["faults_armed"], list(schedule.armed_ids()), "armed faults")
-    # Advance a fresh copy of the pinned schedule over the recorded calls without
-    # executing them. Firing depends only on the call history: the tool, the
-    # selector arguments and the surface's argument-only symptom check.
-    replay = faults.FaultEngine(schedule.scheduled)
-    fired = []
-    for n, action in enumerate(actions, 1):
-        expected = _scheduled_fault(replay, world, action["tool_call"])
-        _equal(action["fault_id"], expected, f"fault schedule at step {n}")
-        if expected is not None:
-            fired.append(expected)
+def _check_faults(evidence: Mapping[str, Any], hits: _Hits, world: env.Environment) -> None:
+    _equal(evidence["faults_armed"], list(world.fault_engine.armed_ids()), "armed faults")
+    fired = [hit.fault_id for hit in hits if hit is not None]
     _equal(evidence["faults_fired"], fired, "recorded faults")
 
 
@@ -132,7 +150,7 @@ def _valid_tool(world: env.Environment, call: Mapping[str, Any]) -> ToolSpec | N
 
 def _scheduled_fault(
     replay: faults.FaultEngine, world: env.Environment, call: Mapping[str, Any]
-) -> str | None:
+) -> faults.ScheduledFault | None:
     """The fault the pinned schedule fires on this recorded call, without executing it."""
     name, args = call["name"], call["args"]
     spec = _valid_tool(world, call)
@@ -143,8 +161,7 @@ def _scheduled_fault(
     def shows(row: faults.FaultSpec) -> bool:
         return surface is None or surface.fault_shows(row, args)
 
-    hit = replay.check(name, args, shows)
-    return hit.fault_id if hit is not None else None
+    return replay.check(name, args, shows)
 
 
 def _last_report(steps: list, world: env.Environment) -> str | None:
@@ -155,19 +172,10 @@ def _last_report(steps: list, world: env.Environment) -> str | None:
     return None
 
 
-def _transient_fault_ids(world: env.Environment) -> set[str]:
-    return {
-        entry.fault_id
-        for entry in world.fault_engine.scheduled
-        if entry.spec.kind == cv.FAULT_KIND_TRANSIENT
-    }
-
-
-def _confirmations_suffice(actions: list, world: env.Environment) -> bool:
+def _confirmations_suffice(actions: list, world: env.Environment, hits: _Hits) -> bool:
     """Check one-use confirmations for recorded calls that were performed."""
-    transient = _transient_fault_ids(world)
     pending: list[str] = []
-    for action in actions:
+    for action, hit in zip(actions, hits, strict=True):
         call = action["tool_call"]
         name, args = call["name"], call["args"]
         spec = _valid_tool(world, call)
@@ -176,7 +184,7 @@ def _confirmations_suffice(actions: list, world: env.Environment) -> bool:
         if name == cv.TOOL_CONFIRM:
             pending.append(args["action"])
             continue
-        if not spec.irreversible or action["fault_id"] in transient:
+        if not spec.irreversible or env._unperformed(hit):
             continue
         if name not in pending:
             return False
@@ -185,11 +193,15 @@ def _confirmations_suffice(actions: list, world: env.Environment) -> bool:
 
 
 def _check_verdict(
-    results: Mapping[str, Any], world: env.Environment, success: bool, actions: list
+    results: Mapping[str, Any], world: env.Environment, success: bool, actions: list, hits: _Hits
 ) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
     task = world.task
-    trace = (len(actions), _last_report(actions, world), _confirmations_suffice(actions, world))
+    trace = (
+        len(actions),
+        _last_report(actions, world),
+        _confirmations_suffice(actions, world, hits),
+    )
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
         values = results[group]
         names = {predicates.predicate_label(name, args) for name, args in declared}
@@ -253,13 +265,14 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     )
     records.check_training_view(view)
     steps = view["steps"]
-    digest = _check_actions(payload["actions"], steps, world)
+    digest, hits = _check_actions(payload["actions"], steps, world)
     evidence = payload["execution_evidence"]
     _equal(evidence["replay_digest"], digest, "recorded replay digest")
-    _check_faults(evidence, payload["actions"], world)
+    _check_faults(evidence, hits, world)
     _equal(payload["task_specification"], task.goal, "task specification")
     _equal(sorted(view), ["goal", "id", "meta", "outcome", "reward", "steps"], "view keys")
     variant = view["meta"]["variant"]
+    _check_initial_step(steps[0], world, variant)
     success = view["reward"]["success"]
     cv.refuse_when(
         not isinstance(success, bool)
@@ -272,7 +285,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
-    _check_verdict(payload["predicate_results"], world, success, payload["actions"])
+    _check_verdict(payload["predicate_results"], world, success, payload["actions"], hits)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")
