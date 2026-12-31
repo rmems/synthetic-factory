@@ -55,6 +55,22 @@ class RecordedTraceConsistency(unittest.TestCase):
             self._export_after(index, mutate)
         self.assertFalse(self.out.exists())
 
+    def test_contradictory_mcp_set_and_readback_are_refused(self):
+        for index, old, new in (
+            (10, "stored T-104", "stored T-999"),
+            (11, "in_progress", "closed"),
+        ):
+            with self.subTest(step=index + 1), tempfile.TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                self.out = self.root / "out"
+
+                def change(record, index=index, old=old, new=new):
+                    step = record["training_view"]["steps"][index]
+                    self.assertIn(old, step["observation"])
+                    step["observation"] = step["observation"].replace(old, new)
+
+                self._assert_refused(6, change, "inconsistent MCP observation")
+
     def test_contradictory_successful_core_observation_is_refused(self):
         def change(record):
             steps = record["training_view"]["steps"]
@@ -385,6 +401,63 @@ class StaticTraceChecks(unittest.TestCase):
             _ordered_failures(cases, "a: b", [timeout, "FAIL a: b: file does not exist"])
         )
         self.assertTrue(_ordered_failures(cases, "a: b", ["FAIL a: file does not exist", timeout]))
+
+    def test_drift_notice_near_prompt_limit_round_trips_through_environment(self):
+        from tests.tool_world_mcp_support import TRIAGE, fault_env, mcp_call
+
+        world = fault_env(TRIAGE, "schema_drift", {"method": "prompts/get"})
+        server = world.surface("mcp").servers["tickets"]
+        server.spec["prompts"] = [{"name": "large", "text": "x" * 1850}]
+        checker = McpChecks(world.pack.servers)
+        init = {"server": "tickets", "method": "initialize"}
+        reply = world.step(mcp_call("tickets", "initialize")).text
+        checker.check(init, None, reply, 1)
+        request = {"server": "tickets", "method": "prompts/get", "params": {"name": "large"}}
+        unprefixed = mcp.DeclarationReplies(2).response(checker.servers["tickets"], request, None)
+        self.assertIn("result", mcp.bounded_reply("prompts/get", unprefixed, 0))
+        reply = world.step({"name": "mcp", "args": request}).text
+        notice, body = reply.split("\n", 1)
+        self.assertEqual(notice, mcp.TOOLS_CHANGED)
+        self.assertEqual(json.loads(body)["error"]["code"], -32602)
+        checker.check(request, mcp.FAULT_SCHEMA_DRIFT, reply, 2)
+
+    def test_deterministic_tool_replies_and_session_reset(self):
+        schema = {"type": "object", "properties": {}, "additionalProperties": True}
+        tools = [
+            {"name": kind, "inputSchema": schema, "behavior": {"kind": kind}}
+            for kind in ("set", "get", "echo", "list_items")
+        ]
+        checker = McpChecks({"demo": {"name": "demo", "tools": tools}})
+        checker.servers["demo"].initialized = True
+
+        def call_tool(kind, args, message, step, failed=False):
+            request = {
+                "server": "demo",
+                "method": "tools/call",
+                "params": {"name": kind, "arguments": args},
+            }
+            reply = canonical_text(mcp.tool_result(step, message, failed))
+            checker.check(request, None, reply, step)
+
+        call_tool("set", {"key": "a", "value": "v"}, "stored a", 1)
+        call_tool("get", {"key": "a"}, "v", 2)
+        call_tool("echo", {"b": 1}, '{"b":1}', 3)
+        call_tool("list_items", {}, "", 4)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call_tool("get", {"key": "a"}, "wrong", 5)
+        for kind, args in (("echo", {"b": 1}), ("list_items", {})):
+            with self.subTest(kind=kind), self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+                call_tool(kind, args, "wrong", checker.requests + 1)
+        call_tool("set", {"key": "a", "value": "v"}, "stored a", checker.requests + 1)
+        call_tool(
+            "set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other", checker.requests + 1
+        )
+        self.assertEqual(checker.servers["demo"].store, {})
+        call_tool("set", {"key": "a", "value": "v"}, "stored a", checker.requests + 1)
+        checker._apply_fault(
+            checker.servers["demo"], mcp.FAULT_SERVER_RESTART, "", checker.requests + 1
+        )
+        self.assertEqual(checker.servers["demo"].store, {})
 
     def test_prompt_limit_includes_escaped_text_and_notice(self):
         reply = {"id": 1, "jsonrpc": "2.0", "result": {"text": ""}}

@@ -10,7 +10,7 @@ from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json
 from .surfaces import mcp
 from .surfaces.base import canonical_text
-from .surfaces.mcp_servers import Server, lookup_result
+from .surfaces.mcp_servers import Server, behave, lookup_result
 
 
 def _property_path(finding: str) -> str:
@@ -167,6 +167,7 @@ class McpChecks:
             text = _after_notice(text, n)
         if kind == mcp.FAULT_SERVER_RESTART:
             server.initialized = False
+            server.store.clear()
         return text
 
     def _expected(
@@ -188,7 +189,7 @@ class McpChecks:
                 f"inconsistent MCP observation at step {n}",
             )
             return
-        is_error = self._result_flag(tool, params, text)
+        is_error = self._result_flag(server, tool, params, text)
         cv.refuse_when(
             is_error is None,
             cv.FINDING_RECORD_MALFORMED,
@@ -200,7 +201,7 @@ class McpChecks:
             self.successful_calls.add((args["server"], args["params"]["name"]))
 
     def _result_flag(
-        self, tool: Mapping[str, Any], params: Mapping[str, Any], text: str
+        self, server: Server, tool: Mapping[str, Any], params: Mapping[str, Any], text: str
     ) -> bool | None:
         behavior = tool.get("behavior", {})
         kind = behavior.get("kind", "echo")
@@ -208,10 +209,42 @@ class McpChecks:
             message, failed = lookup_result(behavior, params.get("arguments", {}))
         elif kind == "fail":
             message, failed = behavior.get("message", "tool failed"), True
+        elif kind in ("echo", "list_items"):
+            message, failed = behave(Server(server.spec), behavior, params.get("arguments", {}))
+        elif kind in ("set", "get"):
+            return self._stateful_result(server, behavior, params.get("arguments", {}), text)
         else:
             return _tool_error_flag(text, self.requests)
         expected = canonical_text(mcp.tool_result(self.requests, message, failed))
         return failed if text == expected else None
+
+    def _stateful_result(
+        self, server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any], text: str
+    ) -> bool | None:
+        kind = behavior["kind"]
+        key = arguments.get(behavior.get("key_arg", "key"))
+        value = arguments.get(behavior.get("value_arg", "value"))
+        if not isinstance(key, str) or (kind == "set" and not isinstance(value, str)):
+            return self._ambiguous_state(server, kind, key, text)
+        if kind == "get" and key not in server.store:
+            return _tool_error_flag(text, self.requests)
+        if kind == "set":
+            message, failed = f"stored {key}", False
+        else:
+            message, failed = server.store[key], False
+        if text != canonical_text(mcp.tool_result(self.requests, message, failed)):
+            return None
+        if kind == "set":
+            server.store[key] = value
+        return failed
+
+    def _ambiguous_state(self, server: Server, kind: str, key: Any, text: str) -> bool | None:
+        if kind == "set":
+            server.store.clear()
+            if isinstance(key, str):
+                expected = canonical_text(mcp.tool_result(self.requests, f"stored {key}", False))
+                return False if text == expected else None
+        return _tool_error_flag(text, self.requests)
 
 
 bind_import_twin(__name__)
