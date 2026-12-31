@@ -48,7 +48,8 @@ SHA-256. It never supplies the source commit.
 * `EXPORT.json` records format, status, source commit, counts and the SHA-256
   of the complete JSONL. It appears atomically after both files have been written and closed. Discard incomplete output if
   the command fails. A retry requires another fresh destination. Use a destination whose parent
-directories stay in place during the export and a filesystem that supports hard links.
+  directories stay in place during the export and a filesystem that supports hard links.
+  On Linux the directory-descriptor writer requires /proc/self/fd.
 
 The line format uses sorted keys, ASCII escapes, comma-space and colon-space
 separators, exact decimal tokens and one LF, including the final line.

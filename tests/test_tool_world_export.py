@@ -139,6 +139,8 @@ class CandidateExport(unittest.TestCase):
             "pack": lambda r: r["environment"].update(pack_sha256="a" * 64),
             "reward": lambda r: r["training_view"]["reward"].update(success=1),
             "malformed": lambda r: r.update(training_view=None),
+            "missing_state_digest": lambda r: r["payload"].pop("final_state_digest"),
+            "bad_state_digest": lambda r: r["payload"].update(final_state_digest="0" * 63),
             "oracle": lambda r: r["oracle"].update(result_hash="sha256:" + "a" * 64),
         }.items():
             with self.subTest(name=name):
@@ -320,6 +322,19 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
 
+    def test_nonmatching_call_does_not_consume_the_fault_occurrence(self):
+        def change(record):
+            actions = record["payload"]["actions"]
+            steps = record["training_view"]["steps"]
+            self.assertEqual(actions[1]["tool_call"]["args"]["url"], "/items")
+            self.assertIsNone(actions[1]["fault_id"])
+            actions[0]["fault_id"], actions[1]["fault_id"] = None, actions[0]["fault_id"]
+            for key in ("tool_call", "decision_basis", "observation"):
+                steps[0][key], steps[1][key] = steps[1][key], steps[0][key]
+
+        self._export_after(0, change)
+        self.assertTrue((self.out / "EXPORT.json").exists())
+
     def test_fault_moved_to_a_non_matching_call_is_refused(self):
         def change(record):
             actions = record["payload"]["actions"]
@@ -372,6 +387,17 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 @unittest.skipUnless(export._DIR_FD_WRITES, "directory-descriptor writes need POSIX dir_fd")
 class PinnedDestination(unittest.TestCase):
+    def test_missing_procfs_refuses_before_creating_parents(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / "parent" / "candidate"
+            with (
+                mock.patch.object(export, "_PROC_FD", root / "unmounted-procfs"),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+            ):
+                export.export_runs([FIXTURE], out, COMMIT)
+            self.assertFalse(out.parent.exists())
+
     def test_missing_parents_are_created_for_a_fresh_destination(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "first" / "second" / "candidate"
@@ -379,6 +405,24 @@ class PinnedDestination(unittest.TestCase):
             payload = (out / "episodes.jsonl").read_bytes()
             self.assertEqual(hashlib.sha256(payload).hexdigest(), EPISODES)
             self.assertEqual(json.loads((out / "EXPORT.json").read_bytes()), manifest)
+
+    def test_removed_parent_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp) / "parent"
+            parent.mkdir()
+            real_open = os.open
+
+            def open_then_remove(path, flags, *args, **kwargs):
+                descriptor = real_open(path, flags, *args, **kwargs)
+                if Path(path) == parent:
+                    parent.rmdir()
+                return descriptor
+
+            with (
+                mock.patch.object(export.os, "open", side_effect=open_then_remove),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, "export parent was removed"),
+            ):
+                export.export_runs([FIXTURE], parent / "candidate", COMMIT)
 
     def test_parent_swapped_after_open_cannot_redirect_writes(self):
         with tempfile.TemporaryDirectory() as temp:

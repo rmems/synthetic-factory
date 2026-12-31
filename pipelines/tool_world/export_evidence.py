@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -198,6 +199,12 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     """Check episode content against its recorded actions and return the evidence digest."""
     task = world.task
     view, payload = record["training_view"], record["payload"]
+    digest_value = payload.get("final_state_digest")
+    cv.refuse_when(
+        not isinstance(digest_value, str) or re.fullmatch("[0-9a-f]{64}", digest_value) is None,
+        cv.FINDING_RECORD_MALFORMED,
+        "invalid final_state_digest",
+    )
     records.check_training_view(view)
     steps = view["steps"]
     digest = _check_actions(payload["actions"], steps, world)

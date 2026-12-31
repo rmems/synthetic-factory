@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -137,8 +138,9 @@ def _check_destination(out: Path) -> None:
     cv.refuse_when(os.path.lexists(out), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
 
 
+_PROC_FD = Path("/proc/self/fd")
 _DIR_FD_WRITES = (
-    os.name == "posix"
+    sys.platform == "linux"
     and hasattr(os, "O_DIRECTORY")
     and os.open in os.supports_dir_fd
     and os.mkdir in os.supports_dir_fd
@@ -173,12 +175,32 @@ def _write_at(directory: int, name: str, payload: bytes) -> None:
         stream.write(payload)
 
 
+def _opened_parent(parent_fd: int) -> Path:
+    try:
+        opened = Path(os.readlink(_PROC_FD / str(parent_fd)))
+    except OSError as exc:
+        raise cv.ToolWorldRefusal(
+            cv.FINDING_DESTINATION_UNAVAILABLE, "cannot resolve the opened export parent via procfs"
+        ) from exc
+    cv.refuse_when(
+        os.fstat(parent_fd).st_nlink == 0,
+        cv.FINDING_DESTINATION_UNAVAILABLE,
+        "export parent was removed after opening",
+    )
+    return opened
+
+
 def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> None:
     """Bind every write to the opened parent and destination directories.
 
     Writes go through directory descriptors, so renaming or replacing an
     ancestor after the parent is opened cannot redirect them elsewhere.
     """
+    cv.refuse_when(
+        not _PROC_FD.is_dir(),
+        cv.FINDING_DESTINATION_UNAVAILABLE,
+        "pinned export requires /proc/self/fd",
+    )
     parent = out.parent
     missing = []
     probe = parent
@@ -187,9 +209,9 @@ def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> Non
         probe = probe.parent
     for directory in reversed(missing):
         directory.mkdir(exist_ok=True)
-    parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+    parent_fd = os.open(parent, getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY)
     try:
-        opened = Path(os.readlink(f"/proc/self/fd/{parent_fd}"))
+        opened = _opened_parent(parent_fd)
         cv.refuse_when(
             is_under_raw(opened) or is_under_raw(opened / out.name),
             cv.FINDING_DESTINATION_UNDER_RAW,
