@@ -3,88 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from itertools import groupby
 from typing import Any
 
 from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json
+from .export_argument_errors import reply_matches
 from .surfaces import mcp
 from .surfaces.base import canonical_text
 from .surfaces.mcp_servers import Server, behave, lookup_result
-
-
-def _property_path(finding: str) -> str:
-    path, marker, _ = finding.partition(": unexpected property ")
-    return path if marker else ""
-
-
-def _quoted_end(message: str, start: int) -> int:
-    """Skip a repr string, including escapes and embedded separators."""
-    index = start + 1
-    while index < len(message):
-        if message[index] == message[start]:
-            return index + 1
-        index += 2 if message[index] == "\\" else 1
-    return len(message)
-
-
-def _findings(message: str) -> list[str]:
-    """Unexpected property names are quoted. Schema paths can contain apostrophes."""
-    rows: list[str] = []
-    marker = ": unexpected property "
-    start = index = 0
-    while index < len(message):
-        if message.startswith(marker, index):
-            index = _quoted_end(message, index + len(marker))
-        elif message.startswith("; ", index):
-            rows.append(message[start:index])
-            index += 2
-            start = index
-        else:
-            index += 1
-    rows.append(message[start:])
-    return rows
-
-
-def _ordered_findings(message: str) -> list[str]:
-    """Ignore only the order of adjacent unexpected keys on the same object."""
-    result: list[str] = []
-    for path, group in groupby(_findings(message), _property_path):
-        rows = list(group)
-        if path:
-            rows.sort()
-        result.extend(rows)
-    return result
-
-
-def call_error_matches(text: str, expected: str) -> bool:
-    if text == expected:
-        return True
-    if not expected.startswith("error: invalid arguments for "):
-        return False
-    prefix, _, findings = expected.partition(": args")
-    return text.startswith(prefix + ": args") and _ordered_findings(
-        text[len(prefix) + 2 :]
-    ) == _ordered_findings("args" + findings)
-
-
-def _reply_matches(text: str, expected: dict[str, Any]) -> bool:
-    if text == canonical_text(expected):
-        return True
-    message = expected.get("error", {}).get("message", "")
-    prefix = "invalid arguments: "
-    if not message.startswith(prefix):
-        return False
-    try:
-        actual = load_strict_json(text)["error"]["message"]
-    except ValueError, TypeError, KeyError, RecursionError:
-        return False
-    if not isinstance(actual, str) or not actual.startswith(prefix):
-        return False
-    envelope = {**expected, "error": {**expected["error"], "message": actual}}
-    return text == canonical_text(envelope) and _ordered_findings(
-        actual[len(prefix) :]
-    ) == _ordered_findings(message[len(prefix) :])
 
 
 def _tool_error_flag(text: str, request_id: int) -> bool | None:
@@ -134,7 +60,7 @@ class McpChecks:
             return
         expected = mcp.bounded_reply(args["method"], expected, original_size - len(text))
         cv.refuse_when(
-            not _reply_matches(text, expected),
+            not reply_matches(text, expected),
             cv.FINDING_RECORD_MALFORMED,
             f"inconsistent MCP observation at step {n}",
         )
@@ -202,7 +128,7 @@ class McpChecks:
         tool, error = mcp.checked_tool(server, params, self.requests)
         if error is not None:
             cv.refuse_when(
-                not _reply_matches(text, error),
+                not reply_matches(text, error),
                 cv.FINDING_RECORD_MALFORMED,
                 f"inconsistent MCP observation at step {n}",
             )

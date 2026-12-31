@@ -19,6 +19,69 @@ cv = support.cv
 
 
 class McpStateTests(unittest.TestCase):
+    def test_required_property_marker_does_not_swallow_other_findings(self):
+        from tool_world import schema_lite
+        from tool_world.export_argument_errors import call_error_matches
+
+        required = 'note: unexpected property Zebra; "quoted"\\tail'
+        schema = {
+            "type": "object",
+            "properties": {required: {"type": "string"}},
+            "required": [required],
+            "additionalProperties": False,
+        }
+        original = {"z; 'quoted'": 1, "a": 2}
+        sorted_args = dict(sorted(original.items()))
+        old = "; ".join(schema_lite.validate_args(schema, original, "args"))
+        expected = "; ".join(schema_lite.validate_args(schema, sorted_args, "args"))
+        prefix = "error: invalid arguments for demo: "
+        self.assertTrue(call_error_matches(prefix + old, prefix + expected))
+        swapped = (
+            "args: missing required property 'other'; "
+            "args: missing required property 'note: unexpected property Zebra'"
+        )
+        ordered = (
+            "args: missing required property 'note: unexpected property Zebra'; "
+            "args: missing required property 'other'"
+        )
+        self.assertFalse(call_error_matches(prefix + swapped, prefix + ordered))
+        mixed = "args: unexpected property 'z'; args: missing required property 'x'; args: unexpected property 'a'"
+        moved = "args: unexpected property 'a'; args: missing required property 'x'; args: unexpected property 'z'"
+        self.assertFalse(call_error_matches(prefix + mixed, prefix + moved))
+        self.assertFalse(
+            call_error_matches(prefix + old.replace("Zebra", "Other"), prefix + expected)
+        )
+        self.assertFalse(
+            call_error_matches(prefix + old.replace("z; 'quoted'", "forged"), prefix + expected)
+        )
+
+    def test_mcp_required_property_marker_preserves_envelope(self):
+        required = "note: unexpected property Zebra"
+        schema = {
+            "type": "object",
+            "properties": {required: {"type": "string"}},
+            "required": [required],
+            "additionalProperties": False,
+        }
+        spec = {"name": "demo", "tools": [{"name": "find", "inputSchema": schema}]}
+        checker = McpChecks({"demo": spec})
+        server = checker.servers["demo"]
+        server.initialized = True
+        params = {"name": "find", "arguments": {"z": 1, "a": 2}}
+        _, error = mcp.checked_tool(server, params, 1)
+        request = {"server": "demo", "method": "tools/call", "params": params}
+        saved = json.loads(json.dumps(request, sort_keys=True))
+        checker.check(saved, None, canonical_text(error), 1)
+        error["id"] = 2
+        original_message = error["error"]["message"]
+        error["error"]["message"] = original_message.replace("Zebra", "Other")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checker.check(saved, None, canonical_text(error), 2)
+        error["error"]["message"] = original_message
+        error["id"] = 99
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checker.check(saved, None, canonical_text(error), 3)
+
     def test_drift_notice_near_prompt_limit_round_trips_through_environment(self):
         from tool_world_mcp_support import TRIAGE, fault_env, mcp_call
 

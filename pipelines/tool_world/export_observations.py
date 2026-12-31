@@ -8,7 +8,8 @@ from typing import Any
 from . import env, faults
 from . import vocabulary as cv
 from ._contract import bind_import_twin
-from .export_mcp import McpChecks, call_error_matches
+from .export_argument_errors import call_error_matches
+from .export_mcp import McpChecks
 from .surfaces import delegation, workspace, workspace_suites
 
 _CORE_OBSERVATIONS = {
