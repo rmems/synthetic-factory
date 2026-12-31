@@ -104,7 +104,7 @@ class PinnedDestination(unittest.TestCase):
             message = stderr.getvalue()
             self.assertTrue(message.startswith(cv.FINDING_DESTINATION_EXISTS), message)
             self.assertIn("publication collision", message)
-            self.assertIn(f"Export reserved {out}", message)
+            self.assertIn(f"Export reserved {out.resolve()}", message)
             self.assertEqual((out / "EXPORT.json").read_bytes(), b"other")
 
     @support.requires_pinned_writer

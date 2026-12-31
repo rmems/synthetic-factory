@@ -23,6 +23,8 @@ from .base import Surface, ToolSpec, canonical_text
 from .mcp_servers import Server, behave, check_server_spec
 
 __all__ = [
+    "DeclarationReplies",
+    "tool_result",
     "TOOLS_CHANGED",
     "McpSurface",
     "checked_tool",
@@ -150,6 +152,132 @@ def client_ack(method: str) -> dict[str, Any]:
     }
 
 
+def tool_result(request_id: int, text: str, is_error: bool) -> dict[str, Any]:
+    content = [{"type": "text", "text": text}]
+    return {"jsonrpc": "2.0", "id": request_id, "result": {"content": content, "isError": is_error}}
+
+
+class DeclarationReplies:
+    """Pure protocol replies shared by the surface and recorded-trace checks."""
+
+    def __init__(self, request_id: int) -> None:
+        self.request_id = request_id
+
+    def _error(self, code: int, message: str, data: Any = None) -> dict[str, Any]:
+        return _error_body(self.request_id, code, message, data)
+
+    def _result(self, result: Any) -> dict[str, Any]:
+        return {"jsonrpc": "2.0", "id": self.request_id, "result": result}
+
+    def response(
+        self, server: Server, request: Mapping[str, Any], kind: str | None
+    ) -> dict[str, Any] | None:
+        """Return the declaration-derived reply, or None to validate a tools/call request."""
+        method, params = request["method"], dict(request.get("params") or {})
+        if method != "initialize" and not server.initialized:
+            return uninitialized_error(self.request_id)
+        handlers = {
+            "initialize": lambda: self._initialize(server),
+            "notifications/initialized": lambda: client_ack(method),
+            "tools/list": lambda: self._tools_list(server, params, kind),
+            "tools/call": lambda: None,
+            "resources/list": lambda: self._members(server, "resources", _public_resource),
+            "resources/read": lambda: self._resources_read(server, params),
+            "prompts/list": lambda: self._members(server, "prompts", _public_prompt),
+            "prompts/get": lambda: self._prompts_get(server, params),
+        }
+        handler = handlers.get(method)
+        if handler is None:
+            return self._error(_ERR_METHOD_NOT_FOUND, f"method not found: {method}")
+        return handler()
+
+    # --- methods -----------------------------------------------------------
+
+    def _initialize(self, server: Server) -> dict[str, Any]:
+        return self._result(
+            {
+                "protocolVersion": server.spec.get("protocol_version", PROTOCOL_VERSION),
+                "capabilities": {
+                    "tools": {"listChanged": True},
+                    "resources": {},
+                    "prompts": {},
+                },
+                "serverInfo": {
+                    "name": server.name,
+                    "version": server.spec.get("version", "1.0.0"),
+                },
+            }
+        )
+
+    def _tools_list(
+        self, server: Server, params: Mapping[str, Any], kind: str | None
+    ) -> dict[str, Any]:
+        cursor = params.get("cursor")
+        start = 0 if cursor is None else _cursor_start(cursor)
+        if start is None:
+            return self._error(_ERR_INVALID_PARAMS, f"invalid cursor {cursor!r}")
+        if kind == FAULT_EMPTY_FIRST_PAGE and cursor is None:
+            return empty_page(self.request_id)
+        return self._result(self._tools_page(server, start))
+
+    def _tools_page(self, server: Server, start: int) -> dict[str, Any]:
+        """One page of the server's current tools; listing bookkeeping belongs to the surface."""
+        tools = server.tools()
+        size = server.spec.get("page_size") or (len(tools) or 1)
+        page = tools[start : start + size]
+        result: dict[str, Any] = {"tools": [self._public_tool(tool) for tool in page]}
+        if start + size < len(tools):
+            result["nextCursor"] = f"{_CURSOR_PREFIX}{start + size}"
+        return result
+
+    @staticmethod
+    def _public_tool(tool: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "name": tool["name"],
+            "description": tool.get("description", ""),
+            "inputSchema": tool["inputSchema"],
+        }
+
+    def _members(self, server: Server, key: str, public: Callable[[Any], Any]) -> dict[str, Any]:
+        """The server's ``key`` member list, each row in its public shape, as a result."""
+        return self._result({key: [public(row) for row in server.spec.get(key, [])]})
+
+    def _resources_read(self, server: Server, params: Mapping[str, Any]) -> dict[str, Any]:
+        uri = params.get("uri")
+        row = next((item for item in server.spec.get("resources", []) if item["uri"] == uri), None)
+        if row is None:
+            return self._error(_ERR_RESOURCE_NOT_FOUND, f"resource not found: {uri}")
+        return self._result(
+            {
+                "contents": [
+                    {
+                        "uri": row["uri"],
+                        "mimeType": row.get("mimeType", "text/plain"),
+                        "text": row["text"],
+                    }
+                ]
+            }
+        )
+
+    def _prompts_get(self, server: Server, params: Mapping[str, Any]) -> dict[str, Any]:
+        name = params.get("name")
+        row = next((item for item in server.spec.get("prompts", []) if item["name"] == name), None)
+        if row is None:
+            return self._error(_ERR_INVALID_PARAMS, f"unknown prompt: {name}")
+        arguments = params.get("arguments", {})
+        if not isinstance(arguments, Mapping):
+            return self._error(_ERR_INVALID_PARAMS, "invalid params: arguments must be an object")
+        text = row["text"]
+        for key, value in arguments.items():
+            text = text.replace("{{" + str(key) + "}}", str(value))
+        return self._result(
+            {
+                "description": row.get("description", ""),
+                "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+            }
+        )
+
+
 class McpSurface(Surface):
     NAME = cv.SURFACE_MCP
     FAULT_KINDS = frozenset(
@@ -210,88 +338,24 @@ class McpSurface(Surface):
             body = self._dispatch(server, args, kind)
         return "\n".join(pending + [canonical_text(body)])
 
-    def _error(self, code: int, message: str, data: Any = None) -> dict[str, Any]:
-        return _error_body(self.request_id, code, message, data)
-
-    def _result(self, result: Any) -> dict[str, Any]:
-        return {"jsonrpc": "2.0", "id": self.request_id, "result": result}
-
     def _dispatch(
         self, server: Server, request: Mapping[str, Any], kind: str | None
     ) -> dict[str, Any]:
-        """Route one validated request to its method; only ``initialize`` opens a session."""
-        method, params = request["method"], dict(request.get("params") or {})
-        if method != "initialize" and not server.initialized:
-            return uninitialized_error(self.request_id)
-        handlers = {
-            "initialize": lambda: self._initialize(server),
-            "notifications/initialized": lambda: self._client_ready(server, method),
-            "tools/list": lambda: self._tools_list(server, params, kind),
-            "tools/call": lambda: self._tools_call(server, params),
-            "resources/list": lambda: self._members(server, "resources", _public_resource),
-            "resources/read": lambda: self._resources_read(server, params),
-            "prompts/list": lambda: self._members(server, "prompts", _public_prompt),
-            "prompts/get": lambda: self._prompts_get(server, params),
-        }
-        handler = handlers.get(method)
-        if handler is None:
-            return self._error(_ERR_METHOD_NOT_FOUND, f"method not found: {method}")
-        return handler()
-
-    # --- methods -----------------------------------------------------------
-
-    def _initialize(self, server: Server) -> dict[str, Any]:
-        server.initialized = True
-        return self._result(
-            {
-                "protocolVersion": server.spec.get("protocol_version", PROTOCOL_VERSION),
-                "capabilities": {
-                    "tools": {"listChanged": True},
-                    "resources": {},
-                    "prompts": {},
-                },
-                "serverInfo": {
-                    "name": server.name,
-                    "version": server.spec.get("version", "1.0.0"),
-                },
-            }
-        )
-
-    @staticmethod
-    def _client_ready(server: Server, method: str) -> dict[str, Any]:
-        server.client_ready = True
-        return client_ack(method)
-
-    def _tools_list(
-        self, server: Server, params: Mapping[str, Any], kind: str | None
-    ) -> dict[str, Any]:
-        cursor = params.get("cursor")
-        start = 0 if cursor is None else _cursor_start(cursor)
-        if start is None:
-            return self._error(_ERR_INVALID_PARAMS, f"invalid cursor {cursor!r}")
-        if kind == FAULT_EMPTY_FIRST_PAGE and cursor is None:
-            return empty_page(self.request_id)
-        return self._result(self._tools_page(server, start))
-
-    def _tools_page(self, server: Server, start: int) -> dict[str, Any]:
-        """One page of the server's current tools; only a page naming a tool counts as a listing."""
-        tools = server.tools()
-        size = server.spec.get("page_size") or (len(tools) or 1)
-        page = tools[start : start + size]
-        if page:
+        reply = DeclarationReplies(self.request_id).response(server, request, kind)
+        if reply is None:
+            return self._tools_call(server, request.get("params", {}))
+        if "error" in reply:
+            return reply
+        method = request["method"]
+        if method == "initialize":
+            server.initialized = True
+        elif method == "notifications/initialized":
+            server.client_ready = True
+        elif method == "tools/list" and reply["result"]["tools"]:
             server.listed_at.append(len(self.env.events) + 1)
-        result: dict[str, Any] = {"tools": [self._public_tool(tool) for tool in page]}
-        if start + size < len(tools):
-            result["nextCursor"] = f"{_CURSOR_PREFIX}{start + size}"
-        return result
-
-    @staticmethod
-    def _public_tool(tool: Mapping[str, Any]) -> dict[str, Any]:
-        return {
-            "name": tool["name"],
-            "description": tool.get("description", ""),
-            "inputSchema": tool["inputSchema"],
-        }
+        elif method == "resources/read":
+            self.resource_reads.add((server.name, reply["result"]["contents"][0]["uri"]))
+        return reply
 
     def _tools_call(self, server: Server, params: Mapping[str, Any]) -> dict[str, Any]:
         tool, error = checked_tool(server, params, self.request_id)
@@ -304,50 +368,10 @@ class McpSurface(Surface):
         text, is_error = self._behave(server, tool.get("behavior", {}), arguments)
         if not is_error:
             self.successful_calls.add((server.name, tool["name"]))
-        return self._result({"content": [{"type": "text", "text": text}], "isError": is_error})
+        return tool_result(self.request_id, text, is_error)
 
     # The declared behavior runs through the class seam, so a caller can reach it here.
     _behave = staticmethod(behave)
-
-    def _members(self, server: Server, key: str, public: Callable[[Any], Any]) -> dict[str, Any]:
-        """The server's ``key`` member list, each row in its public shape, as a result."""
-        return self._result({key: [public(row) for row in server.spec.get(key, [])]})
-
-    def _resources_read(self, server: Server, params: Mapping[str, Any]) -> dict[str, Any]:
-        uri = params.get("uri")
-        row = next((item for item in server.spec.get("resources", []) if item["uri"] == uri), None)
-        if row is None:
-            return self._error(_ERR_RESOURCE_NOT_FOUND, f"resource not found: {uri}")
-        self.resource_reads.add((server.name, row["uri"]))
-        return self._result(
-            {
-                "contents": [
-                    {
-                        "uri": row["uri"],
-                        "mimeType": row.get("mimeType", "text/plain"),
-                        "text": row["text"],
-                    }
-                ]
-            }
-        )
-
-    def _prompts_get(self, server: Server, params: Mapping[str, Any]) -> dict[str, Any]:
-        name = params.get("name")
-        row = next((item for item in server.spec.get("prompts", []) if item["name"] == name), None)
-        if row is None:
-            return self._error(_ERR_INVALID_PARAMS, f"unknown prompt: {name}")
-        arguments = params.get("arguments", {})
-        if not isinstance(arguments, Mapping):
-            return self._error(_ERR_INVALID_PARAMS, "invalid params: arguments must be an object")
-        text = row["text"]
-        for key, value in arguments.items():
-            text = text.replace("{{" + str(key) + "}}", str(value))
-        return self._result(
-            {
-                "description": row.get("description", ""),
-                "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
-            }
-        )
 
     # --- predicates --------------------------------------------------------
 

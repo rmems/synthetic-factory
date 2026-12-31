@@ -21,6 +21,18 @@ def _require(matches: bool, field: str, n: int) -> None:
     cv.refuse_when(not matches, cv.FINDING_RECORD_MALFORMED, f"inconsistent {field} at step {n}")
 
 
+def _ordered_failures(cases: list, timed_out: str, failures: list[str]) -> bool:
+    """A suite emits at most one failure per case, in declaration order."""
+    timeout = workspace_suites.timeout_line(timed_out)
+    if failures.count(timeout) != 1:
+        return False
+    remaining = iter(cases)
+    for failure in failures:
+        if not any(failure.startswith(f"FAIL {case['id']}: ") for case in remaining):
+            return False
+    return True
+
+
 class ObservationChecks:
     """Count valid requests and spawns in one recorded episode, independently of step numbers."""
 
@@ -39,7 +51,14 @@ class ObservationChecks:
             _require(text == _CORE_OBSERVATIONS[name].format(**args), "core observation", n)
         elif name == cv.TOOL_MCP:
             self.mcp.check(args, hit.spec.kind if hit else None, text, n)
-        elif name == cv.TOOL_BROWSER and args["action"] == "navigate":
+        else:
+            self._check_surface(call, hit, text, n)
+
+    def _check_surface(
+        self, call: Mapping[str, Any], hit: faults.ScheduledFault | None, text: str, n: int
+    ) -> None:
+        name, args = call["name"], call["args"]
+        if name == cv.TOOL_BROWSER and args["action"] == "navigate":
             self._check_navigation(args, hit, text, n)
         elif name == cv.TOOL_AGENT and args["action"] == "spawn":
             _require(text == self._spawn(args), "spawn observation", n)
@@ -80,9 +99,9 @@ class ObservationChecks:
             return
         header, *failures = text.split("\n")
         failed = len(failures)
-        total = len(suites[suite]["cases"])
-        _require(workspace_suites.timeout_line(case) in failures, "timeout observation", n)
-        _require(1 <= failed <= total, "suite observation", n)
+        cases = suites[suite]["cases"]
+        total = len(cases)
+        _require(_ordered_failures(cases, case, failures), "timeout observation", n)
         _require(
             header == workspace.suite_header(suite, total - failed, failed), "suite observation", n
         )

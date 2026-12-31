@@ -115,13 +115,11 @@ def _missing_file(path: str) -> str:
 
 def truncated_read_matches(path: str, text: str) -> bool:
     """Verify the producer's character count and bounded prefix, including embedded newlines."""
-    if text == _missing_file(path):
-        return True
     prefix, suffix = f"{path} (", f"\n{_TRUNCATION_NOTICE}"
     if not text.startswith(prefix) or not text.endswith(suffix):
-        return False
+        return text == _missing_file(path)
     count, separator, payload = text[len(prefix) : -len(suffix)].partition(" chars):\n")
-    if not separator or re.fullmatch(r"0|[1-9][0-9]{0,18}", count) is None:
+    if not separator or re.fullmatch(r"0|[1-9]\d{0,18}", count, re.ASCII) is None:
         return False
     size = int(count)
     return size <= sys.maxsize and len(payload) == min(size, _TRUNCATE_AT)

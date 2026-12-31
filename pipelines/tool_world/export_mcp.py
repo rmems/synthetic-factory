@@ -12,33 +12,17 @@ from .surfaces.base import canonical_text
 from .surfaces.mcp_servers import Server
 
 
-def _valid_error(value: Any) -> bool:
-    return (
-        isinstance(value, dict)
-        and cv.is_genuine_int(value.get("code"))
-        and isinstance(value.get("message"), str)
-    )
-
-
-def _response_payload(body: Any) -> dict[str, Any] | None:
-    if not isinstance(body, dict):
-        return None
-    if isinstance(body.get("result"), dict):
-        return {"result": body["result"]}
-    if _valid_error(body.get("error")):
-        return {"error": body["error"]}
-    return None
-
-
 def _response_matches(text: str, request_id: int) -> bool:
-    """Require one canonical JSON-RPC reply, even when its contents depend on state."""
+    """Only the text and error flag of a valid tool behavior depend on server state."""
     try:
-        payload = _response_payload(load_strict_json(text))
-        if payload is None:
-            return False
-        return text == canonical_text({"jsonrpc": "2.0", "id": request_id, **payload})
-    except ValueError, RecursionError:
+        result = load_strict_json(text)["result"]
+        message = result["content"][0]["text"]
+        is_error = result["isError"]
+    except ValueError, RecursionError, TypeError, KeyError, IndexError:
         return False
+    if not isinstance(message, str) or not isinstance(is_error, bool):
+        return False
+    return text == canonical_text(mcp.tool_result(request_id, message, is_error))
 
 
 def _after_notice(text: str, n: int) -> str:
@@ -61,10 +45,32 @@ class McpChecks:
     def check(self, args: Mapping[str, Any], kind: str | None, text: str, n: int) -> None:
         self.requests += 1
         server = self.servers[args["server"]]
+        text = self._apply_fault(server, kind, text, n)
+        expected = self._expected(server, args, kind)
+        self._validate_reply(expected, text, n)
+        if args["method"] == "initialize" and "result" in (expected or {}):
+            server.initialized = True
+
+    @staticmethod
+    def _apply_fault(server: Server, kind: str | None, text: str, n: int) -> str:
         if kind == mcp.FAULT_SCHEMA_DRIFT and not server.drifted:
             server.drifted = True
             text = _after_notice(text, n)
-        expected = self._fixed_response(server, args, kind)
+        if kind == mcp.FAULT_SERVER_RESTART:
+            server.initialized = False
+        return text
+
+    def _expected(
+        self, server: Server, args: Mapping[str, Any], kind: str | None
+    ) -> dict[str, Any] | None:
+        expected = mcp.transport_error(self.requests, kind)
+        if expected is None:
+            expected = mcp.DeclarationReplies(self.requests).response(server, args, kind)
+        if expected is None:
+            _, expected = mcp.checked_tool(server, args.get("params", {}), self.requests)
+        return expected
+
+    def _validate_reply(self, expected: dict[str, Any] | None, text: str, n: int) -> None:
         matches = (
             text == canonical_text(expected)
             if expected is not None
@@ -73,38 +79,6 @@ class McpChecks:
         cv.refuse_when(
             not matches, cv.FINDING_RECORD_MALFORMED, f"inconsistent MCP observation at step {n}"
         )
-
-    def _fixed_response(
-        self, server: Server, args: Mapping[str, Any], kind: str | None
-    ) -> dict[str, Any] | None:
-        if kind == mcp.FAULT_SERVER_RESTART:
-            server.initialized = False
-        error = mcp.transport_error(self.requests, kind)
-        if error is not None:
-            return error
-        if args["method"] == "initialize":
-            server.initialized = True
-            return None
-        if not server.initialized:
-            return mcp.uninitialized_error(self.requests)
-        return self._method_response(server, args, kind)
-
-    def _method_response(
-        self, server: Server, args: Mapping[str, Any], kind: str | None
-    ) -> dict[str, Any] | None:
-        method, params = args["method"], args.get("params", {})
-        if method == "notifications/initialized":
-            return mcp.client_ack(method)
-        if method == "tools/call":
-            _, error = mcp.checked_tool(server, params, self.requests)
-            return error
-        if (
-            method == "tools/list"
-            and kind == mcp.FAULT_EMPTY_FIRST_PAGE
-            and params.get("cursor") is None
-        ):
-            return mcp.empty_page(self.requests)
-        return None
 
 
 bind_import_twin(__name__)

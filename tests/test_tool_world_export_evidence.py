@@ -128,6 +128,60 @@ class RecordedTraceConsistency(unittest.TestCase):
                     export.export_runs([run], out, COMMIT)
                 self.assertFalse(out.exists())
 
+    def test_rejected_handshake_cannot_open_a_session(self):
+        def change(record):
+            record["training_view"]["steps"][0]["observation"] = canonical_text(
+                {"id": 1, "jsonrpc": "2.0", "error": {"code": -32600, "message": "denied"}}
+            )
+
+        self._assert_refused(6, change, "inconsistent MCP observation at step 1$")
+
+    def test_post_drift_listing_must_advertise_the_changed_schema(self):
+        def change(record):
+            steps = record["training_view"]["steps"]
+            stale = json.loads(steps[3]["observation"])
+            stale["id"] = 10
+            steps[9]["observation"] = canonical_text(stale)
+
+        self._assert_refused(6, change, "inconsistent MCP observation at step 10")
+
+    def test_invalid_discovery_requests_cannot_keep_successful_replies(self):
+        for pos, params in (
+            (2, {"cursor": "bad"}),
+            (4, {"uri": "missing"}),
+            (5, {"name": "missing"}),
+        ):
+            with self.subTest(pos=pos), tempfile.TemporaryDirectory() as tmp:
+                header, records = run_files.load_run(FIXTURE)
+                record = records[6]
+                step = record["training_view"]["steps"][pos]
+                step["tool_call"]["args"]["params"] = params
+                refresh_record(record)
+                run, out = Path(tmp) / "run", Path(tmp) / "out"
+                save_run(run, header, records)
+                with self.assertRaisesRegex(
+                    cv.ToolWorldRefusal, f"MCP observation at step {pos + 1}"
+                ):
+                    export.export_runs([run], out, COMMIT)
+                self.assertFalse(out.exists())
+
+    def test_successful_tool_call_must_have_a_text_result_and_boolean_flag(self):
+        def change(record):
+            step = record["training_view"]["steps"][6]
+            body = json.loads(step["observation"])
+            body["result"]["isError"] = 0
+            step["observation"] = canonical_text(body)
+
+        self._assert_refused(6, change, "inconsistent MCP observation at step 7")
+
+    def test_repeated_timeout_cannot_count_as_two_cases(self):
+        def change(record):
+            step = record["training_view"]["steps"][4]
+            _, timeout = step["observation"].split("\n")
+            step["observation"] = f"docs: 1 passed, 2 failed\n{timeout}\n{timeout}"
+
+        self._assert_refused(30, change, "inconsistent timeout observation at step 5")
+
     def test_drift_notice_requires_the_pinned_argument_error(self):
         def change(record):
             step = record["training_view"]["steps"][7]
@@ -264,19 +318,35 @@ class StaticTraceChecks(unittest.TestCase):
             checks.check({"server": "demo", "method": "initialize"}, None, reply, 1)
             return checks
 
-        reply = canonical_text({"jsonrpc": "2.0", "id": 1, "result": {}})
+        reply = canonical_text(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                    "protocolVersion": mcp.PROTOCOL_VERSION,
+                    "capabilities": {
+                        "tools": {"listChanged": True},
+                        "resources": {},
+                        "prompts": {},
+                    },
+                    "serverInfo": {"name": "demo", "version": "1.0.0"},
+                },
+            }
+        )
         notice = mcp.TOOLS_CHANGED + "\n"
         args = {"server": "demo", "method": "resources/list"}
         current = canonical_text({"jsonrpc": "2.0", "id": 2, "result": {"resources": []}})
         initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + current, 2)
         for bad in (reply, notice + current, "", "{}", current + "\n" + current):
+            checks = initialized()
             with self.subTest(bad=bad), self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
-                initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + bad, 2)
+                checks.check(args, mcp.FAULT_SCHEMA_DRIFT, notice + bad, 2)
         args["method"] = "notifications/initialized"
         ack = canonical_text(mcp.client_ack(args["method"]))
         initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + ack, 2)
+        checks = initialized()
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
-            initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + current, 2)
+            checks.check(args, mcp.FAULT_SCHEMA_DRIFT, notice + current, 2)
 
     def test_short_truncated_reads_count_characters_and_keep_exact_missing_error(self):
         marker = "[output truncated at 160 chars; read again with offset]"
@@ -313,10 +383,11 @@ class StaticTraceChecks(unittest.TestCase):
                 step["observation"] = expected
                 ObservationChecks(world).check(step, hit, 1)
                 step["observation"] = "error: a different target"
+                checker = ObservationChecks(world)
                 with self.assertRaisesRegex(
                     cv.ToolWorldRefusal, "inconsistent navigation observation"
                 ):
-                    ObservationChecks(world).check(step, hit, 1)
+                    checker.check(step, hit, 1)
 
     def test_shared_fault_id_uses_the_hit_for_each_operation(self):
         # Both entries count against "f". The two test calls precede the read.
