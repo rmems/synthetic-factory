@@ -48,7 +48,9 @@ class McpChecks:
         text = self._apply_fault(server, kind, text, n)
         expected = self._expected(server, args, kind)
         self._validate_reply(expected, text, n)
-        if args["method"] == "initialize" and "result" in (expected or {}):
+        if expected is None or "result" not in expected:
+            return
+        if args["method"] == "initialize":
             server.initialized = True
 
     @staticmethod
