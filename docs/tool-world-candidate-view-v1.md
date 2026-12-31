@@ -74,12 +74,15 @@ The exporter also checks the projected verdict against predicate results
 and verifies the recorded fault schedule and recovery markers. Fault kind
 comes from the entry selected for each call, even when IDs repeat.
 
-The exporter checks fixed browser navigation errors against the normalized
-target and hop limit. It counts valid MCP requests and worker spawns to check
-fixed transport responses and spawn acknowledgments. For state-dependent
-observations it checks specific fields such as the page URL, the timed-out
-test case or the path and marker on a truncated read. These checks cannot
-verify the page contents, workspace state or a worker’s actual results.
+For each explicit navigation the exporter checks the normalized error or
+the resolved URL and pinned page title, including retries. It counts valid
+MCP requests and worker spawns to check reply framing, fixed errors and
+spawn acknowledgments. A schema change requires a notice followed by the
+method reply, including any argument error under the new declaration.
+Timeout reports must match the suite, case and failure counts. Truncated
+file reads must match the path, count header, bounded prefix length and
+marker, or the exact missing-file error. These checks cannot verify the
+full page, mutable workspace contents or results of tool and worker actions.
 
 The exporter instantiates the pinned declarations without
 stepping the environment. It refuses truncated observations because the

@@ -13,6 +13,8 @@ at load, not a surprise at run time.
 
 from __future__ import annotations
 
+import re
+import sys
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -22,7 +24,13 @@ from .base import Surface, ToolSpec, error_text
 from .workspace_search import search_tree
 from .workspace_suites import check_suite, evaluate_suite
 
-__all__ = ["WorkspaceSurface", "transient_observation", "truncated_read_matches"]
+__all__ = [
+    "WorkspaceSurface",
+    "suite_header",
+    "transient_observation",
+    "truncated_read_matches",
+    "unknown_suite",
+]
 
 FAULT_TRANSIENT = cv.FAULT_KIND_TRANSIENT
 FAULT_FLAKY_TEST = "flaky_test"
@@ -106,10 +114,25 @@ def _missing_file(path: str) -> str:
 
 
 def truncated_read_matches(path: str, text: str) -> bool:
-    """File contents are mutable, but a read must still name the requested file."""
-    return text == _missing_file(path) or (
-        text.startswith(f"{path} (") and text.endswith(f"\n{_TRUNCATION_NOTICE}")
-    )
+    """Verify the producer's character count and bounded prefix, including embedded newlines."""
+    if text == _missing_file(path):
+        return True
+    prefix, suffix = f"{path} (", f"\n{_TRUNCATION_NOTICE}"
+    if not text.startswith(prefix) or not text.endswith(suffix):
+        return False
+    count, separator, payload = text[len(prefix) : -len(suffix)].partition(" chars):\n")
+    if not separator or re.fullmatch(r"0|[1-9][0-9]{0,18}", count) is None:
+        return False
+    size = int(count)
+    return size <= sys.maxsize and len(payload) == min(size, _TRUNCATE_AT)
+
+
+def unknown_suite(suite: str, suites: Mapping[str, Any]) -> str:
+    return error_text(f"unknown suite {suite!r}; declared: {sorted(suites)}")
+
+
+def suite_header(suite: str, passed: int, failed: int) -> str:
+    return f"{suite}: {passed} passed, {failed} failed"
 
 
 def transient_observation(name: str, args: Mapping[str, Any]) -> str:
@@ -314,11 +337,11 @@ class WorkspaceSurface(Surface):
     def _run_tests(self, args: Mapping[str, Any], fault: Any) -> str:
         suite = args["suite"]
         if suite not in self.suites:
-            return error_text(f"unknown suite {suite!r}; declared: {sorted(self.suites)}")
+            return unknown_suite(suite, self.suites)
         self.verification_events.append(len(self.env.events) + 1)
         result = self.suite_result(suite, flaky_case=_flaky_case(fault))
         self.test_runs.append({"suite": suite, "failed": result["failed"]})
-        lines = [f"{suite}: {result['passed']} passed, {result['failed']} failed"]
+        lines = [suite_header(suite, result["passed"], result["failed"])]
         lines.extend(result["failures"])
         return "\n".join(lines)
 

@@ -88,9 +88,23 @@ class PinnedDestination(unittest.TestCase):
 
             with (
                 mock.patch.object(export, "_write_at", side_effect=write_with_collision),
-                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_EXISTS),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
             ):
-                export.export_runs([support.FIXTURE], out, support.COMMIT)
+                status = cli.run(
+                    [
+                        "export",
+                        str(support.FIXTURE),
+                        "--out",
+                        str(out),
+                        "--source-commit",
+                        support.COMMIT,
+                    ]
+                )
+            self.assertEqual(status, 2)
+            message = stderr.getvalue()
+            self.assertTrue(message.startswith(cv.FINDING_DESTINATION_EXISTS), message)
+            self.assertIn("publication collision", message)
+            self.assertIn(f"Export reserved {out}", message)
             self.assertEqual((out / "EXPORT.json").read_bytes(), b"other")
 
     @support.requires_pinned_writer

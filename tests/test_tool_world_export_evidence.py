@@ -12,7 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tool_world_test_support as support
 from tool_world import env, export, export_evidence, run_files
 from tool_world import vocabulary as cv
+from tool_world.export_mcp import McpChecks
 from tool_world.export_observations import ObservationChecks
+from tool_world.surfaces import mcp, workspace
+from tool_world.surfaces.base import canonical_text
 from tool_world_export_support import COMMIT, FIXTURE, save_run
 from tool_world_pack_support import ADD_SUB, DELETE_LOCK, call, plain_env, spec
 
@@ -88,6 +91,8 @@ class RecordedTraceConsistency(unittest.TestCase):
         cases = (
             (0, 0, "while loading /catalog", "while loading /unrelated"),
             (0, 0, "after 3 hops", "after 8 hops"),
+            (0, 1, "url: https://parts.example/items", "url: https://parts.example/unrelated"),
+            (2, 6, "title: Page not found", "title: Unrelated"),
             (2, 6, "/items?page=2", "/unrelated?page=2"),
             (6, 7, "notifications/tools/list_changed", "notifications/other"),
             (24, 5, '"retryAfterMs":1000', '"retryAfterMs":9999'),
@@ -95,7 +100,14 @@ class RecordedTraceConsistency(unittest.TestCase):
             (7, 2, "cursor-0", "cursor-1"),
             (10, 3, "as scribe", "as implementer"),
             (30, 4, "FAIL note_names_value:", "FAIL other_case:"),
+            (30, 4, "2 passed, 1 failed", "3 passed, 0 failed"),
+            (30, 4, "2 passed, 1 failed", "3 passed, 1 failed"),
+            (30, 4, "docs: 2 passed", "other: 2 passed"),
             (3, 2, "src/counter.py", "src/unrelated.py"),
+            (3, 2, "(265 chars)", "(short chars)"),
+            (3, 2, "(265 chars)", "(12 chars)"),
+            (3, 2, "(265 chars)", "(0265 chars)"),
+            (3, 2, "Tiny counter", "Tiny counters"),
         )
         for index, pos, original, replacement in cases:
             with self.subTest(index=index, original=original), tempfile.TemporaryDirectory() as tmp:
@@ -115,6 +127,25 @@ class RecordedTraceConsistency(unittest.TestCase):
                 ):
                     export.export_runs([run], out, COMMIT)
                 self.assertFalse(out.exists())
+
+    def test_drift_notice_requires_the_pinned_argument_error(self):
+        def change(record):
+            step = record["training_view"]["steps"][7]
+            notice, body = step["observation"].split("\n")
+            self.assertIn("ticket_id", body)
+            self.assertEqual(json.loads(body)["id"], 8)
+            step["observation"] = notice + '\n{"id":8,"jsonrpc":"2.0","result":{}}'
+
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            self._assert_refused(6, change, "inconsistent MCP observation at step 8")
+
+    def test_duplicate_drift_notice_is_not_a_reply(self):
+        def change(record):
+            step = record["training_view"]["steps"][7]
+            notice, _ = step["observation"].split("\n")
+            step["observation"] = notice + "\n" + notice
+
+        self._assert_refused(6, change, "inconsistent MCP observation at step 8")
 
     def test_rehashed_transient_observation_with_wrong_target_is_refused(self):
         def change(record):
@@ -227,12 +258,43 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 
 class StaticTraceChecks(unittest.TestCase):
+    def test_drift_framing_tracks_request_ids_and_client_acknowledgments(self):
+        def initialized():
+            checks = McpChecks({"demo": {"name": "demo"}})
+            checks.check({"server": "demo", "method": "initialize"}, None, reply, 1)
+            return checks
+
+        reply = canonical_text({"jsonrpc": "2.0", "id": 1, "result": {}})
+        notice = mcp.TOOLS_CHANGED + "\n"
+        args = {"server": "demo", "method": "resources/list"}
+        current = canonical_text({"jsonrpc": "2.0", "id": 2, "result": {"resources": []}})
+        initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + current, 2)
+        for bad in (reply, notice + current, "", "{}", current + "\n" + current):
+            with self.subTest(bad=bad), self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+                initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + bad, 2)
+        args["method"] = "notifications/initialized"
+        ack = canonical_text(mcp.client_ack(args["method"]))
+        initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + ack, 2)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            initialized().check(args, mcp.FAULT_SCHEMA_DRIFT, notice + current, 2)
+
+    def test_short_truncated_reads_count_characters_and_keep_exact_missing_error(self):
+        marker = "[output truncated at 160 chars; read again with offset]"
+        for payload in ("", "a\n\u2603", "z" * 160):
+            text = f"notes ({len(payload)} chars):\n{payload}\n{marker}"
+            self.assertTrue(workspace.truncated_read_matches("notes", text))
+        missing = "error: ENOENT no such file: notes"
+        self.assertTrue(workspace.truncated_read_matches("notes", missing))
+        self.assertFalse(workspace.truncated_read_matches("notes", missing + "!"))
+
     def test_loop_uses_normalized_path_and_keeps_preceding_navigation_errors(self):
         record = run_files.load_run(FIXTURE)[1][0]
         bound = record["environment"]
         world = support.make_env(bound["pack_id"], bound["task_id"], bound["seed"])
         step = record["training_view"]["steps"][0]
-        hit = next(h for h in world.fault_engine.scheduled if h.fault_id == "legacy-redirect-loop")
+        hits = [h for h in world.fault_engine.scheduled if h.fault_id == "legacy-redirect-loop"]
+        self.assertEqual(len(hits), 1)
+        hit = hits[0]
         origin = world.surfaces[cv.SURFACE_BROWSER].site.origin
         for url, expected in (
             (f"{origin}/catalog?q=parts#top", step["observation"] + "?q=parts"),
@@ -250,6 +312,11 @@ class StaticTraceChecks(unittest.TestCase):
                 args["url"] = url
                 step["observation"] = expected
                 ObservationChecks(world).check(step, hit, 1)
+                step["observation"] = "error: a different target"
+                with self.assertRaisesRegex(
+                    cv.ToolWorldRefusal, "inconsistent navigation observation"
+                ):
+                    ObservationChecks(world).check(step, hit, 1)
 
     def test_shared_fault_id_uses_the_hit_for_each_operation(self):
         # Both entries count against "f". The two test calls precede the read.

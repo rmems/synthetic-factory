@@ -275,6 +275,14 @@ def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> Non
         _write_at(directory, "episodes.jsonl", data)
         _write_at(directory, _PENDING_MANIFEST, _line(summary).encode("ascii"))
         _rename_at(directory, _PENDING_MANIFEST, "EXPORT.json")
+    except FileExistsError as exc:
+        failure = cv.ToolWorldRefusal(
+            cv.FINDING_DESTINATION_EXISTS, f"publication collision in {out}: {exc}"
+        )
+        for note in getattr(exc, "__notes__", ()):
+            failure.add_note(note)
+        _report_reservation(failure, out)
+        raise failure from exc
     except (OSError, cv.ToolWorldRefusal) as failure:
         _report_reservation(failure, out)
         raise

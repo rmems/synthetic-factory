@@ -41,6 +41,10 @@ _CLICKS = browser_effects.CLICKS
 _EFFECTS = browser_effects.EFFECTS
 
 
+def _page_header(url: str, root: dom.Node) -> str:
+    return f"url: {url}\ntitle: {dom.title_of(root)}\n"
+
+
 class BrowserSurface(Surface):
     NAME = cv.SURFACE_BROWSER
     FAULT_KINDS = frozenset(
@@ -144,25 +148,36 @@ class BrowserSurface(Surface):
             )
         return path, None
 
+    def _navigation_source(self, path: str, kind: str | None) -> tuple[str, str]:
+        path, html = self.site.resolve(path, missing=kind == FAULT_NOT_FOUND)
+        return path, self.site.drifted(html) if kind == FAULT_SELECTOR_DRIFT else html
+
+    def navigation_header(self, path: str, kind: str | None, params: Mapping[str, Any]) -> str:
+        """Derive the pinned header without visiting the page or allocating live refs."""
+        path, html = self._navigation_source(path, kind)
+        root = dom.parse_html(html)
+        if kind == FAULT_OVERLAY:
+            self._prepend_overlay(root, params["overlay"])
+        return _page_header(self.site.origin + path, root)
+
     def _navigate(
         self, args: Mapping[str, Any], kind: str | None, params: Mapping[str, Any]
     ) -> str:
         path, error = self.navigation_target(args, kind)
         if error is not None:
             return error
-        path, html = self.site.resolve(path, missing=kind == FAULT_NOT_FOUND)
-        self._load(path, self.site.drifted(html) if kind == FAULT_SELECTOR_DRIFT else html)
+        self._load(*self._navigation_source(path, kind))
         if kind == FAULT_OVERLAY:
-            self._inject_overlay(params["overlay"])
+            self._prepend_overlay(self.root, params["overlay"])
+            self.reindex()
         return self.page_text()
 
     def follow(self, url: str) -> str:
         """Navigate as a click does: no fault fires on a navigation the page itself started."""
         return self._navigate({"url": url}, None, {})
 
-    def _inject_overlay(self, name: str) -> None:
-        dom.prepend_to_body(self.root, dom.parse_html(self.site.overlays[name]))
-        self.reindex()
+    def _prepend_overlay(self, root: dom.Node, name: str) -> None:
+        dom.prepend_to_body(root, dom.parse_html(self.site.overlays[name]))
 
     def _load(self, path: str, html: str) -> None:
         if self.url:
@@ -181,7 +196,7 @@ class BrowserSurface(Surface):
 
     def page_text(self) -> str:
         """The observation of the open page: its url, its title, and the snapshot."""
-        return f"url: {self.url}\ntitle: {dom.title_of(self.root)}\n{dom.snapshot(self.root)}"
+        return _page_header(self.url, self.root) + dom.snapshot(self.root)
 
     # --- actions -------------------------------------------------------------
 

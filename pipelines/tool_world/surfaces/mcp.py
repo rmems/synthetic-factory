@@ -22,7 +22,15 @@ from .._contract import bind_import_twin
 from .base import Surface, ToolSpec, canonical_text
 from .mcp_servers import Server, behave, check_server_spec
 
-__all__ = ["McpSurface", "TOOLS_CHANGED", "empty_page", "transport_error", "uninitialized_error"]
+__all__ = [
+    "TOOLS_CHANGED",
+    "McpSurface",
+    "checked_tool",
+    "client_ack",
+    "empty_page",
+    "transport_error",
+    "uninitialized_error",
+]
 
 FAULT_SCHEMA_DRIFT = "schema_drift"
 FAULT_RATE_LIMITED = "rate_limited"
@@ -112,6 +120,33 @@ def empty_page(request_id: int) -> dict[str, Any]:
         "jsonrpc": "2.0",
         "id": request_id,
         "result": {"tools": [], "nextCursor": f"{_CURSOR_PREFIX}0"},
+    }
+
+
+def checked_tool(
+    server: Server, params: Mapping[str, Any], request_id: int
+) -> tuple[Mapping[str, Any], dict[str, Any] | None]:
+    """Resolve and validate the active declaration without running its behavior."""
+    name = params.get("name")
+    tool = next((row for row in server.tools() if row["name"] == name), None)
+    if tool is None:
+        return {}, _error_body(request_id, _ERR_INVALID_PARAMS, f"unknown tool: {name}")
+    problems = schema_lite.validate_args(
+        tool["inputSchema"], params.get("arguments", {}), "arguments"
+    )
+    if problems:
+        return {}, _error_body(
+            request_id, _ERR_INVALID_PARAMS, "invalid arguments: " + "; ".join(problems)
+        )
+    return tool, None
+
+
+def client_ack(method: str) -> dict[str, Any]:
+    return {
+        "jsonrpc": "2.0",
+        "method": method,
+        "delivered": True,
+        "note": "notifications carry no response",
     }
 
 
@@ -225,12 +260,7 @@ class McpSurface(Surface):
     @staticmethod
     def _client_ready(server: Server, method: str) -> dict[str, Any]:
         server.client_ready = True
-        return {
-            "jsonrpc": "2.0",
-            "method": method,
-            "delivered": True,
-            "note": "notifications carry no response",
-        }
+        return client_ack(method)
 
     def _tools_list(
         self, server: Server, params: Mapping[str, Any], kind: str | None
@@ -264,14 +294,10 @@ class McpSurface(Surface):
         }
 
     def _tools_call(self, server: Server, params: Mapping[str, Any]) -> dict[str, Any]:
-        name = params.get("name")
-        tool = next((row for row in server.tools() if row["name"] == name), None)
-        if tool is None:
-            return self._error(_ERR_INVALID_PARAMS, f"unknown tool: {name}")
+        tool, error = checked_tool(server, params, self.request_id)
+        if error is not None:
+            return error
         arguments = params.get("arguments", {})
-        problems = schema_lite.validate_args(tool["inputSchema"], arguments, "arguments")
-        if problems:
-            return self._error(_ERR_INVALID_PARAMS, "invalid arguments: " + "; ".join(problems))
         server.calls += 1
         if server.first_call_at is None:
             server.first_call_at = len(self.env.events) + 1
