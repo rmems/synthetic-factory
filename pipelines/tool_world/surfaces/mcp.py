@@ -23,13 +23,13 @@ from .base import Surface, ToolSpec, canonical_text
 from .mcp_servers import Server, behave, check_server_spec
 
 __all__ = [
-    "DeclarationReplies",
-    "tool_result",
     "TOOLS_CHANGED",
+    "DeclarationReplies",
     "McpSurface",
     "checked_tool",
     "client_ack",
     "empty_page",
+    "tool_result",
     "transport_error",
     "uninitialized_error",
 ]
