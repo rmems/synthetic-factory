@@ -31,10 +31,11 @@
 # Gate policy: every configured CI and quality gate must pass on the head
 # being merged. Neutral/skipped informational reviewers are not success gates.
 # Owner opt-in and resolved reviews are required in addition to green CI.
+# Require the CodeFactor app's result alongside the named check.
 
 queue_rules:
   - name: default
-    # Entry is cheap, merging is not: keep entry permissive and gate the merge.
+    # Require CodeFactor on the PR before it enters the queue.
     queue_conditions:
       - base=main
       - -draft
@@ -42,6 +43,8 @@ queue_rules:
       # A mill-labelled pull request must take the mill queue even if someone
       # also left the general queue label on it.
       - -label=queue-mill
+      - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
     merge_conditions:
       # Explicit success conditions also wait for asynchronously posted checks.
       - check-success=@github-actions/unittest (Python 3.15)
@@ -50,6 +53,8 @@ queue_rules:
       # The action summary may be neutral; the workflow job is the CI gate.
       - check-success=@github-actions/qodana
       - check-success=Codacy Static Code Analysis
+      - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
       - check-success=CodeScene Code Health Review (main)
       - check-success=qlty check
       - check-success=qlty fmt
@@ -78,6 +83,8 @@ queue_rules:
       - -draft
       - -conflict
       - label=queue-mill
+      - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
     merge_conditions:
       - check-success=@github-actions/unittest (Python 3.15)
       - check-success=@github-actions/operator smoke + fixture census
@@ -85,6 +92,8 @@ queue_rules:
       # The action summary may be neutral; the workflow job is the CI gate.
       - check-success=@github-actions/qodana
       - check-success=Codacy Static Code Analysis
+      - check-success=CodeFactor
+      - check-success=@codefactor-io/CodeFactor
       - check-success=CodeScene Code Health Review (main)
       - check-success=qlty check
       - check-success=qlty fmt
