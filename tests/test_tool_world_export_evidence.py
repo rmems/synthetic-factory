@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tool_world_test_support as support
 from tool_world import env, export, export_evidence, run_files
 from tool_world import vocabulary as cv
+from tool_world.export_observations import ObservationChecks
 from tool_world_export_support import COMMIT, FIXTURE, save_run
 from tool_world_pack_support import ADD_SUB, DELETE_LOCK, call, plain_env, spec
 
@@ -82,6 +83,38 @@ class RecordedTraceConsistency(unittest.TestCase):
             step["observation"] = "confirmed: something else"
 
         self._assert_refused(index, change, "inconsistent core observation")
+
+    def test_rehashed_fault_text_must_match_the_scheduled_call(self):
+        cases = (
+            (0, 0, "while loading /catalog", "while loading /unrelated"),
+            (0, 0, "after 3 hops", "after 8 hops"),
+            (2, 6, "/items?page=2", "/unrelated?page=2"),
+            (6, 7, "notifications/tools/list_changed", "notifications/other"),
+            (24, 5, '"retryAfterMs":1000', '"retryAfterMs":9999'),
+            (41, 8, '"id":8', '"id":9'),
+            (7, 2, "cursor-0", "cursor-1"),
+            (10, 3, "as scribe", "as implementer"),
+            (30, 4, "FAIL note_names_value:", "FAIL other_case:"),
+            (3, 2, "src/counter.py", "src/unrelated.py"),
+        )
+        for index, pos, original, replacement in cases:
+            with self.subTest(index=index, original=original), tempfile.TemporaryDirectory() as tmp:
+                header, records = run_files.load_run(FIXTURE)
+                record = records[index]
+                step = record["training_view"]["steps"][pos]
+                self.assertIn(original, step["observation"])
+                step["observation"] = step["observation"].replace(original, replacement)
+                refresh_record(record)
+                run, out = Path(tmp) / "run", Path(tmp) / "out"
+                save_run(run, header, records)
+                with (
+                    mock.patch.object(env.Environment, "step", side_effect=AssertionError),
+                    self.assertRaisesRegex(
+                        cv.ToolWorldRefusal, f"inconsistent .*observation at step {pos + 1}"
+                    ),
+                ):
+                    export.export_runs([run], out, COMMIT)
+                self.assertFalse(out.exists())
 
     def test_rehashed_transient_observation_with_wrong_target_is_refused(self):
         def change(record):
@@ -194,6 +227,30 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 
 class StaticTraceChecks(unittest.TestCase):
+    def test_loop_uses_normalized_path_and_keeps_preceding_navigation_errors(self):
+        record = run_files.load_run(FIXTURE)[1][0]
+        bound = record["environment"]
+        world = support.make_env(bound["pack_id"], bound["task_id"], bound["seed"])
+        step = record["training_view"]["steps"][0]
+        hit = next(h for h in world.fault_engine.scheduled if h.fault_id == "legacy-redirect-loop")
+        origin = world.surfaces[cv.SURFACE_BROWSER].site.origin
+        for url, expected in (
+            (f"{origin}/catalog?q=parts#top", step["observation"] + "?q=parts"),
+            ("", "error: navigate needs url"),
+            (
+                "https://outside.example/",
+                f"error: navigation blocked: https://outside.example/ is outside {origin}",
+            ),
+        ):
+            with (
+                self.subTest(url=url),
+                mock.patch.object(env.Environment, "step", side_effect=AssertionError),
+            ):
+                args = step["tool_call"]["args"]
+                args["url"] = url
+                step["observation"] = expected
+                ObservationChecks(world).check(step, hit, 1)
+
     def test_shared_fault_id_uses_the_hit_for_each_operation(self):
         # Both entries count against "f". The two test calls precede the read.
         read = spec(tool="read_file", kind="truncated_output", occurrence=3, marker="truncated")

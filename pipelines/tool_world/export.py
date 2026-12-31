@@ -149,7 +149,6 @@ _DIR_FD_WRITES = (
     and os.open in os.supports_dir_fd
     and os.mkdir in os.supports_dir_fd
     and os.unlink in os.supports_dir_fd
-    and os.rmdir in os.supports_dir_fd
     and hasattr(os, "O_NOFOLLOW")
 )
 
@@ -217,30 +216,19 @@ def _check_publication(directory: int) -> None:
     _write_at(directory, source, b"")
     try:
         _rename_at(directory, source, target)
-        source = target
-    finally:
-        os.unlink(source, dir_fd=directory)
-
-
-def _reserve_leaf(parent: int, name: str, flags: int) -> int:
-    """A parent may permit mkdir but deny renaming and unlinking its entries."""
-    os.mkdir(name, dir_fd=parent)
-    leaf = os.open(name, flags, dir_fd=parent)
-    try:
-        _check_publication(leaf)
     except BaseException as failure:
         try:
-            # Only remove our own still-empty reservation. Never recurse or
-            # mask the refusal if the parent disallows removing the directory.
-            current = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            if os.path.samestat(current, os.fstat(leaf)):
-                os.rmdir(name, dir_fd=parent)
+            os.unlink(source, dir_fd=directory)
         except OSError as cleanup:
-            failure.add_note(f"Could not remove empty reservation {name!r}: {cleanup}")
-        finally:
-            os.close(leaf)
+            failure.add_note(f"Could not remove probe {source!r}: {cleanup}")
         raise
-    return leaf
+    os.unlink(target, dir_fd=directory)
+
+
+def _report_reservation(failure: BaseException, out: Path) -> None:
+    # No exclusive control over the parent entry: even a matching inode at stat
+    # time cannot establish ownership at a later rmdir.
+    failure.add_note(f"Export reserved {out}. Inspect the path before manual cleanup.")
 
 
 def _open_destination(out: Path) -> int:
@@ -264,7 +252,12 @@ def _open_destination(out: Path) -> int:
             directory = os.open(name, flags, dir_fd=parent)
             os.close(parent)
         _check_child(directory, out.name)
-        return _reserve_leaf(directory, out.name, flags)
+        os.mkdir(out.name, dir_fd=directory)
+        try:
+            return os.open(out.name, flags, dir_fd=directory)
+        except OSError as failure:
+            _report_reservation(failure, out)
+            raise
     finally:
         os.close(directory)
 
@@ -278,9 +271,13 @@ def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> Non
     )
     directory = _open_destination(out)
     try:
+        _check_publication(directory)
         _write_at(directory, "episodes.jsonl", data)
         _write_at(directory, _PENDING_MANIFEST, _line(summary).encode("ascii"))
         _rename_at(directory, _PENDING_MANIFEST, "EXPORT.json")
+    except (OSError, cv.ToolWorldRefusal) as failure:
+        _report_reservation(failure, out)
+        raise
     finally:
         os.close(directory)
 

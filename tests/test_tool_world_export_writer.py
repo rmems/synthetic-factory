@@ -1,7 +1,9 @@
 """Pinned directory traversal and atomic candidate manifest publication."""
 
+import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import sys
@@ -15,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tool_world_export_support as support
-from tool_world import export
+from tool_world import cli, export
 from tool_world import vocabulary as cv
 
 
@@ -240,7 +242,7 @@ class PinnedDestination(unittest.TestCase):
             self.assertTrue((out / "EXPORT.json").is_file())
 
     @support.requires_pinned_writer
-    def test_unsupported_rename_refuses_before_payloads_and_removes_empty_leaf(self):
+    def test_unsupported_rename_refuses_before_payloads_and_reports_reservation(self):
         with tempfile.TemporaryDirectory() as temp:
             parent = Path(temp)
             for code in (errno.ENOSYS, errno.EOPNOTSUPP):
@@ -249,10 +251,14 @@ class PinnedDestination(unittest.TestCase):
                     mock.patch.object(
                         export, "rename_noreplace", side_effect=OSError(code, "unsupported")
                     ),
-                    self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+                    self.assertRaisesRegex(
+                        cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE
+                    ) as caught,
                 ):
-                    export.export_runs([support.FIXTURE], parent / "leaf", support.COMMIT)
-                self.assertEqual(list(parent.iterdir()), [])
+                    out = parent / f"leaf-{code}"
+                    export.export_runs([support.FIXTURE], out, support.COMMIT)
+                self.assertEqual(list(out.iterdir()), [])
+                self.assertIn(str(out), " ".join(caught.exception.__notes__))
 
     @support.requires_publication
     def test_parent_allows_mkdir_but_not_file_renames_or_unlinks(self):
@@ -342,3 +348,119 @@ class PinnedDestination(unittest.TestCase):
                 export.export_runs([support.FIXTURE], out, support.COMMIT)
             self.assertEqual(list(out.iterdir()), [])
             self.assertEqual(list(moved.iterdir()), [])
+
+    @support.requires_pinned_writer
+    def test_failed_probe_never_removes_a_leaf_by_name_after_inspection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            moved = Path(temp) / "moved"
+            remove = os.rmdir
+
+            def replace_then_remove(name, *, dir_fd):
+                out.rename(moved)
+                out.mkdir()
+                remove(name, dir_fd=dir_fd)
+
+            with (
+                mock.patch.object(export.os, "rmdir", side_effect=replace_then_remove) as removal,
+                mock.patch.object(
+                    export, "rename_noreplace", side_effect=OSError(errno.ENOSYS, "unsupported")
+                ),
+                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+            ):
+                export.export_runs([support.FIXTURE], out, support.COMMIT)
+            self.assertTrue(out.is_dir())
+            removal.assert_not_called()
+
+    @support.requires_pinned_writer
+    def test_unlink_error_does_not_replace_the_primary_refusal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            with (
+                mock.patch.object(
+                    export, "rename_noreplace", side_effect=OSError(errno.ENOSYS, "unsupported")
+                ),
+                mock.patch.object(
+                    export.os, "unlink", side_effect=PermissionError("cleanup denied")
+                ),
+                self.assertRaisesRegex(
+                    cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE
+                ) as caught,
+            ):
+                export.export_runs([support.FIXTURE], out, support.COMMIT)
+            self.assertIn("cleanup denied", " ".join(caught.exception.__notes__))
+            self.assertFalse((out / "EXPORT.json").exists())
+
+    @support.requires_pinned_writer
+    def test_cli_reports_reservation_if_open_after_mkdir_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            real_open = os.open
+
+            def fail_leaf(name, *args, **kwargs):
+                if name == out.name and "dir_fd" in kwargs:
+                    raise PermissionError("cannot open reservation")
+                return real_open(name, *args, **kwargs)
+
+            with (
+                mock.patch.object(export.os, "open", side_effect=fail_leaf),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                status = cli.run(
+                    [
+                        "export",
+                        str(support.FIXTURE),
+                        "--out",
+                        str(out),
+                        "--source-commit",
+                        support.COMMIT,
+                    ]
+                )
+            self.assertEqual(status, 2)
+            self.assertIn("cannot open reservation", stderr.getvalue())
+            self.assertIn(str(out), stderr.getvalue())
+            self.assertEqual(list(out.iterdir()), [])
+
+    @support.requires_publication
+    def test_probe_unlink_failure_alone_stops_before_payloads(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            with (
+                mock.patch.object(
+                    export.os, "unlink", side_effect=PermissionError("cleanup denied")
+                ),
+                self.assertRaisesRegex(PermissionError, "cleanup denied"),
+            ):
+                export.export_runs([support.FIXTURE], out, support.COMMIT)
+            self.assertFalse((out / "episodes.jsonl").exists())
+            self.assertFalse((out / "EXPORT.json").exists())
+
+    @support.requires_pinned_writer
+    def test_cli_shows_primary_refusal_and_both_cleanup_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "candidate"
+            with (
+                mock.patch.object(
+                    export, "rename_noreplace", side_effect=OSError(errno.ENOSYS, "unsupported")
+                ),
+                mock.patch.object(
+                    export.os, "unlink", side_effect=PermissionError("cleanup denied")
+                ),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                status = cli.run(
+                    [
+                        "export",
+                        str(support.FIXTURE),
+                        "--out",
+                        str(out),
+                        "--source-commit",
+                        support.COMMIT,
+                    ]
+                )
+            self.assertEqual(status, 2)
+            message = stderr.getvalue()
+            self.assertTrue(message.startswith(cv.FINDING_DESTINATION_UNAVAILABLE), message)
+            self.assertIn("cleanup denied", message)
+            self.assertIn(str(out), message)
+            self.assertFalse((out / "EXPORT.json").exists())

@@ -10,9 +10,9 @@ from typing import Any
 from . import env, faults, predicates, records
 from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
+from .export_observations import ObservationChecks
 from .policies import scripted, variant_plan
 from .surfaces.base import ToolSpec
-from .surfaces.workspace import transient_observation
 
 # Literal emitted by the pinned scripted policy. Its source bytes are part of the run pin.
 _GIVE_UP_REPORT = "giving up: the environment failed and no recovery is planned"
@@ -96,41 +96,17 @@ def _check_actions(actions: Any, steps: Any, world: env.Environment) -> tuple[st
     # IDs may be shared across tools and kinds. Keep the specific schedule
     # entry selected for each call without dispatching the recorded tools.
     replay = faults.FaultEngine(world.fault_engine.scheduled)
+    observations = ObservationChecks(world)
     hits: _Hits = []
     rows = []
     for n, (action, step) in enumerate(zip(actions, steps, strict=True), 1):
         event = _check_step(action, step, n)
         hit = _scheduled_fault(replay, world, event.tool_call)
         _equal(event.fault_id, hit.fault_id if hit else None, f"fault schedule at step {n}")
-        _check_observation(step, hit, world, n)
+        observations.check(step, hit, n)
         hits.append(hit)
         rows.append([n, event.tool_call, event.observation_sha256, event.fault_id])
     return sha256_canonical(rows), hits
-
-
-def _check_observation(
-    step: Mapping[str, Any],
-    hit: faults.ScheduledFault | None,
-    world: env.Environment,
-    n: int,
-) -> None:
-    call = step["tool_call"]
-    error = world.call_error(call["name"], call["args"])
-    if error is not None:
-        _equal(step["observation"], error, f"call error at step {n}")
-    elif call["name"] in _CORE_OBSERVATIONS:
-        # Core calls answer with fixed text built from their arguments.
-        expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
-        _equal(step["observation"], expected, f"core observation at step {n}")
-    elif env.unperformed(hit):
-        expected = transient_observation(call["name"], call["args"])
-        _equal(step["observation"], expected, f"transient observation at step {n}")
-
-
-_CORE_OBSERVATIONS = {
-    cv.TOOL_REPORT: "recorded result: {value}",
-    cv.TOOL_CONFIRM: "confirmed: {action}",
-}
 
 
 def _check_faults(evidence: Mapping[str, Any], hits: _Hits, world: env.Environment) -> None:

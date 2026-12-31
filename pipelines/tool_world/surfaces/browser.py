@@ -127,20 +127,29 @@ class BrowserSurface(Surface):
 
     # --- navigation ----------------------------------------------------------
 
-    def _navigate(
-        self, args: Mapping[str, Any], kind: str | None, params: Mapping[str, Any]
-    ) -> str:
+    def navigation_target(
+        self, args: Mapping[str, Any], kind: str | None
+    ) -> tuple[str, str | None]:
+        """Resolve the target or fixed error without opening or changing a page."""
         url = args.get("url")
         if not isinstance(url, str) or not url:
-            return error_text("navigate needs url")
+            return "", error_text("navigate needs url")
         path = self.site.path_of(url)
         if path is None:
-            return error_text(f"navigation blocked: {url} is outside {self.site.origin}")
+            return "", error_text(f"navigation blocked: {url} is outside {self.site.origin}")
         if kind == FAULT_REDIRECT_LOOP:
-            return error_text(
+            return "", error_text(
                 f"redirect loop detected after {browser_site.MAX_REDIRECT_HOPS} hops "
                 f"while loading {path}"
             )
+        return path, None
+
+    def _navigate(
+        self, args: Mapping[str, Any], kind: str | None, params: Mapping[str, Any]
+    ) -> str:
+        path, error = self.navigation_target(args, kind)
+        if error is not None:
+            return error
         path, html = self.site.resolve(path, missing=kind == FAULT_NOT_FOUND)
         self._load(path, self.site.drifted(html) if kind == FAULT_SELECTOR_DRIFT else html)
         if kind == FAULT_OVERLAY:

@@ -121,8 +121,11 @@ def _generate(args: argparse.Namespace) -> int:
 def _export(args: argparse.Namespace) -> int:
     try:
         summary = export.export_runs(args.runs, args.out, args.source_commit)
-    except OSError as exc:
-        sys.stderr.write(f"export: {exc}\n")
+    except (OSError, cv.ToolWorldRefusal) as exc:
+        prefix = "export: " if isinstance(exc, OSError) else ""
+        sys.stderr.write(f"{prefix}{exc}\n")
+        for note in getattr(exc, "__notes__", ()):
+            sys.stderr.write(f"{note}\n")
         return 2
     return _print(summary, args.json)
 

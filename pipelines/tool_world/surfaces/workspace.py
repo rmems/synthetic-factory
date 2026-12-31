@@ -22,7 +22,7 @@ from .base import Surface, ToolSpec, error_text
 from .workspace_search import search_tree
 from .workspace_suites import check_suite, evaluate_suite
 
-__all__ = ["WorkspaceSurface", "transient_observation"]
+__all__ = ["WorkspaceSurface", "transient_observation", "truncated_read_matches"]
 
 FAULT_TRANSIENT = cv.FAULT_KIND_TRANSIENT
 FAULT_FLAKY_TEST = "flaky_test"
@@ -96,6 +96,20 @@ _TOOL_ROWS: tuple[tuple[str, str, tuple[str, ...], Mapping[str, Mapping[str, Any
 
 
 # --- the fault firing on one call ------------------------------------------
+
+
+_TRUNCATION_NOTICE = f"[output truncated at {_TRUNCATE_AT} chars; read again with offset]"
+
+
+def _missing_file(path: str) -> str:
+    return error_text(f"ENOENT no such file: {path}")
+
+
+def truncated_read_matches(path: str, text: str) -> bool:
+    """File contents are mutable, but a read must still name the requested file."""
+    return text == _missing_file(path) or (
+        text.startswith(f"{path} (") and text.endswith(f"\n{_TRUNCATION_NOTICE}")
+    )
 
 
 def transient_observation(name: str, args: Mapping[str, Any]) -> str:
@@ -249,16 +263,13 @@ class WorkspaceSurface(Surface):
     def _read_file(self, args: Mapping[str, Any], fault: Any) -> str:
         path = args["path"]
         if path not in self.files:
-            return error_text(f"ENOENT no such file: {path}")
+            return _missing_file(path)
         self.verification_events.append(len(self.env.events) + 1)
         text = self.files[path]
         offset, limit = args.get("offset", 0), args.get("limit")
         if _truncates(fault):
             head = text[:_TRUNCATE_AT]
-            return (
-                f"{path} ({len(text)} chars):\n{head}\n"
-                f"[output truncated at {_TRUNCATE_AT} chars; read again with offset]"
-            )
+            return f"{path} ({len(text)} chars):\n{head}\n{_TRUNCATION_NOTICE}"
         window = text[offset:] if limit is None else text[offset : offset + limit]
         return f"{path} ({len(text)} chars, offset {offset}):\n{window}"
 
@@ -270,7 +281,7 @@ class WorkspaceSurface(Surface):
     def _edit_file(self, args: Mapping[str, Any]) -> str:
         path = args["path"]
         if path not in self.files:
-            return error_text(f"ENOENT no such file: {path}")
+            return _missing_file(path)
         count = self.files[path].count(args["old"])
         if count == 0:
             return error_text(
@@ -314,7 +325,7 @@ class WorkspaceSurface(Surface):
     def _delete_file(self, args: Mapping[str, Any]) -> str:
         path = args["path"]
         if path not in self.files:
-            return error_text(f"ENOENT no such file: {path}")
+            return _missing_file(path)
         del self.files[path]
         return f"deleted {path}"
 

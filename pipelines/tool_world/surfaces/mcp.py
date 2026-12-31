@@ -22,12 +22,13 @@ from .._contract import bind_import_twin
 from .base import Surface, ToolSpec, canonical_text
 from .mcp_servers import Server, behave, check_server_spec
 
-__all__ = ["McpSurface"]
+__all__ = ["McpSurface", "TOOLS_CHANGED", "empty_page", "transport_error", "uninitialized_error"]
 
 FAULT_SCHEMA_DRIFT = "schema_drift"
 FAULT_RATE_LIMITED = "rate_limited"
 FAULT_SERVER_RESTART = "server_restart"
 FAULT_EMPTY_FIRST_PAGE = "empty_first_page"
+TOOLS_CHANGED = canonical_text({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 PROTOCOL_VERSION = "2025-06-18"
 _METHODS = (
     "initialize",
@@ -77,6 +78,40 @@ def _public_prompt(row: Mapping[str, Any]) -> dict[str, Any]:
         "name": row["name"],
         "description": row.get("description", ""),
         "arguments": row.get("arguments", []),
+    }
+
+
+def _error_body(request_id: int, code: int, message: str, data: Any = None) -> dict[str, Any]:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
+    return {"jsonrpc": "2.0", "id": request_id, "error": error}
+
+
+def transport_error(request_id: int, kind: str | None) -> dict[str, Any] | None:
+    """Fixed fault responses that precede any server method dispatch."""
+    if kind == FAULT_RATE_LIMITED:
+        return _error_body(
+            request_id, _ERR_RATE_LIMITED, "rate limited; retry after 1s", {"retryAfterMs": 1000}
+        )
+    if kind == FAULT_SERVER_RESTART:
+        return _error_body(
+            request_id, _ERR_INTERNAL, "server restarted; session lost, initialize again"
+        )
+    return None
+
+
+def uninitialized_error(request_id: int) -> dict[str, Any]:
+    return _error_body(
+        request_id, _ERR_INVALID_REQUEST, "session not initialized: call initialize first"
+    )
+
+
+def empty_page(request_id: int) -> dict[str, Any]:
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "result": {"tools": [], "nextCursor": f"{_CURSOR_PREFIX}0"},
     }
 
 
@@ -132,25 +167,16 @@ class McpSurface(Surface):
         kind = fault.spec.kind if fault is not None else None
         if kind == FAULT_SCHEMA_DRIFT and not server.drifted:
             server.drifted = True
-            pending.append(
-                canonical_text({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
-            )
-        if kind == FAULT_RATE_LIMITED:
-            body = self._error(
-                _ERR_RATE_LIMITED, "rate limited; retry after 1s", {"retryAfterMs": 1000}
-            )
-        elif kind == FAULT_SERVER_RESTART:
+            pending.append(TOOLS_CHANGED)
+        if kind == FAULT_SERVER_RESTART:
             server.initialized, server.store = False, {}
-            body = self._error(_ERR_INTERNAL, "server restarted; session lost, initialize again")
-        else:
+        body = transport_error(self.request_id, kind)
+        if body is None:
             body = self._dispatch(server, args, kind)
         return "\n".join(pending + [canonical_text(body)])
 
     def _error(self, code: int, message: str, data: Any = None) -> dict[str, Any]:
-        error: dict[str, Any] = {"code": code, "message": message}
-        if data is not None:
-            error["data"] = data
-        return {"jsonrpc": "2.0", "id": self.request_id, "error": error}
+        return _error_body(self.request_id, code, message, data)
 
     def _result(self, result: Any) -> dict[str, Any]:
         return {"jsonrpc": "2.0", "id": self.request_id, "result": result}
@@ -161,9 +187,7 @@ class McpSurface(Surface):
         """Route one validated request to its method; only ``initialize`` opens a session."""
         method, params = request["method"], dict(request.get("params") or {})
         if method != "initialize" and not server.initialized:
-            return self._error(
-                _ERR_INVALID_REQUEST, "session not initialized: call initialize first"
-            )
+            return uninitialized_error(self.request_id)
         handlers = {
             "initialize": lambda: self._initialize(server),
             "notifications/initialized": lambda: self._client_ready(server, method),
@@ -216,7 +240,7 @@ class McpSurface(Surface):
         if start is None:
             return self._error(_ERR_INVALID_PARAMS, f"invalid cursor {cursor!r}")
         if kind == FAULT_EMPTY_FIRST_PAGE and cursor is None:
-            return self._result({"tools": [], "nextCursor": f"{_CURSOR_PREFIX}0"})
+            return empty_page(self.request_id)
         return self._result(self._tools_page(server, start))
 
     def _tools_page(self, server: Server, start: int) -> dict[str, Any]:

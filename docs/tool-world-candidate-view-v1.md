@@ -53,8 +53,10 @@ SHA-256. It never supplies the source commit.
   Sibling exports can share newly created parents. Each export reserves its
   own fresh directory and checks atomic rename support inside it before
   writing either payload. The parent needs to allow directory creation.
-  Unsupported renames return `DESTINATION_UNAVAILABLE`. An empty reservation
-  can remain if the parent forbids removal.
+  Unsupported renames return `DESTINATION_UNAVAILABLE`. After a failure the
+  exporter leaves the reservation in place and reports its path. The name
+  may now refer to a different directory. Verify ownership before any manual
+  cleanup. If probe cleanup also fails, the original refusal is reported first.
 
 The line format uses sorted keys, ASCII escapes, comma-space and colon-space
 separators, exact decimal tokens and one LF, including the final line.
@@ -71,6 +73,13 @@ plan before any captures. Later decision bases receive syntax checks only.
 The exporter also checks the projected verdict against predicate results
 and verifies the recorded fault schedule and recovery markers. Fault kind
 comes from the entry selected for each call, even when IDs repeat.
+
+The exporter checks fixed browser navigation errors against the normalized
+target and hop limit. It counts valid MCP requests and worker spawns to check
+fixed transport responses and spawn acknowledgments. For state-dependent
+observations it checks specific fields such as the page URL, the timed-out
+test case or the path and marker on a truncated read. These checks cannot
+verify the page contents, workspace state or a worker’s actual results.
 
 The exporter instantiates the pinned declarations without
 stepping the environment. It refuses truncated observations because the

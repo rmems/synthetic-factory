@@ -30,7 +30,7 @@ from .delegation_workers import (
     check_worker,
 )
 
-__all__ = ["DelegationSurface"]
+__all__ = ["DelegationSurface", "spawn_acknowledgment", "spawn_error"]
 
 _ACTION_SPAWN = "spawn"
 _ACTIONS = (_ACTION_SPAWN, "await", "send", "cancel", "list")
@@ -99,6 +99,19 @@ def _verifies(tool_call: Mapping[str, Any], scope: tuple[str, ...]) -> bool:
     if tool_call["name"] == _TOOL_RUN_TESTS:
         return True
     return tool_call["name"] == _TOOL_READ_FILE and _in_scope(tool_call["args"].get("path"), scope)
+
+
+def spawn_error(args: Mapping[str, Any]) -> str | None:
+    if args.get("role") is None:
+        return error_text("spawn needs role")
+    if not args.get("brief"):
+        return error_text("spawn needs a nonempty brief")
+    return None
+
+
+def spawn_acknowledgment(agent_id: str, role: str, paths: tuple[str, ...]) -> str:
+    scope = ", ".join(paths) if paths else "(unscoped)"
+    return f"spawned {agent_id} as {role}; scope: {scope}; brief acknowledged"
 
 
 class DelegationSurface(Surface):
@@ -203,11 +216,10 @@ class DelegationSurface(Surface):
     # --- actions -----------------------------------------------------------
 
     def _spawn(self, args: Mapping[str, Any], fault: Any) -> str:
-        role = args.get("role")
-        if role is None:
-            return error_text("spawn needs role")
-        if not args.get("brief"):
-            return error_text("spawn needs a nonempty brief")
+        error = spawn_error(args)
+        if error is not None:
+            return error
+        role = args["role"]
         profile_name = fault.spec.kind if fault is not None else PROFILE_DEFAULT
         agent_id = f"w{len(self.agents) + 1}"
         agent = _Agent(
@@ -219,8 +231,7 @@ class DelegationSurface(Surface):
             self.pack.workers[role]["profiles"][profile_name],
         )
         self.agents[agent_id] = agent
-        scope = ", ".join(agent.scope) if agent.scope else "(unscoped)"
-        return f"spawned {agent_id} as {role}; scope: {scope}; brief acknowledged"
+        return spawn_acknowledgment(agent_id, role, agent.scope)
 
     def _await(self, agent: _Agent) -> str:
         if agent.status in ("cancelled", "done"):
