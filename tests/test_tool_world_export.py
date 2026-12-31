@@ -14,10 +14,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tool_world_test_support as support
-from tool_world_pack_support import DELETE_LOCK, call, plain_env, spec
 from tool_world import cli, env, export, export_evidence, generate, run_files
 from tool_world import vocabulary as cv
 from tool_world._contract import load_strict_json
+from tool_world_pack_support import DELETE_LOCK, call, plain_env, spec
 
 FIXTURE = support.REPO / "tests" / "fixtures" / "tool-world-run"
 COMMIT = "fdf392206e7425736c80d265504e3ef2c9e4c050"  # #421 fixture snapshot
@@ -239,35 +239,36 @@ class CandidateExport(unittest.TestCase):
             export.export_runs([FIXTURE], self.out, COMMIT)
         self.assertFalse(target.exists())
 
-    def _run_cli(self, out, commit):
+    def _assert_cli(self, out, commit, expected):
         with (
             contextlib.redirect_stdout(io.StringIO()),
-            contextlib.redirect_stderr(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
         ):
-            return cli.run(
+            status = cli.run(
                 ["export", str(FIXTURE), "--out", str(out), "--source-commit", commit, "--json"]
             )
+        self.assertEqual(status, expected, stderr.getvalue())
+        return stderr.getvalue()
 
     def test_cli_fresh_only_and_explicit_commit(self):
-        self.assertEqual(self._run_cli(self.out, "a" * 64), 2)
-        self.assertEqual(self._run_cli(self.root / "outputs/raw/no", COMMIT), 2)
-        self.assertEqual(
-            self._run_cli(self.root / "outputs/raw/staging/../../candidate", COMMIT), 2
-        )
+        self._assert_cli(self.out, "a" * 64, 2)
+        self._assert_cli(self.root / "outputs/raw/no", COMMIT, 2)
+        self._assert_cli(self.root / "outputs/raw/staging/../../candidate", COMMIT, 2)
         self.assertFalse(any(self.root.iterdir()))
         self.out.mkdir()
-        self.assertEqual(self._run_cli(self.out, COMMIT), 2)
+        self._assert_cli(self.out, COMMIT, 2)
         self.assertFalse(any(self.out.iterdir()))
 
     def test_cli_refuses_unsupported_writer_without_output(self):
         with mock.patch.object(export, "_DIR_FD_WRITES", False):
-            self.assertEqual(self._run_cli(self.out, COMMIT), 2)
+            stderr = self._assert_cli(self.out, COMMIT, 2)
+        self.assertIn(cv.FINDING_DESTINATION_UNAVAILABLE, stderr)
         self.assertFalse(self.out.exists())
 
     @requires_pinned_writer
     def test_cli_exports_fixture(self):
-        self.assertEqual(self._run_cli(self.out, COMMIT), 0)
-        self.assertEqual(self._run_cli(self.out, COMMIT), 2)
+        self._assert_cli(self.out, COMMIT, 0)
+        self._assert_cli(self.out, COMMIT, 2)
         self.assertEqual(
             hashlib.sha256((self.out / "episodes.jsonl").read_bytes()).hexdigest(), EPISODES
         )
@@ -339,6 +340,19 @@ class RecordedTraceConsistency(unittest.TestCase):
             step["observation"] = "confirmed: something else"
 
         self._assert_refused(index, change, "inconsistent core observation")
+
+    def test_rehashed_transient_observation_with_wrong_target_is_refused(self):
+        def change(record):
+            step = record["training_view"]["steps"][2]
+            self.assertEqual(record["payload"]["actions"][2]["fault_id"], "transient-write")
+            self.assertEqual(step["tool_call"]["args"]["path"], "docs/settings.md")
+            self.assertIn("docs/settings.md", step["observation"])
+            step["observation"] = step["observation"].replace(
+                "docs/settings.md", "docs/unrelated.md"
+            )
+
+        with mock.patch.object(env.Environment, "step", side_effect=AssertionError):
+            self._assert_refused(30, change, "inconsistent transient observation at step 3")
 
     def test_fault_moved_to_a_later_call_is_refused(self):
         def change(record):

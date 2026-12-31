@@ -22,9 +22,9 @@ from .base import Surface, ToolSpec, error_text
 from .workspace_search import search_tree
 from .workspace_suites import check_suite, evaluate_suite
 
-__all__ = ["WorkspaceSurface"]
+__all__ = ["WorkspaceSurface", "transient_observation"]
 
-FAULT_TRANSIENT = "transient_error"
+FAULT_TRANSIENT = cv.FAULT_KIND_TRANSIENT
 FAULT_FLAKY_TEST = "flaky_test"
 FAULT_TRUNCATED = "truncated_output"
 _TRUNCATE_AT = 160
@@ -96,6 +96,12 @@ _TOOL_ROWS: tuple[tuple[str, str, tuple[str, ...], Mapping[str, Mapping[str, Any
 
 
 # --- the fault firing on one call ------------------------------------------
+
+
+def transient_observation(name: str, args: Mapping[str, Any]) -> str:
+    """The fixed retry message, independent of workspace state."""
+    target = args.get("path", args.get("suite", ""))
+    return error_text(f"EAGAIN temporary failure on {name} {target}; retry")
 
 
 def _kind_of(fault: Any) -> str | None:
@@ -228,8 +234,7 @@ class WorkspaceSurface(Surface):
 
     def execute(self, name: str, args: Mapping[str, Any], fault: Any) -> str:
         if _kind_of(fault) == FAULT_TRANSIENT:
-            target = args.get("path", args.get("suite", ""))
-            return error_text(f"EAGAIN temporary failure on {name} {target}; retry")
+            return transient_observation(name, args)
         handlers = {
             "read_file": lambda: self._read_file(args, fault),
             "write_file": lambda: self._write_file(args),

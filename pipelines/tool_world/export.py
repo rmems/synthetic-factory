@@ -138,6 +138,7 @@ def _check_destination(out: Path) -> None:
     cv.refuse_when(os.path.lexists(out), cv.FINDING_DESTINATION_EXISTS, f"already exists: {out}")
 
 
+_PENDING_MANIFEST = ".EXPORT.json.pending"
 _PROC_FD = Path("/proc/self/fd")
 _DIR_FD_WRITES = (
     sys.platform == "linux"
@@ -216,14 +217,14 @@ def _write_new_pinned(out: Path, data: bytes, summary: Mapping[str, Any]) -> Non
         dest_fd = os.open(out.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
         try:
             _write_at(dest_fd, "episodes.jsonl", data)
-            _write_at(dest_fd, ".EXPORT.json.pending", _line(summary).encode("ascii"))
+            _write_at(dest_fd, _PENDING_MANIFEST, _line(summary).encode("ascii"))
             os.link(
-                ".EXPORT.json.pending",
+                _PENDING_MANIFEST,
                 "EXPORT.json",
                 src_dir_fd=dest_fd,
                 dst_dir_fd=dest_fd,
             )
-            os.unlink(".EXPORT.json.pending", dir_fd=dest_fd)
+            os.unlink(_PENDING_MANIFEST, dir_fd=dest_fd)
         finally:
             os.close(dest_fd)
     finally:

@@ -12,6 +12,7 @@ from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
 from .policies import scripted
 from .surfaces.base import ToolSpec
+from .surfaces.workspace import transient_observation
 
 # Literal emitted by the pinned scripted policy. Its source bytes are part of the run pin.
 _GIVE_UP_REPORT = "giving up: the environment failed and no recovery is planned"
@@ -93,6 +94,9 @@ def _check_observation(
         # Core calls answer with fixed text built from their arguments.
         expected = _CORE_OBSERVATIONS[call["name"]].format(**call["args"])
         _equal(step["observation"], expected, f"core observation at step {n}")
+    elif fault_id is not None and fault_id in _transient_fault_ids(world):
+        expected = transient_observation(call["name"], call["args"])
+        _equal(step["observation"], expected, f"transient observation at step {n}")
 
 
 _CORE_OBSERVATIONS = {
