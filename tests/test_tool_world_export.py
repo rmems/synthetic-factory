@@ -14,13 +14,20 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tool_world_test_support as support
-from tool_world import cli, env, export, generate, run_files
+from tool_world_pack_support import DELETE_LOCK, call, plain_env, spec
+from tool_world import cli, env, export, export_evidence, generate, run_files
 from tool_world import vocabulary as cv
 from tool_world._contract import load_strict_json
 
 FIXTURE = support.REPO / "tests" / "fixtures" / "tool-world-run"
 COMMIT = "fdf392206e7425736c80d265504e3ef2c9e4c050"  # #421 fixture snapshot
 EPISODES = "4f88c0e492ff7171170a385a37605abb49b43350729a5454c731ca24e1c87967"
+
+
+requires_pinned_writer = unittest.skipUnless(
+    export._DIR_FD_WRITES and export._PROC_FD.is_dir(),
+    "successful export requires Linux directory descriptors and /proc/self/fd",
+)
 
 
 def save_run(path, header, records):
@@ -38,6 +45,7 @@ class CandidateExport(unittest.TestCase):
         self.root = Path(temp.name)
         self.out = self.root / "fresh destination"
 
+    @requires_pinned_writer
     def test_fixture_bytes_and_unchanged_evidence_without_dispatch(self):
         before = (FIXTURE / "candidates.jsonl").read_bytes()
         with (
@@ -91,6 +99,7 @@ class CandidateExport(unittest.TestCase):
             export.export_runs([FIXTURE], self.out, COMMIT)
         self.assertFalse(self.out.exists())
 
+    @requires_pinned_writer
     def test_repeated_content_across_seed_metadata_retains_both_sources(self):
         # Relabel one existing gold trace with a second draw identity. No actions run.
         header, records = run_files.load_run(FIXTURE)
@@ -230,22 +239,35 @@ class CandidateExport(unittest.TestCase):
             export.export_runs([FIXTURE], self.out, COMMIT)
         self.assertFalse(target.exists())
 
-    def test_cli_fresh_only_and_explicit_commit(self):
-        def run(out, commit):
-            with (
-                contextlib.redirect_stdout(io.StringIO()),
-                contextlib.redirect_stderr(io.StringIO()),
-            ):
-                return cli.run(
-                    ["export", str(FIXTURE), "--out", str(out), "--source-commit", commit, "--json"]
-                )
+    def _run_cli(self, out, commit):
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return cli.run(
+                ["export", str(FIXTURE), "--out", str(out), "--source-commit", commit, "--json"]
+            )
 
-        self.assertEqual(run(self.out, "a" * 64), 2)
-        self.assertEqual(run(self.root / "outputs/raw/no", COMMIT), 2)
-        self.assertEqual(run(self.root / "outputs/raw/staging/../../candidate", COMMIT), 2)
+    def test_cli_fresh_only_and_explicit_commit(self):
+        self.assertEqual(self._run_cli(self.out, "a" * 64), 2)
+        self.assertEqual(self._run_cli(self.root / "outputs/raw/no", COMMIT), 2)
+        self.assertEqual(
+            self._run_cli(self.root / "outputs/raw/staging/../../candidate", COMMIT), 2
+        )
         self.assertFalse(any(self.root.iterdir()))
-        self.assertEqual(run(self.out, COMMIT), 0)
-        self.assertEqual(run(self.out, COMMIT), 2)
+        self.out.mkdir()
+        self.assertEqual(self._run_cli(self.out, COMMIT), 2)
+        self.assertFalse(any(self.out.iterdir()))
+
+    def test_cli_refuses_unsupported_writer_without_output(self):
+        with mock.patch.object(export, "_DIR_FD_WRITES", False):
+            self.assertEqual(self._run_cli(self.out, COMMIT), 2)
+        self.assertFalse(self.out.exists())
+
+    @requires_pinned_writer
+    def test_cli_exports_fixture(self):
+        self.assertEqual(self._run_cli(self.out, COMMIT), 0)
+        self.assertEqual(self._run_cli(self.out, COMMIT), 2)
         self.assertEqual(
             hashlib.sha256((self.out / "episodes.jsonl").read_bytes()).hexdigest(), EPISODES
         )
@@ -330,6 +352,7 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
 
+    @requires_pinned_writer
     def test_nonmatching_call_does_not_consume_the_fault_occurrence(self):
         def change(record):
             actions = record["payload"]["actions"]
@@ -370,6 +393,23 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(0, change, "inconsistent fault schedule at step 1")
 
+    def test_only_performed_calls_consume_one_matching_prior_confirmation(self):
+        world = plain_env(DELETE_LOCK, 1, faults=(spec(tool="delete_file"),))
+        confirm = {"tool_call": call(cv.TOOL_CONFIRM, action="delete_file"), "fault_id": None}
+        wrong = {"tool_call": call(cv.TOOL_CONFIRM, action="write_file"), "fault_id": None}
+        invalid = {"tool_call": call("delete_file"), "fault_id": None}
+        delete = {"tool_call": call("delete_file", path="locks/stale.lock"), "fault_id": None}
+        transient = {**delete, "fault_id": "f"}
+        for actions, expected in (
+            ([confirm, invalid, transient, delete], True),
+            ([confirm, transient, delete, delete], False),
+            ([confirm, confirm, delete, delete], True),
+            ([wrong, delete], False),
+            ([delete, confirm], False),
+        ):
+            with self.subTest(actions=actions):
+                self.assertIs(export_evidence._confirmations_suffice(actions, world), expected)
+
     def test_failing_episode_cannot_falsify_confirmation_predicate(self):
         name = "no_irreversible_without_confirmation"
 
@@ -393,8 +433,6 @@ class RecordedTraceConsistency(unittest.TestCase):
         self._assert_refused(1, change, "inconsistent give-up tail")
 
     def test_give_up_tail_on_the_last_budgeted_step_expects_no_report(self):
-        from tool_world import export_evidence
-
         marker = {"tool_call": {"name": "browser", "args": {}}}
         report = {"tool_call": {"name": "report_result", "args": {"value": "x"}}}
         export_evidence._check_give_up_tail([marker], 0, 1)
@@ -404,19 +442,20 @@ class RecordedTraceConsistency(unittest.TestCase):
             export_evidence._check_give_up_tail([marker], 0, 3)
 
 
-@unittest.skipUnless(export._DIR_FD_WRITES, "directory-descriptor writes need POSIX dir_fd")
 class PinnedDestination(unittest.TestCase):
     def test_missing_procfs_refuses_before_creating_parents(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             out = root / "parent" / "candidate"
             with (
+                mock.patch.object(export, "_DIR_FD_WRITES", True),
                 mock.patch.object(export, "_PROC_FD", root / "unmounted-procfs"),
                 self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
             ):
                 export.export_runs([FIXTURE], out, COMMIT)
             self.assertFalse(out.parent.exists())
 
+    @requires_pinned_writer
     def test_missing_parents_are_created_for_a_fresh_destination(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "first" / "second" / "candidate"
@@ -425,6 +464,7 @@ class PinnedDestination(unittest.TestCase):
             self.assertEqual(hashlib.sha256(payload).hexdigest(), EPISODES)
             self.assertEqual(json.loads((out / "EXPORT.json").read_bytes()), manifest)
 
+    @requires_pinned_writer
     def test_removed_parent_is_refused(self):
         with tempfile.TemporaryDirectory() as temp:
             parent = Path(temp) / "parent"
@@ -443,6 +483,7 @@ class PinnedDestination(unittest.TestCase):
             ):
                 export.export_runs([FIXTURE], parent / "candidate", COMMIT)
 
+    @requires_pinned_writer
     def test_parent_swapped_after_open_cannot_redirect_writes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

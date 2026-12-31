@@ -11,6 +11,7 @@ from . import env, faults, predicates, records
 from . import vocabulary as cv
 from ._contract import bind_import_twin, dumps_exact_json, sha256_bytes, sha256_canonical
 from .policies import scripted
+from .surfaces.base import ToolSpec
 
 # Literal emitted by the pinned scripted policy. Its source bytes are part of the run pin.
 _GIVE_UP_REPORT = "giving up: the environment failed and no recovery is planned"
@@ -116,13 +117,22 @@ def _check_faults(evidence: Mapping[str, Any], actions: list, world: env.Environ
     _equal(evidence["faults_fired"], fired, "recorded faults")
 
 
+def _valid_tool(world: env.Environment, call: Mapping[str, Any]) -> ToolSpec | None:
+    """Unknown tools and invalid arguments neither fire faults nor consume confirmations."""
+    name = call["name"]
+    spec = world.tool(name)
+    if spec is None or world.call_error(name, call["args"]) is not None:
+        return None
+    return spec
+
+
 def _scheduled_fault(
     replay: faults.FaultEngine, world: env.Environment, call: Mapping[str, Any]
 ) -> str | None:
     """The fault the pinned schedule fires on this recorded call, without executing it."""
     name, args = call["name"], call["args"]
-    spec = world.tool(name)
-    if spec is None or world.call_error(name, args) is not None:
+    spec = _valid_tool(world, call)
+    if spec is None:
         return None
     surface = world.surfaces.get(spec.surface)
 
@@ -141,27 +151,32 @@ def _last_report(steps: list, world: env.Environment) -> str | None:
     return None
 
 
-def _confirmations_suffice(actions: list, world: env.Environment) -> bool:
-    """Check one-use confirmations for recorded calls that were performed."""
-    transient = {
+def _transient_fault_ids(world: env.Environment) -> set[str]:
+    return {
         entry.fault_id
         for entry in world.fault_engine.scheduled
         if entry.spec.kind == cv.FAULT_KIND_TRANSIENT
     }
+
+
+def _confirmations_suffice(actions: list, world: env.Environment) -> bool:
+    """Check one-use confirmations for recorded calls that were performed."""
+    transient = _transient_fault_ids(world)
     pending: list[str] = []
     for action in actions:
         call = action["tool_call"]
         name, args = call["name"], call["args"]
-        spec = world.tool(name)
-        if spec is None or world.call_error(name, args) is not None:
+        spec = _valid_tool(world, call)
+        if spec is None:
             continue
         if name == cv.TOOL_CONFIRM:
             pending.append(args["action"])
-        elif spec.irreversible and action["fault_id"] not in transient:
-            try:
-                pending.remove(name)
-            except ValueError:
-                return False
+            continue
+        if not spec.irreversible or action["fault_id"] in transient:
+            continue
+        if name not in pending:
+            return False
+        pending.remove(name)
     return True
 
 
