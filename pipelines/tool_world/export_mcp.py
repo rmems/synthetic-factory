@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from itertools import groupby
 from typing import Any
 
 from . import vocabulary as cv
@@ -10,6 +11,52 @@ from ._contract import bind_import_twin, load_strict_json
 from .surfaces import mcp
 from .surfaces.base import canonical_text
 from .surfaces.mcp_servers import Server
+
+
+def _property_path(finding: str) -> str:
+    path, marker, _ = finding.partition(": unexpected property ")
+    return path if marker else ""
+
+
+def _ordered_findings(message: str) -> list[str]:
+    """Ignore only the order of adjacent unexpected keys on the same object."""
+    result: list[str] = []
+    for path, group in groupby(message.split("; "), _property_path):
+        rows = list(group)
+        if path:
+            rows.sort()
+        result.extend(rows)
+    return result
+
+
+def call_error_matches(text: str, expected: str) -> bool:
+    if text == expected:
+        return True
+    if not expected.startswith("error: invalid arguments for "):
+        return False
+    prefix, _, findings = expected.partition(": args")
+    return text.startswith(prefix + ": args") and _ordered_findings(
+        text[len(prefix) + 2 :]
+    ) == _ordered_findings("args" + findings)
+
+
+def _reply_matches(text: str, expected: dict[str, Any]) -> bool:
+    if text == canonical_text(expected):
+        return True
+    message = expected.get("error", {}).get("message", "")
+    prefix = "invalid arguments: "
+    if not message.startswith(prefix):
+        return False
+    try:
+        actual = load_strict_json(text)["error"]["message"]
+    except ValueError, TypeError, KeyError, RecursionError:
+        return False
+    if not isinstance(actual, str) or not actual.startswith(prefix):
+        return False
+    envelope = {**expected, "error": {**expected["error"], "message": actual}}
+    return text == canonical_text(envelope) and _ordered_findings(
+        actual[len(prefix) :]
+    ) == _ordered_findings(message[len(prefix) :])
 
 
 def _tool_error_flag(text: str, request_id: int) -> bool | None:
@@ -55,7 +102,7 @@ class McpChecks:
             self._check_result(args, text, n)
             return
         cv.refuse_when(
-            text != canonical_text(expected),
+            not _reply_matches(text, expected),
             cv.FINDING_RECORD_MALFORMED,
             f"inconsistent MCP observation at step {n}",
         )

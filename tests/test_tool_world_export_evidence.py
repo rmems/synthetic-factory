@@ -335,6 +335,35 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 
 class StaticTraceChecks(unittest.TestCase):
+    def test_recorded_error_keeps_original_unexpected_key_order(self):
+        world = plain_env(ADD_SUB, 1)
+        args = {"value": "ok", "z_extra": 1, "a_extra": 2}
+        error = world.call_error(cv.TOOL_REPORT, args)
+        step = {
+            "tool_call": {"name": cv.TOOL_REPORT, "args": dict(sorted(args.items()))},
+            "observation": error,
+        }
+        checker = ObservationChecks(world)
+        checker.check(step, None, 1)
+        step["observation"] = error.replace("z_extra", "other")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "call error"):
+            checker.check(step, None, 1)
+
+    def test_recorded_mcp_argument_order_preserves_the_exact_envelope(self):
+        schema = {"type": "object", "properties": {}, "additionalProperties": False}
+        specs = {"demo": {"name": "demo", "tools": [{"name": "find", "inputSchema": schema}]}}
+        checks = McpChecks(specs)
+        server = checks.servers["demo"]
+        server.initialized = True
+        params = {"name": "find", "arguments": {"z_extra": 1, "a_extra": 2}}
+        _, error = mcp.checked_tool(server, params, 1)
+        request = {"server": "demo", "method": "tools/call", "params": params}
+        saved = json.loads(json.dumps(request, sort_keys=True))
+        checks.check(saved, None, canonical_text(error), 1)
+        stale = canonical_text(error)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checks.check(saved, None, stale, 2)
+
     def test_overlapping_case_ids_cannot_double_count_a_timeout(self):
         from tool_world.export_observations import _ordered_failures
 

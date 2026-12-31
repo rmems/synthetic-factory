@@ -8,7 +8,7 @@ from typing import Any
 from . import env, faults
 from . import vocabulary as cv
 from ._contract import bind_import_twin
-from .export_mcp import McpChecks
+from .export_mcp import McpChecks, call_error_matches
 from .surfaces import delegation, workspace, workspace_suites
 
 _CORE_OBSERVATIONS = {
@@ -60,7 +60,7 @@ class ObservationChecks:
         name, args = call["name"], call["args"]
         error = self.world.call_error(name, args)
         if error is not None:
-            _require(text == error, "call error", n)
+            _require(call_error_matches(text, error), "call error", n)
         elif name in _CORE_OBSERVATIONS:
             _require(text == _CORE_OBSERVATIONS[name].format(**args), "core observation", n)
         elif name == cv.TOOL_MCP:
