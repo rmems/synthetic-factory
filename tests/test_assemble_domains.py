@@ -100,6 +100,16 @@ class Checkout(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "new checkout"):
                     domains.assemble(dest, root, None)
 
+    def test_edit_mode_requires_exact_members_but_allows_changed_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            changed = {**FILES, MODULE: b"VALUE = 11\n"}
+            domains.install(root / "factory", changed)
+            self.assertEqual(domains.local_changes(root, REPO, PIN), changed)
+            (root / "factory" / MODULE).unlink()
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                domains.local_changes(root, REPO, PIN)
+
     def test_one_offline_domain_uses_a_separate_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -109,7 +119,8 @@ class Checkout(unittest.TestCase):
                 mock.patch.object(domains, "collect", return_value=FILES) as collect,
                 mock.patch.object(domains, "checkout") as checkout,
             ):
-                tests = domains.assemble(target, root, REPO)
+                (root / 'neighbor').mkdir()
+                tests = domains.assemble(root / 'neighbor/../assembled', root, REPO)
             checkout.assert_called_once_with(domains.ROOT, target, "1" * 40)
             self.assertEqual(tests, ["test_example"])
             self.assertEqual(collect.call_args.args[1:], (root, REPO))

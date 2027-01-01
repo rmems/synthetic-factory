@@ -51,8 +51,8 @@ def read_archive(payload: bytes) -> dict[str, bytes]:
     return files
 
 
-def validate_sources(repo: str, pin: dict, files: dict[str, bytes]) -> None:
-    if source_digest(files) != pin["sha256"]:
+def validate_sources(repo: str, pin: dict, files: dict[str, bytes], *, edited=False) -> None:
+    if not edited and source_digest(files) != pin["sha256"]:
         raise ValueError(f"{repo}: source digest mismatch")
     expected = inventory.domain_module_paths(pin)
     actual = {name for name in files if name.startswith("pipelines/")}
@@ -93,6 +93,21 @@ def collect(pins: dict, repos: Path | None, only: str | None) -> dict[str, bytes
     return files
 
 
+def local_changes(root: Path, repo: str, pin: dict) -> dict[str, bytes]:
+    """Explicit development mode. Require the same complete file set as the pin."""
+    files = {}
+    source = (root / "factory").resolve(strict=True)
+    for directory in ("pipelines", "tests"):
+        for path in (source / directory).rglob("*.py"):
+            name = path.relative_to(source).as_posix()
+            if not PYTHON_PATH.fullmatch(name) or path.resolve() != path or not path.is_file():
+                raise ValueError(f"unsafe working-tree path: {name}")
+            files[name] = path.read_bytes()
+    validate_sources(repo, pin, files, edited=True)
+    print(f"Local {repo} edits, unpinned source digest {source_digest(files)}", flush=True)
+    return files
+
+
 def checkout(root: Path, dest: Path, commit: str) -> None:
     """Use the local Git history for catalog checks without editing the source checkout."""
     dest.mkdir()
@@ -113,26 +128,38 @@ def install(dest: Path, files: dict[str, bytes]) -> None:
             output.write(data)
 
 
-def assemble(dest: Path, repos: Path | None, only: str | None) -> list[str]:
+def add_shared_tests(dest: Path, files: dict[str, bytes]) -> None:
+    shared = sorted((dest / "integration/tests").glob("test_*.py"))
+    if not shared:
+        raise ValueError("missing cross-domain tests")
+    for path in shared:
+        name = f"tests/{path.name}"
+        if name in files or path.is_symlink():
+            raise ValueError(f"invalid integration test path: {name}")
+        files[name] = path.read_bytes()
+
+
+def assemble(
+    dest: Path, repos: Path | None, only: str | None, working_tree: Path | None = None
+) -> list[str]:
     if is_under_raw(dest) or dest.exists() or dest.is_symlink():
         raise ValueError("use a new checkout path outside outputs/raw")
+    dest = dest.parent.resolve(strict=True) / dest.name
     commit = git(ROOT, "rev-parse", "HEAD").decode().strip()
     pins = json.loads(git(ROOT, "show", f"{commit}:{LOCK}"))
     if only is not None and only not in pins:
         raise ValueError(f"unknown domain: {only}")
     if not pins:
         raise ValueError("empty domain lock")
-    files = collect(pins, repos, only)
+    if working_tree is None:
+        files = collect(pins, repos, only)
+    else:
+        if not only:
+            raise ValueError("--working-tree requires --only")
+        files = local_changes(working_tree, only, pins[only])
     checkout(ROOT, dest, commit)
     if not only:
-        shared = sorted((dest / "integration/tests").glob("test_*.py"))
-        if not shared:
-            raise ValueError("missing cross-domain tests")
-        for path in shared:
-            name = f"tests/{path.name}"
-            if name in files or path.is_symlink():
-                raise ValueError(f"invalid integration test path: {name}")
-            files[name] = path.read_bytes()
+        add_shared_tests(dest, files)
     install(dest, files)
     return sorted(Path(name).stem for name in files if name.startswith("tests/test_"))
 
@@ -142,13 +169,14 @@ def main() -> int:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--repos", type=Path, help="parent of local Synth clones (offline)")
     source.add_argument("--fetch", action="store_true", help="fetch exact commits from GitHub")
+    source.add_argument("--working-tree", type=Path, help="test unpinned edits from one Synth checkout")
     parser.add_argument("--out", type=Path, required=True, help="new checkout path")
     parser.add_argument("--only", help="one repository, e.g. synth-context")
     parser.add_argument("--test", action="store_true", help="run the assembled domain tests")
     args = parser.parse_args()
     dest = args.out.absolute()
     try:
-        tests = assemble(dest, args.repos, args.only)
+        tests = assemble(dest, args.repos, args.only, args.working_tree)
     except (ValueError, OSError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(f"Assembled {len(tests)} test modules in {dest}", flush=True)

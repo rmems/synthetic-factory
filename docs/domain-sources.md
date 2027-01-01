@@ -31,8 +31,15 @@ a separate directory and adds the verified Python files at their original
 paths. It reads Git objects, so branch names and uncommitted source edits
 do not affect the result. Files added in the disposable checkout are untracked.
 Make changes under `factory/pipelines` and `factory/tests` in the owning repo.
-For working-tree development against the original runtime, follow that repo's
-`factory/README.md`.
+For development, explicitly use your edited sources in place of a commit.
+
+```sh
+python3.15 scripts/assemble_domains.py --working-tree ../synth-context --only synth-context --out ../context-dev --test
+```
+
+This mode requires the same set of modules and tests and reports a local
+digest. It runs the selected working tree's Python code. Use it only with
+trusted edits. CI always checks the pinned sources.
 
 ## Ownership and evidence
 
