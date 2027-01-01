@@ -44,23 +44,29 @@ def read_archive(payload: bytes) -> dict[str, bytes]:
             if entry.isdir():
                 continue
             path = entry.name
-            if not entry.isfile() or not PYTHON_PATH.fullmatch(path) or path in files:
+            if not entry.isfile():
+                raise ValueError(f"unexpected domain entry: {path}")
+            if not PYTHON_PATH.fullmatch(path) or path in files:
                 raise ValueError(f"unexpected domain entry: {path}")
             with archive.extractfile(entry) as stream:
                 files[path] = stream.read()
     return files
 
 
+def verify_modules(repo: str, pin: dict, files: dict[str, bytes]) -> None:
+    if inventory.domain_module_paths(pin) != files.keys():
+        raise ValueError(f"{repo}: wrong module inventory")
+    if not pin["modules"] or not any(name.startswith("test_") for name in pin["tests"]):
+        raise ValueError(f"{repo}: incomplete inventory")
+
+
 def validate_sources(repo: str, pin: dict, files: dict[str, bytes], *, edited=False) -> None:
     if not edited and source_digest(files) != pin["sha256"]:
         raise ValueError(f"{repo}: source digest mismatch")
-    expected = inventory.domain_module_paths(pin)
-    actual = {name for name in files if name.startswith("pipelines/")}
-    if not actual or expected != files.keys() or not any(p.startswith("tests/test_") for p in files):
-        raise ValueError(f"{repo}: wrong module inventory or missing tests")
+    verify_modules(repo, pin, files)
     archived = inventory.archived_module_names(inventory.INVENTORY)
-    for name in actual:
-        if inventory.archived_import_hits(files[name].decode("utf-8"), archived):
+    for name, data in files.items():
+        if inventory.archived_import_hits(data.decode("utf-8"), archived):
             raise ValueError(f"{repo}: archived generator imported by {name}")
 
 
@@ -93,16 +99,23 @@ def collect(pins: dict, repos: Path | None, only: str | None) -> dict[str, bytes
     return files
 
 
+def working_file(source: Path, path: Path) -> tuple[str, bytes]:
+    name = path.relative_to(source).as_posix()
+    if not PYTHON_PATH.fullmatch(name):
+        raise ValueError(f"unexpected local file: {name}")
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"unsafe working-tree path: {name}")
+    return name, path.read_bytes()
+
+
 def local_changes(root: Path, repo: str, pin: dict) -> dict[str, bytes]:
     """Explicit development mode. Require the same complete file set as the pin."""
     files = {}
     source = (root / "factory").resolve(strict=True)
     for directory in ("pipelines", "tests"):
         for path in (source / directory).rglob("*.py"):
-            name = path.relative_to(source).as_posix()
-            if not PYTHON_PATH.fullmatch(name) or path.resolve() != path or not path.is_file():
-                raise ValueError(f"unsafe working-tree path: {name}")
-            files[name] = path.read_bytes()
+            name, data = working_file(source, path)
+            files[name] = data
     validate_sources(repo, pin, files, edited=True)
     print(f"Local {repo} edits, unpinned source digest {source_digest(files)}", flush=True)
     return files
@@ -113,9 +126,10 @@ def checkout(root: Path, dest: Path, commit: str) -> None:
     dest.mkdir()
     git(dest, "clone", "--quiet", "--no-checkout", "--no-hardlinks", str(root), ".")
     git(dest, "-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", commit)
-    legacy = "refs/remotes/origin/legacy-mill-lane"
-    if git(root, "for-each-ref", "--format=%(objectname)", legacy):
-        git(dest, "fetch", "--quiet", "--no-tags", str(root), f"{legacy}:{legacy}")
+    for branch in ("legacy-mill-lane", "codex/recover-grok-01a06111"):
+        ref = f"refs/remotes/origin/{branch}"
+        if git(root, "for-each-ref", "--format=%(objectname)", ref):
+            git(dest, "fetch", "--quiet", "--no-tags", str(root), f"{ref}:{ref}")
 
 
 def install(dest: Path, files: dict[str, bytes]) -> None:
@@ -139,24 +153,35 @@ def add_shared_tests(dest: Path, files: dict[str, bytes]) -> None:
         files[name] = path.read_bytes()
 
 
+def new_destination(dest: Path) -> Path:
+    if is_under_raw(dest):
+        raise ValueError("use a new checkout path outside outputs/raw")
+    if dest.exists() or dest.is_symlink():
+        raise ValueError("use a new checkout path")
+    return dest.parent.resolve(strict=True) / dest.name
+
+
+def load_pins(commit: str, only: str | None) -> dict:
+    pins = json.loads(git(ROOT, "show", f"{commit}:{LOCK}"))
+    if not pins:
+        raise ValueError("empty domain lock")
+    if only is not None and only not in pins:
+        raise ValueError(f"unknown domain: {only}")
+    return pins
+
+
 def assemble(
     dest: Path, repos: Path | None, only: str | None, working_tree: Path | None = None
 ) -> list[str]:
-    if is_under_raw(dest) or dest.exists() or dest.is_symlink():
-        raise ValueError("use a new checkout path outside outputs/raw")
-    dest = dest.parent.resolve(strict=True) / dest.name
+    dest = new_destination(dest)
     commit = git(ROOT, "rev-parse", "HEAD").decode().strip()
-    pins = json.loads(git(ROOT, "show", f"{commit}:{LOCK}"))
-    if only is not None and only not in pins:
-        raise ValueError(f"unknown domain: {only}")
-    if not pins:
-        raise ValueError("empty domain lock")
+    pins = load_pins(commit, only)
     if working_tree is None:
         files = collect(pins, repos, only)
-    else:
-        if not only:
-            raise ValueError("--working-tree requires --only")
+    elif only:
         files = local_changes(working_tree, only, pins[only])
+    else:
+        raise ValueError("--working-tree requires --only")
     checkout(ROOT, dest, commit)
     if not only:
         add_shared_tests(dest, files)
@@ -185,6 +210,7 @@ def main() -> int:
     return subprocess.run(
         [sys.executable, "-B", "-m", "unittest", "-q", "-b", *tests],
         cwd=dest,
+        check=False,
         env=dict(os.environ, PYTHONPATH=os.pathsep.join((".", "tests"))),
     ).returncode
 

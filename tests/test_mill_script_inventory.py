@@ -6,20 +6,20 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
-import shutil
 import json
-import tempfile
-from unittest.mock import patch
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 PIPELINES = REPO / "pipelines"
 if str(PIPELINES) not in sys.path:
     sys.path.insert(0, str(PIPELINES))
 
-import mill_script_inventory as msi  # noqa: E402
+import mill_script_inventory as msi
 
 
 def _git_ignored(path: str) -> bool:

@@ -19,10 +19,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "pipelines"))
 
-from evh import catalog_ast as evh_ast  # noqa: E402
-from evh import catalog_extract as evh_extract  # noqa: E402
-from kcl import _steps as kcl_steps  # noqa: E402
-from pbc import mill_extract as pbc_extract  # noqa: E402
+from kcl import _steps as kcl_steps
+
+from evh import catalog_ast as evh_ast
+from evh import catalog_extract as evh_extract
+from pbc import mill_extract as pbc_extract
 
 DEPTH = 600
 # Every EVH level except ``-x`` costs two frames (as on main), so its deep chains stop

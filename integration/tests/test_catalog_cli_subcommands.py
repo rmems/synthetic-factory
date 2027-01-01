@@ -292,10 +292,11 @@ def _package_clis() -> dict[str, ModuleType]:
 def _flat_clis() -> dict[str, ModuleType]:
     from flk import cli as flk
     from gql import cli as gql
-    from mac import cli as mac
     from msd import cli as msd
     from rag import cli as rag
     from saf import cli as saf
+
+    from mac import cli as mac
     from sbox import cli as sbox
 
     return {"flk": flk, "gql": gql, "msd": msd, "rag": rag, "saf": saf, "mac": mac, "sbox": sbox}

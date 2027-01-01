@@ -17,9 +17,11 @@ class TextHandle(unittest.TestCase):
     def test_a_descriptor_that_cannot_be_wrapped_is_closed_and_the_error_propagates(self):
         with tempfile.TemporaryDirectory() as tmp:
             descriptor = os.open(Path(tmp) / "f", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-            with mock.patch.object(exclusive_run.os, "fdopen", side_effect=ValueError("bad")):
-                with self.assertRaises(ValueError):
-                    exclusive_run._text_handle(descriptor)
+            with (
+                mock.patch.object(exclusive_run.os, "fdopen", side_effect=ValueError("bad")),
+                self.assertRaises(ValueError),
+            ):
+                exclusive_run._text_handle(descriptor)
             with self.assertRaises(OSError):
                 os.fstat(descriptor)  # already closed by _text_handle
 

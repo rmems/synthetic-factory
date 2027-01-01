@@ -8,13 +8,19 @@ import unittest
 from pipelines.acm import catalog as acm
 from pipelines.amc import load_catalog as context_catalog
 from pipelines.brw import generate_window as browser_pairs
-from pipelines.cei import catalog as ingest, generate as csv_examples
+from pipelines.cei import catalog as ingest
+from pipelines.cei import generate as csv_examples
 from pipelines.evh import load_catalog as eval_catalog
-from pipelines.maos import catalog as swarm, generate as agents
-from pipelines.msd import catalog as tools, generate as tool_examples
-from pipelines.pkg import catalog as releases, generate as operations
-from pipelines.rag import catalog as evidence, generate as retrieval
-from pipelines.saf import catalog as safety, generate as decisions
+from pipelines.maos import catalog as swarm
+from pipelines.maos import generate as agents
+from pipelines.msd import catalog as tools
+from pipelines.msd import generate as tool_examples
+from pipelines.pkg import catalog as releases
+from pipelines.pkg import generate as operations
+from pipelines.rag import catalog as evidence
+from pipelines.rag import generate as retrieval
+from pipelines.saf import catalog as safety
+from pipelines.saf import generate as decisions
 from pipelines.srl.generate import generate_window as planning_episodes
 
 
