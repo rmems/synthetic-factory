@@ -132,11 +132,16 @@ class Site:
         path = parts.path or "/"
         return path + (f"?{parts.query}" if parts.query else "")
 
-    def resolve(self, path: str, *, missing: bool) -> tuple[str, str]:
-        """Follow the declared redirect hops; the page html, or the not-found page."""
+    def redirected_path(self, path: str) -> str:
+        """The final path after the pinned redirect chain."""
         hops = 0
         while path in self.redirects and hops < MAX_REDIRECT_HOPS:
             path, hops = self.redirects[path], hops + 1
+        return path
+
+    def resolve(self, path: str, *, missing: bool) -> tuple[str, str]:
+        """Follow the declared redirect hops; the page html, or the not-found page."""
+        path = self.redirected_path(path)
         html = None if missing else self.page_html(path)
         return path, self.not_found_html() if html is None else html
 

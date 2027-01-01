@@ -17,7 +17,7 @@ from typing import Any
 from .. import vocabulary as cv
 from .._contract import bind_import_twin, sha256_bytes
 
-__all__ = ["check_suite", "evaluate_suite"]
+__all__ = ["check_suite", "evaluate_suite", "timeout_line"]
 
 _TIMEOUT_FAILURE = "ETIMEDOUT after 30s (environment)"
 _CHECK_FIELDS: Mapping[str, tuple[str, ...]] = {
@@ -58,25 +58,28 @@ _CHECKS = {
 # --- evaluation ------------------------------------------------------------
 
 
+def timeout_line(case_id: str) -> str:
+    return f"FAIL {case_id}: {_TIMEOUT_FAILURE}"
+
+
 def evaluate_suite(
     files: Mapping[str, str], spec: Mapping[str, Any], flaky_case: str | None = None
 ) -> dict[str, Any]:
     """Every case of a checked suite against ``files``: counts plus one FAIL line per failure."""
     failures = []
     for case in spec["cases"]:
-        message = _case_failure(files, case, flaky_case)
+        if case["id"] == flaky_case:
+            failures.append(timeout_line(case["id"]))
+            continue
+        message = _case_failure(files, case)
         if message is not None:
             failures.append(f"FAIL {case['id']}: {message}")
     passed = len(spec["cases"]) - len(failures)
     return {"passed": passed, "failed": len(failures), "failures": failures}
 
 
-def _case_failure(
-    files: Mapping[str, str], case: Mapping[str, Any], flaky_case: str | None
-) -> str | None:
-    """Why a case fails, or None; the flaky case times out whatever the tree holds."""
-    if case["id"] == flaky_case:
-        return _TIMEOUT_FAILURE
+def _case_failure(files: Mapping[str, str], case: Mapping[str, Any]) -> str | None:
+    """Why a case fails, or None."""
     check = case["check"]
     text = files.get(check["path"])
     if text is None:

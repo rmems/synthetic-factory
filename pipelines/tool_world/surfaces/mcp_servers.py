@@ -12,6 +12,7 @@ declared behavior kinds, returning the text and whether it is an error.
 
 from __future__ import annotations
 
+import ast
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -21,7 +22,13 @@ from .. import vocabulary as cv
 from .._contract import bind_import_twin
 from .base import canonical_text
 
-__all__ = ["Server", "behave", "check_server_spec"]
+__all__ = [
+    "Server",
+    "behave",
+    "check_server_spec",
+    "is_rendering_of",
+    "render_value",
+]
 
 _BEHAVIOR_STRING_KEYS = ("key_arg", "value_arg", "message")
 
@@ -57,8 +64,36 @@ class Server:
 # --- tool behaviors: (text, isError) for one validated call ---------------
 
 
+def _ordered(value: Any) -> Any:
+    """Sort object keys recursively so a rendered value never depends on input key order."""
+    if isinstance(value, Mapping):
+        return {key: _ordered(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_ordered(item) for item in value]
+    return value
+
+
+def render_value(value: Any) -> str:
+    """The stable text a behavior renders for a JSON-like argument or stored value."""
+    return str(_ordered(value))
+
+
+def is_rendering_of(text: str, value: Any) -> bool:
+    """Accept legacy object order, but only an actual Python string rendering."""
+    stable = render_value(value)
+    if text == stable:
+        return True
+    if not isinstance(value, (Mapping, list)) or len(text) != len(stable):
+        return False
+    try:
+        parsed = ast.literal_eval(text)
+        return repr(parsed) == text and render_value(parsed) == stable
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+        return False
+
+
 def _key_of(behavior: Mapping[str, Any], arguments: Mapping[str, Any]) -> str:
-    return str(arguments.get(behavior.get("key_arg", "key")))
+    return render_value(arguments.get(behavior.get("key_arg", "key")))
 
 
 def _echo(
@@ -70,9 +105,19 @@ def _echo(
 def _lookup(
     _server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any]
 ) -> tuple[str, bool]:
-    key, table = _key_of(behavior, arguments), behavior.get("table", {})
+    return lookup_result(behavior, arguments)
+
+
+def lookup_result(behavior: Mapping[str, Any], arguments: Mapping[str, Any]) -> tuple[str, bool]:
+    """Resolve a static table entry without accessing session state."""
+    raw_key = arguments.get(behavior.get("key_arg", "key"))
+    key, table = render_value(raw_key), behavior.get("table", {})
     if key in table:
         return table[key], False
+    if isinstance(raw_key, (Mapping, list)):
+        for table_key, text in table.items():
+            if is_rendering_of(table_key, raw_key):
+                return text, False
     return f"no entry for {key!r}", True
 
 
@@ -80,7 +125,7 @@ def _set(
     server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any]
 ) -> tuple[str, bool]:
     key = _key_of(behavior, arguments)
-    server.store[key] = str(arguments.get(behavior.get("value_arg", "value")))
+    server.store[key] = render_value(arguments.get(behavior.get("value_arg", "value")))
     return f"stored {key}", False
 
 

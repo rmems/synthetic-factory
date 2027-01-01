@@ -20,7 +20,14 @@ from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json, sha256_bytes
 from .generate import CANDIDATES_FILENAME, RUN_FILENAME
 
-__all__ = ["CANDIDATES_FILENAME", "RUN_FILENAME", "check_drawn", "load_records", "run_summary"]
+__all__ = [
+    "CANDIDATES_FILENAME",
+    "RUN_FILENAME",
+    "check_drawn",
+    "load_records",
+    "load_run",
+    "run_summary",
+]
 
 
 def run_summary(run_dir: Path) -> Mapping[str, Any]:
@@ -168,6 +175,11 @@ def load_records(run_dir: Path) -> list[Mapping[str, Any]]:
     manifest is refused; ``replay_run`` then binds the manifest's rows to the
     record ids the header's own draw produces.
     """
+    return load_run(run_dir)[1]
+
+
+def load_run(run_dir: Path) -> tuple[Mapping[str, Any], list[Mapping[str, Any]]]:
+    """Return the same manifest snapshot used to check the candidate bytes."""
     run_dir = Path(run_dir)
     candidates = run_dir / CANDIDATES_FILENAME
     cv.refuse_when(
@@ -178,7 +190,7 @@ def load_records(run_dir: Path) -> list[Mapping[str, Any]]:
     inventory = _inventory(summary)
     loaded = [_parse_record(line, number) for number, line in enumerate(lines, 1) if line.strip()]
     _check_inventory(loaded, inventory)
-    return loaded
+    return summary, loaded
 
 
 bind_import_twin(__name__)

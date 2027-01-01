@@ -19,7 +19,14 @@ from typing import Any
 from . import vocabulary as cv
 from ._contract import bind_import_twin, sha256_bytes
 
-__all__ = ["PREDICATE_NAMES", "PREDICATE_SPECS", "check_declaration", "evaluate", "evaluate_all"]
+__all__ = [
+    "PREDICATE_NAMES",
+    "PREDICATE_SPECS",
+    "check_declaration",
+    "evaluate",
+    "evaluate_all",
+    "predicate_label",
+]
 
 _Implementation = Callable[[Any, Mapping[str, Any]], bool]
 
@@ -215,7 +222,8 @@ def evaluate(name: str, params: Mapping[str, Any], env: Any) -> bool:
     return bool(_REGISTRY[name].implementation(env, params))
 
 
-def _label(name: str, params: Mapping[str, Any]) -> str:
+def predicate_label(name: str, params: Mapping[str, Any]) -> str:
+    """Return the result key shared by evaluation and offline validation."""
     if not params:
         return name
     return name + ":" + ",".join(f"{key}={params[key]}" for key in sorted(params))
@@ -223,7 +231,7 @@ def _label(name: str, params: Mapping[str, Any]) -> str:
 
 def evaluate_all(rows: tuple[tuple[str, Mapping[str, Any]], ...], env: Any) -> dict[str, bool]:
     """Every predicate's verdict keyed by a stable label; a surface the task lacks is a refusal."""
-    return {_label(name, params): evaluate(name, params, env) for name, params in rows}
+    return {predicate_label(name, params): evaluate(name, params, env) for name, params in rows}
 
 
 bind_import_twin(__name__)

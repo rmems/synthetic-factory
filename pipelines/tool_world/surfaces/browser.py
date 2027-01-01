@@ -21,7 +21,7 @@ from . import browser_dom as dom
 from . import browser_effects, browser_site
 from .base import Surface, ToolSpec, error_text
 
-__all__ = ["BrowserSurface"]
+__all__ = ["BrowserSurface", "find_observation"]
 
 
 class _ActionProblem(Exception):
@@ -39,6 +39,19 @@ _check_members = browser_site.check_members
 _check_redirects = browser_site.check_redirects
 _CLICKS = browser_effects.CLICKS
 _EFFECTS = browser_effects.EFFECTS
+
+
+def _page_header(url: str, root: dom.Node) -> str:
+    return f"url: {url}\ntitle: {dom.title_of(root)}\n"
+
+
+def find_observation(refs: dict[str, dom.Node], args: Mapping[str, Any]) -> str:
+    """Format a query against a known snapshot."""
+    role, name = args.get("role"), args.get("name")
+    lines = dom.find(refs, role, name)
+    if not lines:
+        return f"no elements match role={role!r} name={name!r}"
+    return "\n".join(lines)
 
 
 class BrowserSurface(Surface):
@@ -127,33 +140,57 @@ class BrowserSurface(Surface):
 
     # --- navigation ----------------------------------------------------------
 
-    def _navigate(
-        self, args: Mapping[str, Any], kind: str | None, params: Mapping[str, Any]
-    ) -> str:
+    def navigation_target(
+        self, args: Mapping[str, Any], kind: str | None
+    ) -> tuple[str, str | None]:
+        """Resolve the target or fixed error without opening or changing a page."""
         url = args.get("url")
         if not isinstance(url, str) or not url:
-            return error_text("navigate needs url")
+            return "", error_text("navigate needs url")
         path = self.site.path_of(url)
         if path is None:
-            return error_text(f"navigation blocked: {url} is outside {self.site.origin}")
+            return "", error_text(f"navigation blocked: {url} is outside {self.site.origin}")
         if kind == FAULT_REDIRECT_LOOP:
-            return error_text(
+            return "", error_text(
                 f"redirect loop detected after {browser_site.MAX_REDIRECT_HOPS} hops "
                 f"while loading {path}"
             )
+        return path, None
+
+    def _navigation_source(self, path: str, kind: str | None) -> tuple[str, str]:
         path, html = self.site.resolve(path, missing=kind == FAULT_NOT_FOUND)
-        self._load(path, self.site.drifted(html) if kind == FAULT_SELECTOR_DRIFT else html)
+        return path, self.site.drifted(html) if kind == FAULT_SELECTOR_DRIFT else html
+
+    def navigation_preview(
+        self, path: str, kind: str | None, params: Mapping[str, Any], start: int
+    ) -> tuple[str, str, dict[str, dom.Node]]:
+        """Render a fresh document without changing browser history or live refs."""
+        path, html = self._navigation_source(path, kind)
+        root = dom.parse_html(html)
+        refs = dom.assign_refs(root, start)
         if kind == FAULT_OVERLAY:
-            self._inject_overlay(params["overlay"])
+            self._prepend_overlay(root, params["overlay"])
+            refs = dom.assign_refs(root, start + len(refs))
+        return _page_header(self.site.origin + path, root), dom.snapshot(root), refs
+
+    def _navigate(
+        self, args: Mapping[str, Any], kind: str | None, params: Mapping[str, Any]
+    ) -> str:
+        path, error = self.navigation_target(args, kind)
+        if error is not None:
+            return error
+        self._load(*self._navigation_source(path, kind))
+        if kind == FAULT_OVERLAY:
+            self._prepend_overlay(self.root, params["overlay"])
+            self.reindex()
         return self.page_text()
 
     def follow(self, url: str) -> str:
         """Navigate as a click does: no fault fires on a navigation the page itself started."""
         return self._navigate({"url": url}, None, {})
 
-    def _inject_overlay(self, name: str) -> None:
-        dom.prepend_to_body(self.root, dom.parse_html(self.site.overlays[name]))
-        self.reindex()
+    def _prepend_overlay(self, root: dom.Node, name: str) -> None:
+        dom.prepend_to_body(root, dom.parse_html(self.site.overlays[name]))
 
     def _load(self, path: str, html: str) -> None:
         if self.url:
@@ -172,7 +209,7 @@ class BrowserSurface(Surface):
 
     def page_text(self) -> str:
         """The observation of the open page: its url, its title, and the snapshot."""
-        return f"url: {self.url}\ntitle: {dom.title_of(self.root)}\n{dom.snapshot(self.root)}"
+        return _page_header(self.url, self.root) + dom.snapshot(self.root)
 
     # --- actions -------------------------------------------------------------
 
@@ -180,11 +217,7 @@ class BrowserSurface(Surface):
         return self.page_text()
 
     def _find(self, args: Mapping[str, Any]) -> str:
-        role, name = args.get("role"), args.get("name")
-        lines = dom.find(self.refs, role, name)
-        if not lines:
-            return f"no elements match role={role!r} name={name!r}"
-        return "\n".join(lines)
+        return find_observation(self.refs, args)
 
     def _node(self, args: Mapping[str, Any]) -> dom.Node:
         """The element ``args`` names by a live ref, unless a dialog blocks it."""

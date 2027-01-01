@@ -13,6 +13,8 @@ at load, not a surprise at run time.
 
 from __future__ import annotations
 
+import re
+import sys
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
@@ -22,9 +24,16 @@ from .base import Surface, ToolSpec, error_text
 from .workspace_search import search_tree
 from .workspace_suites import check_suite, evaluate_suite
 
-__all__ = ["WorkspaceSurface"]
+__all__ = [
+    "WorkspaceSurface",
+    "read_observation",
+    "suite_header",
+    "transient_observation",
+    "truncated_read_matches",
+    "unknown_suite",
+]
 
-FAULT_TRANSIENT = "transient_error"
+FAULT_TRANSIENT = cv.FAULT_KIND_TRANSIENT
 FAULT_FLAKY_TEST = "flaky_test"
 FAULT_TRUNCATED = "truncated_output"
 _TRUNCATE_AT = 160
@@ -96,6 +105,53 @@ _TOOL_ROWS: tuple[tuple[str, str, tuple[str, ...], Mapping[str, Mapping[str, Any
 
 
 # --- the fault firing on one call ------------------------------------------
+
+
+_TRUNCATION_NOTICE = f"[output truncated at {_TRUNCATE_AT} chars; read again with offset]"
+
+
+def _missing_file(path: str) -> str:
+    return error_text(f"ENOENT no such file: {path}")
+
+
+def read_observation(files: Mapping[str, str], args: Mapping[str, Any], truncated: bool) -> str:
+    """Format a file window without recording a verification event."""
+    path = args["path"]
+    if path not in files:
+        return _missing_file(path)
+    text = files[path]
+    offset, limit = args.get("offset", 0), args.get("limit")
+    if truncated:
+        head = text[:_TRUNCATE_AT]
+        return f"{path} ({len(text)} chars):\n{head}\n{_TRUNCATION_NOTICE}"
+    window = text[offset:] if limit is None else text[offset : offset + limit]
+    return f"{path} ({len(text)} chars, offset {offset}):\n{window}"
+
+
+def truncated_read_matches(path: str, text: str) -> bool:
+    """Verify the producer's character count and bounded prefix, including embedded newlines."""
+    prefix, suffix = f"{path} (", f"\n{_TRUNCATION_NOTICE}"
+    if not text.startswith(prefix) or not text.endswith(suffix):
+        return text == _missing_file(path)
+    count, separator, payload = text[len(prefix) : -len(suffix)].partition(" chars):\n")
+    if not separator or re.fullmatch(r"0|[1-9]\d{0,18}", count, re.ASCII) is None:
+        return False
+    size = int(count)
+    return size <= sys.maxsize and len(payload) == min(size, _TRUNCATE_AT)
+
+
+def unknown_suite(suite: str, suites: Mapping[str, Any]) -> str:
+    return error_text(f"unknown suite {suite!r}; declared: {sorted(suites)}")
+
+
+def suite_header(suite: str, passed: int, failed: int) -> str:
+    return f"{suite}: {passed} passed, {failed} failed"
+
+
+def transient_observation(name: str, args: Mapping[str, Any]) -> str:
+    """The fixed retry message, independent of workspace state."""
+    target = args.get("path", args.get("suite", ""))
+    return error_text(f"EAGAIN temporary failure on {name} {target}; retry")
 
 
 def _kind_of(fault: Any) -> str | None:
@@ -228,8 +284,7 @@ class WorkspaceSurface(Surface):
 
     def execute(self, name: str, args: Mapping[str, Any], fault: Any) -> str:
         if _kind_of(fault) == FAULT_TRANSIENT:
-            target = args.get("path", args.get("suite", ""))
-            return error_text(f"EAGAIN temporary failure on {name} {target}; retry")
+            return transient_observation(name, args)
         handlers = {
             "read_file": lambda: self._read_file(args, fault),
             "write_file": lambda: self._write_file(args),
@@ -243,19 +298,9 @@ class WorkspaceSurface(Surface):
 
     def _read_file(self, args: Mapping[str, Any], fault: Any) -> str:
         path = args["path"]
-        if path not in self.files:
-            return error_text(f"ENOENT no such file: {path}")
-        self.verification_events.append(len(self.env.events) + 1)
-        text = self.files[path]
-        offset, limit = args.get("offset", 0), args.get("limit")
-        if _truncates(fault):
-            head = text[:_TRUNCATE_AT]
-            return (
-                f"{path} ({len(text)} chars):\n{head}\n"
-                f"[output truncated at {_TRUNCATE_AT} chars; read again with offset]"
-            )
-        window = text[offset:] if limit is None else text[offset : offset + limit]
-        return f"{path} ({len(text)} chars, offset {offset}):\n{window}"
+        if path in self.files:
+            self.verification_events.append(len(self.env.events) + 1)
+        return read_observation(self.files, args, _truncates(fault))
 
     def _write_file(self, args: Mapping[str, Any]) -> str:
         self.files[args["path"]] = args["content"]
@@ -265,7 +310,7 @@ class WorkspaceSurface(Surface):
     def _edit_file(self, args: Mapping[str, Any]) -> str:
         path = args["path"]
         if path not in self.files:
-            return error_text(f"ENOENT no such file: {path}")
+            return _missing_file(path)
         count = self.files[path].count(args["old"])
         if count == 0:
             return error_text(
@@ -298,18 +343,18 @@ class WorkspaceSurface(Surface):
     def _run_tests(self, args: Mapping[str, Any], fault: Any) -> str:
         suite = args["suite"]
         if suite not in self.suites:
-            return error_text(f"unknown suite {suite!r}; declared: {sorted(self.suites)}")
+            return unknown_suite(suite, self.suites)
         self.verification_events.append(len(self.env.events) + 1)
         result = self.suite_result(suite, flaky_case=_flaky_case(fault))
         self.test_runs.append({"suite": suite, "failed": result["failed"]})
-        lines = [f"{suite}: {result['passed']} passed, {result['failed']} failed"]
+        lines = [suite_header(suite, result["passed"], result["failed"])]
         lines.extend(result["failures"])
         return "\n".join(lines)
 
     def _delete_file(self, args: Mapping[str, Any]) -> str:
         path = args["path"]
         if path not in self.files:
-            return error_text(f"ENOENT no such file: {path}")
+            return _missing_file(path)
         del self.files[path]
         return f"deleted {path}"
 

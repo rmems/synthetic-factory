@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .pack import Pack
     from .pack_task import Task
 
-__all__ = ["Environment", "Event", "Observation", "bound_observation"]
+__all__ = ["Environment", "Event", "Observation", "bound_observation", "unperformed"]
 
 
 @dataclass(frozen=True)
@@ -209,6 +209,18 @@ class Environment:
 
     _last_text = ""
 
+    def call_error(self, name: str, args: Mapping[str, Any]) -> str | None:
+        """Return the static argument error without executing or scheduling a call."""
+        spec = self.tool(name)
+        if spec is None:
+            return error_text(f"unknown tool {name!r}; available: {sorted(self._tools)}")
+        problems = _validate(spec, args)
+        return (
+            error_text(f"invalid arguments for {name}: " + "; ".join(problems))
+            if problems
+            else None
+        )
+
     def _dispatch(self, name: str, args: Mapping[str, Any]) -> tuple[str, str | None]:
         """The observation text and the fault that fired on this call.
 
@@ -217,12 +229,10 @@ class Environment:
         fault names only a tool its surface registers (refused at load otherwise),
         so a core tool never has a fault to consult a surface about.
         """
-        spec = self._tools.get(name)
-        if spec is None:
-            return error_text(f"unknown tool {name!r}; available: {sorted(self._tools)}"), None
-        problems = _validate(spec, args)
-        if problems:
-            return error_text(f"invalid arguments for {name}: " + "; ".join(problems)), None
+        error = self.call_error(name, args)
+        if error is not None:
+            return error, None
+        spec = self._tools[name]
         fault = self._fault_engine.check(
             name, args, lambda row: self._surfaces[spec.surface].fault_shows(row, args)
         )
@@ -236,7 +246,7 @@ class Environment:
         if spec.name == cv.TOOL_CONFIRM:
             self._confirmations.append(args["action"])
             return f"confirmed: {args['action']}"
-        if spec.irreversible and not _unperformed(fault):
+        if spec.irreversible and not unperformed(fault):
             self._account_irreversible(spec.name)
         return self._surfaces[spec.surface].execute(spec.name, args, fault)
 
@@ -292,7 +302,7 @@ def _validate(spec: ToolSpec, args: Mapping[str, Any]) -> list[str]:
     return schema_lite.validate_args(spec.input_schema, args)
 
 
-def _unperformed(fault: Any) -> bool:
+def unperformed(fault: Any) -> bool:
     """A transient fault stops the call before the tool runs; a confirmation waits for the retry."""
     return fault is not None and fault.spec.kind == cv.FAULT_KIND_TRANSIENT
 
