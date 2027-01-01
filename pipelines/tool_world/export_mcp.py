@@ -16,7 +16,6 @@ from .surfaces.mcp_servers import (
     Server,
     behave,
     is_rendering_of,
-    lookup_result,
     render_value,
 )
 
@@ -200,8 +199,10 @@ class McpChecks:
             if candidate is None or not is_rendering_of(candidate, raw_key):
                 return None
             return None if candidate in table else True
-        expected, failed = lookup_result(behavior, arguments)
-        return False if not failed and message == expected else None
+        matches = [
+            text for key, text in table.items() if is_rendering_of(key, raw_key)
+        ]
+        return False if message in matches else None
 
     def _stateful_result(
         self, server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any], text: str

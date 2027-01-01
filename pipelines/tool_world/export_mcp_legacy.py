@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Mapping
-from itertools import permutations, product
 from typing import Any
 
 from . import vocabulary as cv
@@ -64,41 +63,27 @@ def _replace(text: str, token: str, value: str) -> str | None:
     return text.replace(token, value)
 
 
-def _repr_renderings(value: Any, limit: int) -> set[str]:
-    if isinstance(value, Mapping):
-        rows: set[str] = set()
-        for order in permutations(sorted(value)):
-            choices = [_repr_renderings(value[key], limit) for key in order]
-            for items in product(*choices):
-                pairs = [f"{key!r}: {item}" for key, item in zip(order, items, strict=True)]
-                rows.add("{" + ", ".join(pairs) + "}")
-                if len(rows) > limit:
-                    return {render_value(value)}
-        return rows
-    if isinstance(value, list):
-        rows = set()
-        choices = [_repr_renderings(item, limit) for item in value]
-        for items in product(*choices):
-            rows.add("[" + ", ".join(items) + "]")
-            if len(rows) > limit:
-                return {render_value(value)}
-        return rows
-    return {repr(value)}
+def _target_renderings(value: Any, target: str) -> tuple[str, ...]:
+    """Canonical rendering first, then renderings observed in the target text."""
+    stable = render_value(value)
+    if not isinstance(value, (Mapping, list)):
+        return (str(value),)
+    rows = [stable]
+    size = len(stable)
+    for start in range(0, max(0, len(target) - size + 1)):
+        if target[start] not in "{[":  # only container renderings can differ by key order
+            continue
+        candidate = target[start : start + size]
+        if candidate not in rows and is_rendering_of(candidate, value):
+            rows.append(candidate)
+            if len(rows) >= 16:
+                break
+    return tuple(rows)
 
 
-def _value_renderings(value: Any, limit: int = 64) -> tuple[str, ...]:
-    if isinstance(value, (Mapping, list)):
-        return tuple(sorted(_repr_renderings(value, limit)))
-    return (str(value),)
-
-
-def _successive(template: str, arguments: Mapping[str, Any], target: str) -> bool:
-    """Find a witness for the historical sequence of whole-string replacements.
-
-    Keys absent initially can be applied first as no-ops if left unused.
-    Never expand an over-budget intermediate or accept an incomplete search.
-    """
-    tokens = {"{{" + key + "}}": _value_renderings(value) for key, value in arguments.items()}
+def _successive_search(
+    template: str, tokens: Mapping[str, tuple[str, ...]], target: str
+) -> bool:
     required = {token for token in tokens if token in template}
     stack: list[tuple[str, frozenset[str], dict[str, str]]] = [
         (template, frozenset(tokens), {})
@@ -119,6 +104,24 @@ def _successive(template: str, arguments: Mapping[str, Any], target: str) -> boo
                     next_chosen = chosen if token in chosen else {**chosen, token: rendered}
                     stack.append((updated, remaining - {token}, next_chosen))
     return False
+
+
+def _successive(template: str, arguments: Mapping[str, Any], target: str) -> bool:
+    """Find a witness for the historical sequence of whole-string replacements.
+
+    Keys absent initially can be applied first as no-ops if left unused.
+    Never expand an over-budget intermediate or accept an incomplete search.
+    """
+    canonical = {
+        "{{" + key + "}}": (render_value(value),) for key, value in arguments.items()
+    }
+    if _successive_search(template, canonical, target):
+        return True
+    variants = {
+        "{{" + key + "}}": _target_renderings(value, target)
+        for key, value in arguments.items()
+    }
+    return _successive_search(template, variants, target)
 
 
 def _matches(template: str, arguments: Mapping[str, Any], text: str) -> bool:

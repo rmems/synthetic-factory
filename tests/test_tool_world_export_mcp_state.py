@@ -344,6 +344,33 @@ class McpStateTests(unittest.TestCase):
             4,
         )
 
+    def test_lookup_hit_accepts_values_for_equivalent_table_keys(self):
+        schema = {"type": "object", "properties": {}, "additionalProperties": True}
+        tool = {
+            "name": "lookup",
+            "inputSchema": schema,
+            "behavior": {
+                "kind": "lookup",
+                "key_arg": "key",
+                "table": {
+                    "{'a': 1, 'z': 2}": "sorted",
+                    "{'z': 2, 'a': 1}": "legacy",
+                },
+            },
+        }
+        checker = McpChecks({"demo": {"name": "demo", "tools": [tool]}})
+        checker.servers["demo"].initialized = True
+        request = {
+            "server": "demo",
+            "method": "tools/call",
+            "params": {"name": "lookup", "arguments": {"key": {"z": 2, "a": 1}}},
+        }
+        saved = json.loads(json.dumps(request, sort_keys=True))
+        checker.check(saved, None, canonical_text(mcp.tool_result(1, "legacy", False)), 1)
+        checker.check(saved, None, canonical_text(mcp.tool_result(2, "sorted", False)), 2)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checker.check(saved, None, canonical_text(mcp.tool_result(3, "invented", False)), 3)
+
     def test_saved_prompt_accepts_only_matching_object_content(self):
         spec = {"name": "demo", "prompts": [{"name": "p", "text": "Value: {{value}}"}]}
         checker = McpChecks({"demo": spec})
@@ -509,6 +536,21 @@ class HistoricalReceipts(unittest.TestCase):
             self.prompt(args, "{'z': 2, 'a': 9}")
         repeated = {"first": "{{second}}", "second": {"z": 2, "a": 1}}
         self.prompt(repeated, "{'z': 2, 'a': 1}")
+
+    def test_successive_compound_value_beyond_permutation_limit(self):
+        args = {"first": "{{second}}", "second": dict.fromkeys("edcba", 1)}
+        self.prompt(args, str(dict.fromkeys("edcba", 1)))
+        self.prompt(args, str(dict.fromkeys("abcde", 1)))
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            self.prompt(args, str(dict.fromkeys("edcba", 9)))
+
+    def test_canonical_cascade_runs_before_alternate_key_orders(self):
+        from tool_world.export_mcp_legacy import _successive
+
+        values = {name: dict.fromkeys("abcd", 1) for name in ("a", "b", "c")}
+        args = {"ticket_id": "{{a}} {{b}} {{c}}", **values}
+        target = " ".join(str(dict(sorted(value.items()))) for value in values.values())
+        self.assertTrue(_successive("{{ticket_id}}", args, target))
 
     def test_expansion_and_search_limits_fail_closed(self):
         from tool_world.export_mcp_legacy import _successive
