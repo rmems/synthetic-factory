@@ -221,7 +221,8 @@ def _validate_quality_policy(value: object) -> dict:
     }
 
 
-def _inventory_document(payload: bytes, where: str) -> dict:
+def load_document(payload: bytes, where: str) -> dict:
+    """Decode a bounded inventory or source lock with unique object keys."""
     if not isinstance(payload, bytes):
         raise MillScriptInventoryError(f"{where} must be bytes")
     if len(payload) > MAX_INVENTORY_BYTES:
@@ -253,7 +254,7 @@ def _validated_scripts(rows: list) -> tuple[dict, ...]:
 def load_inventory_bytes(payload: bytes, *, where: str = "mill-script inventory") -> dict:
     """Strictly decode and validate mill-script inventory bytes."""
 
-    mapping = _inventory_document(payload, where)
+    mapping = load_document(payload, where)
     version = _require_str(mapping.get("schema_version"), "schema_version")
     if version != SCHEMA_VERSION:
         raise MillScriptInventoryError(f"schema_version must be {SCHEMA_VERSION}")

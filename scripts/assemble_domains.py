@@ -7,6 +7,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -25,7 +26,10 @@ PYTHON_PATH = re.compile(r"(?:pipelines/[a-z0-9_]+/|tests/)[a-z_][a-z0-9_]*\.py"
 
 
 def git(repo: Path, *args: str) -> bytes:
-    return subprocess.check_output(["git", "--no-replace-objects", "-C", repo, *args])
+    executable = shutil.which("git")
+    if not executable:
+        raise FileNotFoundError("Git must be installed to assemble domains")
+    return subprocess.check_output([Path(executable).resolve(), "--no-replace-objects", "-C", repo, *args])
 
 
 def source_digest(files: dict[str, bytes]) -> str:
@@ -50,7 +54,7 @@ def archive_file(archive: tarfile.TarFile, entry: tarfile.TarInfo) -> bytes:
 
 def read_archive(payload: bytes) -> dict[str, bytes]:
     """Read only regular Python files. Never extract paths from an archive."""
-    files = {}
+    files: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(payload), mode="r:") as archive:
         for entry in archive:
             if entry.isdir():
@@ -103,7 +107,7 @@ def read_domain(repo: str, pin: dict, repos: Path | None, cache: Path) -> dict[s
 
 
 def collect(pins: dict, repos: Path | None, only: str | None) -> dict[str, bytes]:
-    files = {}
+    files: dict[str, bytes] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for repo in ([only] if only else sorted(pins)):
             group = read_domain(repo, pins[repo], repos, Path(tmp))
@@ -123,7 +127,7 @@ def working_file(source: Path, path: Path) -> tuple[str, bytes]:
 
 def local_changes(root: Path, repo: str, pin: dict) -> dict[str, bytes]:
     """Explicit development mode. Require the same complete file set as the pin."""
-    files = {}
+    files: dict[str, bytes] = {}
     source = (root / "factory").resolve(strict=True)
     for directory in ("pipelines", "tests"):
         for path in (source / directory).rglob("*.py"):

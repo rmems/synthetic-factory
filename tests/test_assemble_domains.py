@@ -59,6 +59,13 @@ class Sources(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archived"):
             domains.validate_sources(REPO, dict(PIN, sha256=domains.source_digest(files)), files)
 
+    def test_git_is_required_before_reading_pinned_sources(self):
+        with (
+            mock.patch.object(domains.shutil, "which", return_value=None),
+            self.assertRaisesRegex(FileNotFoundError, "Git must be installed"),
+        ):
+            domains.git(Path("."), "status")
+
     def test_local_mode_reads_only_the_pinned_tree(self):
         with mock.patch.object(domains, "git", return_value=archive(FILES.items())) as git:
             actual = domains.collect({REPO: PIN}, Path("repos"), REPO)
@@ -77,6 +84,15 @@ class Sources(unittest.TestCase):
         for payload in (b'{}', b'[]', b'{"owner": {}, "owner": {}}'):
             with self.assertRaises(domains.inventory.MillScriptInventoryError):
                 domains.inventory.parse_domain_lock(payload)
+
+    def test_inventory_rejects_malformed_tables_before_path_checks(self):
+        for field in ("mill_families", "historical_generator_policy", "match_patterns"):
+            invalid = dict(domains.inventory.INVENTORY, **{field: None})
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(domains.inventory.MillScriptInventoryError, field),
+            ):
+                domains.inventory.check_inventory(inventory=invalid, tracked=())
 
     def test_committed_lock_covers_external_sources(self):
         lock = json.loads((domains.ROOT / domains.LOCK).read_bytes())
@@ -123,7 +139,7 @@ class Checkout(unittest.TestCase):
             root = Path(tmp).resolve()
             target = root / "assembled"
             with (
-                mock.patch.object(domains, "git", side_effect=[b"1" * 40, json.dumps({REPO: PIN})]),
+                mock.patch.object(domains, "git", side_effect=[b"1" * 40, json.dumps({REPO: PIN}).encode()]),
                 mock.patch.object(domains, "collect", return_value=FILES) as collect,
                 mock.patch.object(domains, "checkout") as checkout,
             ):

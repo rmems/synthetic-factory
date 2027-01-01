@@ -36,7 +36,8 @@ MILL_PATH = "experiments/search_mill_probe.py"
 
 
 class SearchHomeExtractTests(unittest.TestCase):
-    def extract(self, source: str) -> dict:
+    @staticmethod
+    def extract(source: str) -> dict:
         return search_extract.extract_home_mill_catalog(source, path=HOME_PATH, blob_sha="b")
 
     def test_home_record_numbers_rounds_and_carries_slice(self) -> None:
@@ -78,7 +79,8 @@ class SearchHomeExtractTests(unittest.TestCase):
 
 
 class SearchLeftoverExtractTests(unittest.TestCase):
-    def extract(self, source: str) -> dict:
+    @staticmethod
+    def extract(source: str) -> dict:
         return search_extract.extract_mill_catalog(source, path=MILL_PATH, blob_sha="b")
 
     def test_leftover_record_keeps_hops(self) -> None:
@@ -108,7 +110,8 @@ class SearchLeftoverExtractTests(unittest.TestCase):
 
 
 class SearchHomeRowsTests(unittest.TestCase):
-    def load(self, body: str) -> list:
+    @staticmethod
+    def load(body: str) -> list:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rows.jsonl"
             path.write_text(body, encoding="utf-8")
@@ -287,7 +290,8 @@ class DbSqlTemplateTests(unittest.TestCase):
 
 
 class DlkExecSurfaceTests(unittest.TestCase):
-    def names(self, source: str) -> list:
+    @staticmethod
+    def names(source: str) -> list:
         found = []
         for node in ast.walk(ast.parse(source)):
             found.extend(dlk_cli._banned_names(node))
