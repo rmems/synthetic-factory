@@ -174,9 +174,7 @@ class McpStateTests(unittest.TestCase):
         call_tool(
             "set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other", checker.requests + 1
         )
-        self.assertEqual(
-            checker.servers["demo"].store, {"a": "v", "other": "{'a': 2, 'z': 1}"}
-        )
+        self.assertEqual(checker.servers["demo"].store, {"a": "v", "other": "{'a': 2, 'z': 1}"})
         self.assertTrue(
             checker.predicate("server_value", {"server": "demo", "key": "a", "value": "v"})
         )
@@ -221,10 +219,19 @@ class McpStateTests(unittest.TestCase):
                 "params": {"name": tool, "arguments": arguments},
             }
             step = checker.requests + 1
-            checker.check(request, None, canonical_text(mcp.tool_result(step, message, failed)), step)
+            checker.check(
+                request, None, canonical_text(mcp.tool_result(step, message, failed)), step
+            )
 
         call("set", {"key": "known", "value": "v"}, "stored known")
         call("set", {"key": {"z": 1, "a": 2}, "value": "x"}, "stored {'z': 1, 'a': 2}")
+        sorted_key, legacy = "{'a': 2, 'z': 1}", "{'z': 1, 'a': 2}"
+        call("get", {"key": sorted_key}, f"nothing stored under {sorted_key!r}", True)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": sorted_key}, "x")
+        call("set", {"key": sorted_key, "value": "y"}, f"stored {sorted_key}")
+        call("get", {"key": legacy}, "x")
+        call("get", {"key": sorted_key}, "y")
         call("get", {"key": "known"}, "v")
         self.assertEqual(server.store["known"], "v")
         self.assertTrue(
@@ -255,11 +262,19 @@ class McpStateTests(unittest.TestCase):
                 "params": {"name": tool, "arguments": arguments},
             }
             step = checker.requests + 1
-            checker.check(request, None, canonical_text(mcp.tool_result(step, message, failed)), step)
+            checker.check(
+                request, None, canonical_text(mcp.tool_result(step, message, failed)), step
+            )
 
         call("set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other")
         call("get", {"key": "other"}, "{'z': 1, 'a': 2}")
-        call("get", {"key": "other"}, "{'a': 2, 'z': 1}")
+        predicate = {"server": "demo", "key": "other", "value": "{'a': 2, 'z': 1}"}
+        self.assertFalse(checker.predicate("server_value", predicate))
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": "other"}, predicate["value"])
+        call("set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other")
+        call("get", {"key": "other"}, predicate["value"])
+        self.assertTrue(checker.predicate("server_value", predicate))
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
             call("get", {"key": "other"}, "{'a': 2, 'z': 9}")
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
@@ -273,9 +288,15 @@ class McpStateTests(unittest.TestCase):
 
         schema = {"type": "object", "properties": {}, "additionalProperties": True}
         tools = [
-            {"name": "lookup", "inputSchema": schema,
-             "behavior": {"kind": "lookup", "key_arg": "key",
-                          "table": {"{'a': 1, 'z': 2}": "hit"}}},
+            {
+                "name": "lookup",
+                "inputSchema": schema,
+                "behavior": {
+                    "kind": "lookup",
+                    "key_arg": "key",
+                    "table": {"{'a': 1, 'z': 2}": "hit"},
+                },
+            },
         ]
         specs = {
             "demo": {
@@ -295,9 +316,7 @@ class McpStateTests(unittest.TestCase):
         request = {"server": "demo", "method": "tools/call", "params": params}
         saved = json.loads(json.dumps(request, sort_keys=True))
         checker.check(saved, None, canonical_text(mcp.tool_result(1, message, failed)), 1)
-        miss_message, miss_failed = lookup_result(
-            tools[0]["behavior"], {"key": {"z": 2, "a": 3}}
-        )
+        miss_message, miss_failed = lookup_result(tools[0]["behavior"], {"key": {"z": 2, "a": 3}})
         self.assertTrue(miss_failed)
         request = {
             "server": "demo",
@@ -337,6 +356,40 @@ class McpStateTests(unittest.TestCase):
         legacy["result"]["messages"][0]["content"]["text"] = "Value: {'z': 2, 'a': 9}"
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
             checker.check(saved_prompt, None, canonical_text(legacy), 6)
+
+        alternate = "{'z': 2, 'a': 1}"
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checker.check(
+                wrong,
+                None,
+                canonical_text(mcp.tool_result(7, f"no entry for {alternate!r}", True)),
+                7,
+            )
+
+    def test_large_legacy_prompt_requires_one_exact_rendering_per_argument(self):
+        spec = {"name": "demo", "prompts": [{"name": "p", "text": "{{v}} + {{v}}!"}]}
+        checker = McpChecks({"demo": spec})
+        server = checker.servers["demo"]
+        server.initialized = True
+        value = dict.fromkeys("fedcba", 1)
+        request = {
+            "server": "demo",
+            "method": "prompts/get",
+            "params": {"name": "p", "arguments": {"v": value}},
+        }
+
+        def check(rendered):
+            step = checker.requests + 1
+            reply = mcp.DeclarationReplies(step).response(server, request, None)
+            reply["result"]["messages"][0]["content"]["text"] = rendered
+            checker.check(request, None, canonical_text(reply), step)
+
+        check(f"{value} + {value}!")
+        for bad in (str(dict(sorted(value.items()))), str(value).replace("'", '"')):
+            with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+                check(f"{value} + {bad}!")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            check(f"{value} - {value}!")
 
 
 if __name__ == "__main__":

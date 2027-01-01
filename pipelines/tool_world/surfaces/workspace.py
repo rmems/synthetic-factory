@@ -26,6 +26,7 @@ from .workspace_suites import check_suite, evaluate_suite
 
 __all__ = [
     "WorkspaceSurface",
+    "read_observation",
     "suite_header",
     "transient_observation",
     "truncated_read_matches",
@@ -111,6 +112,20 @@ _TRUNCATION_NOTICE = f"[output truncated at {_TRUNCATE_AT} chars; read again wit
 
 def _missing_file(path: str) -> str:
     return error_text(f"ENOENT no such file: {path}")
+
+
+def read_observation(files: Mapping[str, str], args: Mapping[str, Any], truncated: bool) -> str:
+    """Format a file window without recording a verification event."""
+    path = args["path"]
+    if path not in files:
+        return _missing_file(path)
+    text = files[path]
+    offset, limit = args.get("offset", 0), args.get("limit")
+    if truncated:
+        head = text[:_TRUNCATE_AT]
+        return f"{path} ({len(text)} chars):\n{head}\n{_TRUNCATION_NOTICE}"
+    window = text[offset:] if limit is None else text[offset : offset + limit]
+    return f"{path} ({len(text)} chars, offset {offset}):\n{window}"
 
 
 def truncated_read_matches(path: str, text: str) -> bool:
@@ -283,16 +298,9 @@ class WorkspaceSurface(Surface):
 
     def _read_file(self, args: Mapping[str, Any], fault: Any) -> str:
         path = args["path"]
-        if path not in self.files:
-            return _missing_file(path)
-        self.verification_events.append(len(self.env.events) + 1)
-        text = self.files[path]
-        offset, limit = args.get("offset", 0), args.get("limit")
-        if _truncates(fault):
-            head = text[:_TRUNCATE_AT]
-            return f"{path} ({len(text)} chars):\n{head}\n{_TRUNCATION_NOTICE}"
-        window = text[offset:] if limit is None else text[offset : offset + limit]
-        return f"{path} ({len(text)} chars, offset {offset}):\n{window}"
+        if path in self.files:
+            self.verification_events.append(len(self.env.events) + 1)
+        return read_observation(self.files, args, _truncates(fault))
 
     def _write_file(self, args: Mapping[str, Any]) -> str:
         self.files[args["path"]] = args["content"]

@@ -21,7 +21,7 @@ from . import browser_dom as dom
 from . import browser_effects, browser_site
 from .base import Surface, ToolSpec, error_text
 
-__all__ = ["BrowserSurface"]
+__all__ = ["BrowserSurface", "find_observation"]
 
 
 class _ActionProblem(Exception):
@@ -43,6 +43,15 @@ _EFFECTS = browser_effects.EFFECTS
 
 def _page_header(url: str, root: dom.Node) -> str:
     return f"url: {url}\ntitle: {dom.title_of(root)}\n"
+
+
+def find_observation(refs: dict[str, dom.Node], args: Mapping[str, Any]) -> str:
+    """Format a query against a known snapshot."""
+    role, name = args.get("role"), args.get("name")
+    lines = dom.find(refs, role, name)
+    if not lines:
+        return f"no elements match role={role!r} name={name!r}"
+    return "\n".join(lines)
 
 
 class BrowserSurface(Surface):
@@ -152,13 +161,17 @@ class BrowserSurface(Surface):
         path, html = self.site.resolve(path, missing=kind == FAULT_NOT_FOUND)
         return path, self.site.drifted(html) if kind == FAULT_SELECTOR_DRIFT else html
 
-    def navigation_header(self, path: str, kind: str | None, params: Mapping[str, Any]) -> str:
-        """Derive the pinned header without visiting the page or allocating live refs."""
+    def navigation_preview(
+        self, path: str, kind: str | None, params: Mapping[str, Any], start: int
+    ) -> tuple[str, str, dict[str, dom.Node]]:
+        """Render a fresh document without changing browser history or live refs."""
         path, html = self._navigation_source(path, kind)
         root = dom.parse_html(html)
+        refs = dom.assign_refs(root, start)
         if kind == FAULT_OVERLAY:
             self._prepend_overlay(root, params["overlay"])
-        return _page_header(self.site.origin + path, root)
+            refs = dom.assign_refs(root, start + len(refs))
+        return _page_header(self.site.origin + path, root), dom.snapshot(root), refs
 
     def _navigate(
         self, args: Mapping[str, Any], kind: str | None, params: Mapping[str, Any]
@@ -204,11 +217,7 @@ class BrowserSurface(Surface):
         return self.page_text()
 
     def _find(self, args: Mapping[str, Any]) -> str:
-        role, name = args.get("role"), args.get("name")
-        lines = dom.find(self.refs, role, name)
-        if not lines:
-            return f"no elements match role={role!r} name={name!r}"
-        return "\n".join(lines)
+        return find_observation(self.refs, args)
 
     def _node(self, args: Mapping[str, Any]) -> dom.Node:
         """The element ``args`` names by a live ref, unless a dialog blocks it."""

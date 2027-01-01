@@ -55,6 +55,32 @@ class RecordedTraceConsistency(unittest.TestCase):
             self._export_after(index, mutate)
         self.assertFalse(self.out.exists())
 
+    def test_changed_page_body_find_and_file_window_fail_with_refreshed_digests(self):
+        for index, step, field in ((0, 1, "page"), (0, 2, "find"), (3, 2, "read")):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                self.out = self.root / "out"
+
+                def change(record, step=step):
+                    row = record["training_view"]["steps"][step]
+                    row["observation"] += " fabricated"
+
+                self._assert_refused(index, change, f"inconsistent {field} observation")
+
+    def test_snapshot_must_match_pinned_page_until_a_possible_change(self):
+        record = run_files.load_run(FIXTURE)[1][0]
+        bound = record["environment"]
+        world = support.make_env(bound["pack_id"], bound["task_id"], bound["seed"])
+        checks = ObservationChecks(world)
+        page = record["training_view"]["steps"][1]
+        checks.check(page, None, 1)
+        snapshot = {"tool_call": call(cv.TOOL_BROWSER, action="snapshot"),
+                    "observation": page["observation"]}
+        checks.check(snapshot, None, 2)
+        snapshot["observation"] += " extra"
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "snapshot observation"):
+            checks.check(snapshot, None, 3)
+
     def test_contradictory_mcp_set_and_readback_are_refused(self):
         for index, old, new in (
             (10, "stored T-104", "stored T-999"),
@@ -380,7 +406,7 @@ class StaticTraceChecks(unittest.TestCase):
         from types import SimpleNamespace
 
         from tool_world import export_observations
-        from tool_world.surfaces import workspace, workspace_suites
+        from tool_world.surfaces import workspace_suites
 
         spec = {
             "suite": "docs",
@@ -594,6 +620,13 @@ class StaticTraceChecks(unittest.TestCase):
                 [hit.spec.kind if hit else None for hit in hits],
                 ["transient_error", None, "truncated_output"],
             )
+            original = steps[2]["observation"]
+            header, body = original.split("\n", 1)
+            steps[2]["observation"] = header + "\n" + ("X" if body[0] != "X" else "Y") + body[1:]
+            refresh_record(record)
+            with self.assertRaisesRegex(cv.ToolWorldRefusal, "read observation at step 3"):
+                export_evidence._check_actions(actions, steps, world)
+            steps[2]["observation"] = original
             steps[0]["observation"] = steps[2]["observation"]
             refresh_record(record)
             with self.assertRaisesRegex(cv.ToolWorldRefusal, "transient observation at step 1"):

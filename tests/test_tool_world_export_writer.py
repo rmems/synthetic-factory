@@ -312,18 +312,24 @@ class PinnedDestination(unittest.TestCase):
                 support.check_temp_publication()
 
     @support.requires_pinned_writer
-    def test_unsupported_rename_with_restricted_parent_preserves_refusal(self):
+    def test_unsupported_rename_with_failed_probe_cleanup_preserves_refusal(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "candidate"
             with (
                 mock.patch.object(
                     export, "rename_noreplace", side_effect=OSError(errno.ENOSYS, "unsupported")
                 ),
-                mock.patch.object(export.os, "rmdir", side_effect=PermissionError("append only")),
-                self.assertRaisesRegex(cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE),
+                mock.patch.object(
+                    export.os, "unlink", side_effect=PermissionError("append only")
+                ) as cleanup,
+                self.assertRaisesRegex(
+                    cv.ToolWorldRefusal, cv.FINDING_DESTINATION_UNAVAILABLE
+                ) as raised,
             ):
                 export.export_runs([support.FIXTURE], out, support.COMMIT)
-            self.assertEqual(list(out.iterdir()), [])
+            cleanup.assert_called_once()
+            self.assertEqual([p.name for p in out.iterdir()], [cleanup.call_args.args[0]])
+            self.assertIn("Could not remove probe", " ".join(raised.exception.__notes__))
 
     @support.requires_pinned_writer
     def test_late_manifest_rename_failures_are_coded_refusals(self):

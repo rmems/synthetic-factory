@@ -11,6 +11,7 @@ from ._contract import bind_import_twin
 from .export_argument_errors import call_error_matches
 from .export_mcp import McpChecks
 from .surfaces import delegation, workspace, workspace_suites
+from .surfaces.browser import find_observation
 
 _CORE_OBSERVATIONS = {
     cv.TOOL_REPORT: "recorded result: {value}",
@@ -20,20 +21,6 @@ _CORE_OBSERVATIONS = {
 
 def _require(matches: bool, field: str, n: int) -> None:
     cv.refuse_when(not matches, cv.FINDING_RECORD_MALFORMED, f"inconsistent {field} at step {n}")
-
-
-def _matches_failure(line: str, case: Mapping[str, Any], timed_out: str) -> bool:
-    if case["id"] == timed_out:
-        return line == workspace_suites.timeout_line(timed_out)
-    check = case["check"]
-    prefix = f"FAIL {case['id']}: {check['path']}"
-    if line == f"{prefix} does not exist":
-        return True
-    if check["kind"] == "file_contains":
-        return line == f"{prefix} lacks {check['text']!r}"
-    if check["kind"] == "file_not_contains":
-        return line == f"{prefix} still contains {check['text']!r}"
-    return check["kind"] == "file_sha256" and line == f"{prefix} content differs"
 
 
 def _failure_messages(case: Mapping[str, Any], timed_out: str) -> tuple[str, ...]:
@@ -51,6 +38,15 @@ def _failure_messages(case: Mapping[str, Any], timed_out: str) -> tuple[str, ...
     return tuple(messages)
 
 
+def _after_message(text: str, position: int, message: str) -> int | None:
+    if not text.startswith(message, position):
+        return None
+    end = position + len(message)
+    if end == len(text):
+        return end
+    return end + 1 if text[end] == "\n" and end + 1 < len(text) else None
+
+
 def _failure_counts(cases: list, timed_out: str, text: str) -> set[int]:
     """Count valid full failure messages, consuming one LF between messages."""
     states = {(0, 0, 0)}
@@ -60,18 +56,11 @@ def _failure_counts(cases: list, timed_out: str, text: str) -> set[int]:
         messages = _failure_messages(case, timed_out)
         for position, count, timed in states:
             for message in messages:
-                if not text.startswith(message, position):
-                    continue
-                end = position + len(message)
-                if end != len(text) and (text[end] != "\n" or end + 1 == len(text)):
-                    continue
-                following.add(
-                    (len(text) if end == len(text) else end + 1, count + 1, timed + is_timeout)
-                )
+                end = _after_message(text, position, message)
+                if end is not None:
+                    following.add((end, count + 1, timed + is_timeout))
         states = following
-    return {
-        count for position, count, timed in states if position == len(text) and timed == 1
-    }
+    return {count for position, count, timed in states if position == len(text) and timed == 1}
 
 
 def _ordered_failures(cases: list, timed_out: str, failures: list[str] | str) -> bool:
@@ -87,6 +76,10 @@ class ObservationChecks:
         self.world = world
         self.mcp = McpChecks(world.pack.servers)
         self.spawns = 0
+        self.changed: set[str] = set()
+        self.next_ref: int | None = 1
+        self.page: str | None = None
+        self.refs: dict[str, Any] = {}
 
     def check(self, step: Mapping[str, Any], hit: faults.ScheduledFault | None, n: int) -> None:
         call, text = step["tool_call"], step["observation"]
@@ -105,12 +98,40 @@ class ObservationChecks:
         self, call: Mapping[str, Any], hit: faults.ScheduledFault | None, text: str, n: int
     ) -> None:
         name, args = call["name"], call["args"]
-        if name == cv.TOOL_BROWSER and args["action"] == "navigate":
-            self._check_navigation(args, hit, text, n)
-        elif name == cv.TOOL_AGENT and args["action"] == "spawn":
-            _require(text == self._spawn(args), "spawn observation", n)
+        if name == cv.TOOL_BROWSER:
+            self._check_browser(args, hit, text, n)
+        elif name == cv.TOOL_AGENT:
+            if args["action"] == "spawn":
+                _require(text == self._spawn(args), "spawn observation", n)
+        elif name == "read_file" and not self.spawns and args["path"] not in self.changed:
+            kind = hit.spec.kind if hit else None
+            if kind == workspace.FAULT_TRANSIENT:
+                expected = workspace.transient_observation(name, args)
+            else:
+                expected = workspace.read_observation(
+                    self.world.pack.files, args, kind == workspace.FAULT_TRUNCATED
+                )
+            _require(text == expected, "read observation", n)
         elif hit is not None:
             self._check_workspace(call, hit.spec, text, n)
+        elif name in ("write_file", "edit_file", "delete_file"):
+            self.changed.add(args["path"])
+
+    def _check_browser(
+        self, args: Mapping[str, Any], hit: faults.ScheduledFault | None, text: str, n: int
+    ) -> None:
+        action = args["action"]
+        if action == "navigate":
+            self._check_navigation(args, hit, text, n)
+        elif action in ("click", "submit", "back"):
+            self.next_ref = None
+            self.page = None
+        elif action == "type":
+            self.page = None
+        elif self.page is not None and action == "snapshot":
+            _require(text == self.page, "snapshot observation", n)
+        elif self.page is not None and action == "find":
+            _require(text == find_observation(self.refs, args), "find observation", n)
 
     def _check_navigation(
         self, args: Mapping[str, Any], hit: faults.ScheduledFault | None, text: str, n: int
@@ -121,8 +142,17 @@ class ObservationChecks:
         if error is not None:
             _require(text == error, "navigation observation", n)
             return
-        header = browser.navigation_header(path, kind, hit.spec.params if hit else {})
-        _require(text.startswith(header), "page observation", n)
+        header, snapshot, refs = browser.navigation_preview(
+            path, kind, hit.spec.params if hit else {}, self.next_ref or 1
+        )
+        if self.next_ref is None:
+            # A previous page effect may have allocated additional refs.
+            _require(text.startswith(header), "page observation", n)
+            return
+        self.page = header + snapshot
+        self.refs = refs
+        self.next_ref += len(refs)
+        _require(text == self.page, "page observation", n)
 
     def _check_workspace(
         self, call: Mapping[str, Any], spec: faults.FaultSpec, text: str, n: int
@@ -151,8 +181,7 @@ class ObservationChecks:
         _require(bool(counts), "timeout observation", n)
         _require(
             any(
-                header == workspace.suite_header(suite, total - failed, failed)
-                for failed in counts
+                header == workspace.suite_header(suite, total - failed, failed) for failed in counts
             ),
             "suite observation",
             n,

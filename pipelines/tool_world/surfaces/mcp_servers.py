@@ -15,7 +15,6 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from itertools import permutations, product
 from typing import Any
 
 from .. import schema_lite
@@ -29,7 +28,6 @@ __all__ = [
     "check_server_spec",
     "is_rendering_of",
     "render_value",
-    "value_renderings",
 ]
 
 _BEHAVIOR_STRING_KEYS = ("key_arg", "value_arg", "message")
@@ -80,70 +78,18 @@ def render_value(value: Any) -> str:
     return str(_ordered(value))
 
 
-def _same_literal(parsed: Any, value: Any) -> bool:
-    if isinstance(value, Mapping):
-        return (
-            isinstance(parsed, dict)
-            and set(parsed) == set(value)
-            and all(_same_literal(parsed[key], value[key]) for key in value)
-        )
-    if isinstance(value, list):
-        return (
-            isinstance(parsed, list)
-            and len(parsed) == len(value)
-            and all(_same_literal(left, right) for left, right in zip(parsed, value, strict=True))
-        )
-    if isinstance(value, bool):
-        return type(parsed) is bool and parsed == value
-    if value is None:
-        return parsed is None
-    if isinstance(value, int):
-        return type(parsed) is int and parsed == value
-    if isinstance(value, float):
-        return type(parsed) is float and parsed == value
-    if isinstance(value, str):
-        return isinstance(parsed, str) and parsed == value
-    return False
-
-
 def is_rendering_of(text: str, value: Any) -> bool:
-    """Whether text is a stable or legacy Python-literal rendering of value."""
-    if isinstance(value, (Mapping, list)):
-        try:
-            parsed = ast.literal_eval(text)
-        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
-            return False
-        return _same_literal(parsed, value)
-    return text == str(value)
-
-
-def _repr_renderings(value: Any, limit: int) -> set[str]:
-    if isinstance(value, Mapping):
-        rows: set[str] = set()
-        for order in permutations(sorted(value)):
-            choices = [_repr_renderings(value[key], limit) for key in order]
-            for items in product(*choices):
-                pairs = [f"{key!r}: {item}" for key, item in zip(order, items, strict=True)]
-                rows.add("{" + ", ".join(pairs) + "}")
-                if len(rows) > limit:
-                    return {render_value(value)}
-        return rows
-    if isinstance(value, list):
-        rows = set()
-        choices = [_repr_renderings(item, limit) for item in value]
-        for items in product(*choices):
-            rows.add("[" + ", ".join(items) + "]")
-            if len(rows) > limit:
-                return {render_value(value)}
-        return rows
-    return {repr(value)}
-
-
-def value_renderings(value: Any, limit: int = 128) -> set[str]:
-    """Every stable or legacy order-dependent text rendering a JSON-like value can produce."""
-    if isinstance(value, (Mapping, list)):
-        return _repr_renderings(value, limit)
-    return {str(value)}
+    """Accept legacy object order, but only an actual Python string rendering."""
+    stable = render_value(value)
+    if text == stable:
+        return True
+    if not isinstance(value, (Mapping, list)) or len(text) != len(stable):
+        return False
+    try:
+        parsed = ast.literal_eval(text)
+        return repr(parsed) == text and render_value(parsed) == stable
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+        return False
 
 
 def _key_of(behavior: Mapping[str, Any], arguments: Mapping[str, Any]) -> str:

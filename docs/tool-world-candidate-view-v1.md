@@ -45,8 +45,11 @@ SHA-256. It never supplies the source commit.
   calls, observation digests and fault IDs. Look up the input by
   `candidates_sha256` and `record_id` to recover the candidate record. The tool schema digest comes from
   the exporter checkout’s declarations, since the producer did not record it.
-* `EXPORT.json` records format, status, source commit, counts and the SHA-256
-  of the complete JSONL. It appears atomically after both files have been written and closed. Discard incomplete output if
+* `EXPORT.json` records `format`, `source_commit`, `input_records`, `episodes`,
+  `duplicates` and `episodes_sha256` for the complete JSONL. Its flags are
+  `candidate_only: true`, `admitted: false` and `self_certified_training_ready: false`.
+  It appears atomically after both files have been written and closed.
+  Discard incomplete output if
   the command fails. A retry requires another fresh destination. Use a destination whose parent
   directories stay in place during the export. The writer requires Linux directory
   descriptors, `/proc/self/fd` and atomic `renameat2(RENAME_NOREPLACE)` support.
@@ -75,18 +78,26 @@ and verifies the recorded fault schedule and recovery markers. Fault kind
 comes from the entry selected for each call, even when IDs repeat.
 
 For each explicit navigation the exporter checks the normalized error or
-the resolved URL and pinned page title, including retries. It counts valid
+the resolved URL and pinned page title, including retries. While reference
+numbers are known it checks the entire navigation snapshot, plus subsequent
+snapshot and find replies until a possible page change. Click, submit and
+back can allocate unknown references. The exporter counts valid
 MCP requests and worker spawns to check reply framing, fixed errors and
 spawn acknowledgments. A schema change requires a notice followed by the
 method reply, including any argument error under the new declaration.
-Timeout reports must match the suite, case and failure counts. Truncated
-file reads must match the path, count header, bounded prefix length and
-marker, or the exact missing-file error. These checks cannot verify the
-full page, mutable workspace contents or results of tool and worker actions.
+Timeout reports must match the suite, case and failure counts. Reads of
+unchanged pack files must match the declared content, including any bounded
+prefix. After a possible edit to that path or worker spawn, truncated reads
+are checked for path, count, prefix length and marker or the missing-file
+error. Static checks cannot verify arbitrary page changes or worker effects.
 
 The exporter instantiates the pinned declarations without
 stepping the environment. It refuses truncated observations because the
-full text cannot be checked. Static consistency cannot establish independent
+full text cannot be checked. The exporter checks the syntax of
+`final_state_digest` and checks predicates derivable from the trace and MCP
+receipts. Verify mutable state and other predicates separately with
+`python pipelines/tool_world_cli.py replay tests/fixtures/tool-world-run --json`
+(substitute the actual run directory). Static consistency cannot establish independent
 replay or detect coordinated rewrites of a candidate and all its evidence.
 
 ## Verification and remaining work

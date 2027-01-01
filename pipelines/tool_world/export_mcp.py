@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import copy
-import itertools
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -18,12 +17,11 @@ from .surfaces.mcp_servers import (
     Server,
     behave,
     is_rendering_of,
+    lookup_result,
     render_value,
-    value_renderings,
 )
 
 _PLACEHOLDER = re.compile(r"\{\{([^{}]+)\}\}")
-_MAX_PROMPT_VARIANTS = 256
 
 
 def _tool_result(text: str, request_id: int) -> tuple[str, bool] | None:
@@ -31,7 +29,7 @@ def _tool_result(text: str, request_id: int) -> tuple[str, bool] | None:
         result = load_strict_json(text)["result"]
         message = result["content"][0]["text"]
         is_error = result["isError"]
-    except (ValueError, RecursionError, TypeError, KeyError, IndexError):
+    except ValueError, RecursionError, TypeError, KeyError, IndexError:
         return None
     if not isinstance(message, str) or not isinstance(is_error, bool):
         return None
@@ -51,9 +49,9 @@ def _literal_text_after(message: str, prefix: str) -> str | None:
         return None
     try:
         parsed = ast.literal_eval(message[len(prefix) :])
-    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+    except ValueError, SyntaxError, TypeError, MemoryError, RecursionError:
         return None
-    return parsed if isinstance(parsed, str) else None
+    return parsed if isinstance(parsed, str) and prefix + repr(parsed) == message else None
 
 
 def _after_notice(text: str, n: int) -> str:
@@ -66,33 +64,46 @@ def _after_notice(text: str, n: int) -> str:
     return reply
 
 
-def _prompt_variants(template: str, arguments: Mapping[str, Any]) -> list[str]:
-    literals: list[str] = []
-    choices: list[list[str]] = []
-    offset = 0
+def _prompt_matches(template: str, arguments: Mapping[str, Any], text: str) -> bool:
+    # Reordering keys changes no lengths. Check only the spelling in the receipt.
+    seen: dict[str, str] = {}
+    offset = position = 0
     for match in _PLACEHOLDER.finditer(template):
-        literals.append(template[offset : match.start()])
-        if match[1] in arguments:
-            choices.append(sorted(value_renderings(arguments[match[1]])))
-        else:
-            choices.append([match[0]])
-        offset = match.end()
-    literals.append(template[offset:])
-    if not choices:
-        return [template] if len(template) <= cv.MAX_OBSERVATION_CHARS else []
-    total = 1
-    for rows in choices:
-        total *= len(rows)
-    if total > _MAX_PROMPT_VARIANTS:
-        return []
-    variants = []
-    for selected in itertools.product(*choices):
-        text = literals[0] + "".join(
-            value + literals[index + 1] for index, value in enumerate(selected)
-        )
-        if len(text) <= cv.MAX_OBSERVATION_CHARS:
-            variants.append(text)
-    return variants
+        literal = template[offset : match.start()]
+        if not text.startswith(literal, position):
+            return False
+        position += len(literal)
+        name = match[1]
+        value = arguments.get(name, match[0])
+        end = position + len(render_value(value))
+        observed = text[position:end]
+        if seen.setdefault(name, observed) != observed or not is_rendering_of(observed, value):
+            return False
+        position, offset = end, match.end()
+    return text[position:] == template[offset:]
+
+
+def _legacy_prompt_matches(
+    server: Server, args: Mapping[str, Any], expected: dict[str, Any], text: str
+) -> bool:
+    if args["method"] != "prompts/get" or "result" not in expected:
+        return False
+    params = args.get("params", {})
+    name = params.get("name")
+    row = next((item for item in server.spec.get("prompts", []) if item["name"] == name), None)
+    if row is None:
+        return False
+    try:
+        rendered = load_strict_json(text)["result"]["messages"][0]["content"]["text"]
+    except ValueError, RecursionError, TypeError, KeyError, IndexError:
+        return False
+    if not isinstance(rendered, str) or not _prompt_matches(
+        row["text"], params.get("arguments", {}), rendered
+    ):
+        return False
+    candidate = copy.deepcopy(expected)
+    candidate["result"]["messages"][0]["content"]["text"] = rendered
+    return reply_matches(text, candidate)
 
 
 class McpChecks:
@@ -101,7 +112,7 @@ class McpChecks:
     def __init__(self, specs: Mapping[str, Any]) -> None:
         self.servers = {name: Server(spec) for name, spec in specs.items()}
         self.requests = 0
-        self.entries: dict[str, list[dict[str, Any]]] = {name: [] for name in specs}
+        self.pending: dict[str, dict[str, Any]] = {name: {} for name in specs}
         self.resource_reads: set[tuple[str, str]] = set()
         self.successful_calls: set[tuple[str, str]] = set()
 
@@ -116,8 +127,8 @@ class McpChecks:
             return
         prefix_size = original_size - len(text)
         expected = mcp.bounded_reply(args["method"], expected, prefix_size)
-        if not reply_matches(text, expected) and not self._legacy_prompt_matches(
-            server, args, expected, text, prefix_size
+        if not reply_matches(text, expected) and not _legacy_prompt_matches(
+            server, args, expected, text
         ):
             cv.refuse_when(
                 True,
@@ -127,29 +138,6 @@ class McpChecks:
         if "result" not in expected:
             return
         self._record_reply(server, args["method"], expected["result"])
-
-    def _legacy_prompt_matches(
-        self,
-        server: Server,
-        args: Mapping[str, Any],
-        expected: dict[str, Any],
-        text: str,
-        prefix_size: int,
-    ) -> bool:
-        if args["method"] != "prompts/get" or "result" not in expected:
-            return False
-        params = args.get("params", {})
-        name = params.get("name")
-        row = next((item for item in server.spec.get("prompts", []) if item["name"] == name), None)
-        if row is None or not isinstance(params.get("arguments", {}), Mapping):
-            return False
-        for rendered in _prompt_variants(row["text"], params.get("arguments", {})):
-            candidate = copy.deepcopy(expected)
-            candidate["result"]["messages"][0]["content"]["text"] = rendered
-            candidate = mcp.bounded_reply("prompts/get", candidate, prefix_size)
-            if reply_matches(text, candidate):
-                return True
-        return False
 
     def _record_reply(self, server: Server, method: str, result: dict) -> None:
         if method == "initialize":
@@ -178,57 +166,9 @@ class McpChecks:
         server = self.servers.get(name)
         if server is None or not isinstance(key, str):
             return False
-        entry = self._entry_by_key(server, key)
-        if entry is None:
-            return False
-        value = entry["value"]
-        if isinstance(value, (Mapping, list)):
-            return is_rendering_of(target, value)
-        return target == render_value(value)
-
-    def _entry_by_key(self, server: Server, key: str) -> dict[str, Any] | None:
-        for entry in reversed(self.entries[server.name]):
-            if key in entry["keys"]:
-                return entry
-        return None
-
-    def _entry_for_call(self, server: Server, raw_key: Any) -> dict[str, Any] | None:
-        key = render_value(raw_key)
-        for entry in reversed(self.entries[server.name]):
-            if key in entry["keys"]:
-                return entry
-            if (
-                isinstance(raw_key, (Mapping, list))
-                and isinstance(entry["raw_key"], (Mapping, list))
-                and render_value(entry["raw_key"]) == key
-            ):
-                return entry
-        return None
-
-    def _record_entry(self, server: Server, raw_key: Any, reply_key: str, value: Any) -> None:
-        keys = {render_value(raw_key)}
-        if isinstance(raw_key, (Mapping, list)):
-            keys.add(reply_key)
-        identity = render_value(raw_key) if isinstance(raw_key, (Mapping, list)) else None
-        kept = []
-        for entry in self.entries[server.name]:
-            shadowed = bool(entry["keys"] & keys)
-            if (
-                not shadowed
-                and identity is not None
-                and isinstance(entry["raw_key"], (Mapping, list))
-                and render_value(entry["raw_key"]) == identity
-            ):
-                shadowed = True
-            if not shadowed:
-                kept.append(entry)
-        kept.append({"keys": keys, "raw_key": raw_key, "value": value})
-        self.entries[server.name] = kept
-        server.store.clear()
-        for entry in kept:
-            rendered = render_value(entry["value"])
-            for key in entry["keys"]:
-                server.store[key] = rendered
+        if key in self.pending[name]:
+            return is_rendering_of(target, self.pending[name][key])
+        return key in server.store and target == server.store[key]
 
     def _apply_fault(self, server: Server, kind: str | None, text: str, n: int) -> str:
         if kind == mcp.FAULT_SCHEMA_DRIFT and not server.drifted:
@@ -237,7 +177,7 @@ class McpChecks:
         if kind == mcp.FAULT_SERVER_RESTART:
             server.initialized = False
             server.store.clear()
-            self.entries[server.name].clear()
+            self.pending[server.name].clear()
         return text
 
     def _expected(
@@ -297,20 +237,16 @@ class McpChecks:
             return None
         message, is_error = parsed
         raw_key = arguments.get(behavior.get("key_arg", "key"))
-        table = behavior.get("table", {})
-        if not isinstance(raw_key, (Mapping, list)):
-            key = render_value(raw_key)
-            if is_error:
-                expected = f"no entry for {key!r}"
-                return True if message == expected and key not in table else None
-            return False if key in table and message == table[key] else None
-        if is_error:
+        expected, failed = lookup_result(behavior, arguments)
+        if is_error != failed:
+            return None
+        if message == expected:
+            return failed
+        if failed:
             candidate = _literal_text_after(message, "no entry for ")
-            if candidate is None or candidate in table:
-                return None
-            return True if is_rendering_of(candidate, raw_key) else None
-        matches = [row for key, row in table.items() if is_rendering_of(key, raw_key)]
-        return False if message in matches else None
+            if candidate is not None and is_rendering_of(candidate, raw_key):
+                return True
+        return None
 
     def _stateful_result(
         self, server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any], text: str
@@ -327,22 +263,33 @@ class McpChecks:
             reply_key = message[len("stored ") :]
             if not is_rendering_of(reply_key, raw_key):
                 return None
-            self._record_entry(server, raw_key, reply_key, raw_value)
+            server.store[reply_key] = render_value(raw_value)
+            pending = self.pending[server.name]
+            pending.pop(reply_key, None)
+            if isinstance(raw_value, (Mapping, list)):
+                pending[reply_key] = raw_value
             return False
-        entry = self._entry_for_call(server, raw_key)
-        if entry is not None:
-            if is_error:
-                return None
-            stored = entry["value"]
-            if isinstance(stored, (Mapping, list)):
-                return False if is_rendering_of(message, stored) else None
-            return False if message == render_value(stored) else None
-        if not is_error:
+        return self._read_result(server, raw_key, message, is_error)
+
+    def _read_result(
+        self, server: Server, raw_key: Any, message: str, is_error: bool
+    ) -> bool | None:
+        key = render_value(raw_key)
+        if key not in server.store and isinstance(raw_key, (Mapping, list)):
+            key = next((k for k in server.store if is_rendering_of(k, raw_key)), key)
+        if key not in server.store:
+            candidate = _literal_text_after(message, "nothing stored under ")
+            if is_error and candidate is not None and is_rendering_of(candidate, raw_key):
+                return True
             return None
-        candidate = _literal_text_after(message, "nothing stored under ")
-        if candidate is None or not is_rendering_of(candidate, raw_key):
+        if is_error:
             return None
-        return True
+        # The write confirms the key only. Its first read fixes the value's spelling.
+        pending = self.pending[server.name]
+        if key in pending and is_rendering_of(message, pending[key]):
+            server.store[key] = message
+            del pending[key]
+        return False if message == server.store[key] else None
 
 
 bind_import_twin(__name__)
