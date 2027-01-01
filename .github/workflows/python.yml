@@ -102,6 +102,36 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  domains:
+    name: Pinned domain packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.15"
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: "1.59.0"
+      - name: Assemble pinned packages and measure shared Factory branches
+        run: |
+          python -m pip install --only-binary ':all:' "coverage==$(just --evaluate coverage_version)" "ruff==$(just --evaluate ruff_version)"
+          python scripts/ci_domain_coverage.py "$RUNNER_TEMP/factory"
+          cd "$RUNNER_TEMP/factory"
+          just lint
+      - name: Upload domain coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-domains
+          path: .coverage.domains
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   shard:
     name: unittest shard ${{ matrix.shard }}
     # The live binder needs nested worker namespaces, denied by the 26.04 image.
@@ -168,7 +198,7 @@ jobs:
 
   test:
     name: unittest (Python 3.15)
-    needs: [lint, shard, oracle]
+    needs: [lint, shard, oracle, domains]
     # A failed prerequisite would otherwise skip this job, and a skipped required
     # check reads as passing to branch protection, so it runs unless the whole run
     # was cancelled (a superseded push), in which case it is skipped with the rest.
@@ -181,16 +211,18 @@ jobs:
       # UI while the run continues, reports `cancelled` here and must keep this job red.
       # One comparison per command, so each failing result stops the step under `bash -e`
       # on its own, independent of where it sits in the script.
-      - name: Require the lint gate, every shard and the oracle job to have succeeded
+      - name: Require lint, the domain tests, every shard and the oracle job to pass
         env:
           LINT_RESULT: ${{ needs.lint.result }}
           SHARD_RESULT: ${{ needs.shard.result }}
           ORACLE_RESULT: ${{ needs.oracle.result }}
+          DOMAINS_RESULT: ${{ needs.domains.result }}
         run: |
           echo "lint=$LINT_RESULT shard=$SHARD_RESULT oracle=$ORACLE_RESULT"
           test "$LINT_RESULT" = success
           test "$SHARD_RESULT" = success
           test "$ORACLE_RESULT" = success
+          test "$DOMAINS_RESULT" = success
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

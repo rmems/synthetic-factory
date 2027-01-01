@@ -31,16 +31,20 @@ else:
 
 
 if __package__:
-    from . import mill_script_inventory_schema as _schema
     from . import mill_script_inventory_git as _git
+    from . import mill_script_inventory_schema as _schema
     from .mill_script_inventory_families import (
-        expected_family_owners, family_owner_findings, production_family_paths,
+        expected_family_owners,
+        family_owner_findings,
+        production_family_paths,
     )
 else:
-    import mill_script_inventory_schema as _schema
     import mill_script_inventory_git as _git
+    import mill_script_inventory_schema as _schema
     from mill_script_inventory_families import (
-        expected_family_owners, family_owner_findings, production_family_paths,
+        expected_family_owners,
+        family_owner_findings,
+        production_family_paths,
     )
 
 SCHEMA_VERSION = _schema.SCHEMA_VERSION
@@ -347,6 +351,50 @@ def production_inventory_paths(tracked: Sequence[str]) -> frozenset[str]:
     return frozenset(path for path in tracked if path_matches(path, "pipelines/mill_script_inventory*.py"))
 
 
+DOMAIN_LOCK = "config/domain-sources.json"
+
+
+def domain_module_paths(pin: Mapping) -> set[str]:
+    """Expand a domain lock entry into its original source and test paths."""
+    return {f"tests/{module}.py" for module in pin["tests"]} | {
+        f"pipelines/{package}/{module}.py"
+        for package, modules in pin["modules"].items()
+        for module in modules
+    }
+
+
+def parse_domain_lock(data: bytes) -> dict:
+    pins = _schema.load_document(data, DOMAIN_LOCK)
+    if not pins:
+        raise MillScriptInventoryError("expected a nonempty domain lock")
+    return pins
+
+
+def domain_sources(root: Path) -> set[str]:
+    """Keep locked modules subject to the ownership, ignore and quality rules."""
+    pins = parse_domain_lock((root / DOMAIN_LOCK).read_bytes())
+    paths: set[str] = set()
+    for repo, pin in pins.items():
+        modules = domain_module_paths(pin)
+        if not modules or paths.intersection(modules):
+            raise MillScriptInventoryError(f"empty or repeated source ownership in {repo}")
+        paths.update(modules)
+    return paths
+
+
+def _reviewed_tables(loaded: Mapping[str, object]) -> tuple[Sequence[Mapping], dict, Sequence[str]]:
+    families = loaded["mill_families"]
+    history = loaded["historical_generator_policy"]
+    patterns = loaded["match_patterns"]
+    if not isinstance(families, (list, tuple)):
+        raise MillScriptInventoryError("mill_families must be an array")
+    if not isinstance(history, dict):
+        raise MillScriptInventoryError("historical_generator_policy must be an object")
+    if not isinstance(patterns, (list, tuple)):
+        raise MillScriptInventoryError("match_patterns must be an array")
+    return families, history, patterns
+
+
 def check_inventory(
     root: Path | None = None,
     inventory: Mapping[str, object] | None = None,
@@ -357,9 +405,12 @@ def check_inventory(
     repo = root or REPO_ROOT
     loaded = dict(inventory) if inventory is not None else load_inventory()
     listed = tracked if tracked is not None else tracked_paths(repo)
+    if DOMAIN_LOCK in listed:
+        listed = sorted(set(listed) | domain_sources(repo))
+    families, history, patterns = _reviewed_tables(loaded)
     unclassified = unclassified_paths(listed, loaded)
     production = (production_script_paths(loaded)
-                  | production_family_paths(loaded["mill_families"], listed)
+                  | production_family_paths(families, listed)
                   | production_inventory_paths(listed))
     policy = loaded["quality_policy"]
     if not isinstance(policy, Mapping):
@@ -374,14 +425,14 @@ def check_inventory(
     qlty_hits = patterns_hitting(qlty_rules, production)
     report = {
         "unclassified": unclassified,
-        "archive_provenance_mismatch": not _schema.archive_provenance_matches(loaded["historical_generator_policy"]),
+        "archive_provenance_mismatch": not _schema.archive_provenance_matches(history),
         "gitignore_hits_on_production": gitignore_hits,
         "qlty_hits_on_production": qlty_hits,
         "gitignore_hits_on_retained_experiments": _gitignore_hits(retained & ignored, matches),
         "qlty_hits_on_retained_experiments": patterns_hitting(qlty_rules, retained),
-        "unmatched_archived_paths": uncovered_paths(loaded["match_patterns"], archived),
+        "unmatched_archived_paths": uncovered_paths(patterns, archived),
         "missing_or_invalid_family_owners": family_owner_findings(
-            loaded["mill_families"], expected_family_owners(archived, listed)
+            families, expected_family_owners(archived, listed)
         ),
         **_policy_findings(policy, gitignore_rules, qlty_rules),
         "uncovered_gitignore_archived_paths": tuple(sorted(archived - ignored)),

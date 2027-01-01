@@ -149,7 +149,7 @@ class CiShardTests(unittest.TestCase):
             sanitized.insert(0, scripts_entry)
 
         with mock.patch.object(sys, "path", sanitized):
-            result = ci_shard_tests.run_selected_modules(["test_amc"], coverage=False)
+            result = ci_shard_tests.run_selected_modules(["test_model_channel_json"], coverage=False)
 
         self.assertEqual(result, 0)
 

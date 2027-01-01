@@ -4,6 +4,11 @@
 > Guard: `pipelines/mill_script_inventory.py`
 > Issue: [rmems/synthetic-factory#211](https://github.com/rmems/synthetic-factory/issues/211) step 5 / Linear RM-1341
 
+The [domain source lock](../config/domain-sources.json) lists the external
+modules that still use these production paths. The inventory checks those
+paths even in a core-only checkout. [Assemble the domain packages](domain-sources.md)
+to run their tests and check the exact sources for archived imports.
+
 ## 1. What this table is
 
 A mill *generator* is a one-shot leftover-round script (`*_mill.py`,

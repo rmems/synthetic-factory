@@ -6,20 +6,20 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
-import shutil
 import json
-import tempfile
-from unittest.mock import patch
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 PIPELINES = REPO / "pipelines"
 if str(PIPELINES) not in sys.path:
     sys.path.insert(0, str(PIPELINES))
 
-import mill_script_inventory as msi  # noqa: E402
+import mill_script_inventory as msi
 
 
 def _git_ignored(path: str) -> bool:
@@ -92,7 +92,7 @@ class Completeness(unittest.TestCase):
         self.assertEqual(missing, ())
 
     def test_every_inventory_script_is_tracked_and_has_an_owner(self):
-        tracked = frozenset(self.tracked)
+        tracked = frozenset(self.tracked) | msi.domain_sources(REPO)
         for row in self.inventory["scripts"]:
             with self.subTest(path=row["path"]):
                 self.assertIn(row["path"], tracked)
@@ -102,11 +102,13 @@ class Completeness(unittest.TestCase):
                 self.assertEqual(row["quality_scope"], expected)
 
     def test_mill_family_owners_exist_on_main(self):
+        external = msi.domain_sources(REPO)
         for row in self.inventory["mill_families"]:
             with self.subTest(family=row["family"]):
                 self.assertEqual(row["classification"], "production")
                 owner = REPO / row["owner"]
-                self.assertTrue(owner.exists(), row["owner"])
+                if f"{row['owner']}/__init__.py" not in external:
+                    self.assertTrue((owner / "__init__.py").is_file(), row["owner"])
 
     def test_historical_examples_match_the_guard_patterns(self):
         examples = self.inventory["historical_generator_policy"]["example_paths"]
