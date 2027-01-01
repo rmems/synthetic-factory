@@ -36,16 +36,48 @@ def _matches_failure(line: str, case: Mapping[str, Any], timed_out: str) -> bool
     return check["kind"] == "file_sha256" and line == f"{prefix} content differs"
 
 
-def _ordered_failures(cases: list, timed_out: str, failures: list[str]) -> bool:
-    """A suite emits at most one failure per case, in declaration order."""
-    timeout = workspace_suites.timeout_line(timed_out)
-    if failures.count(timeout) != 1:
-        return False
-    remaining = iter(cases)
-    for failure in failures:
-        if not any(_matches_failure(failure, case, timed_out) for case in remaining):
-            return False
-    return True
+def _failure_messages(case: Mapping[str, Any], timed_out: str) -> tuple[str, ...]:
+    if case["id"] == timed_out:
+        return (workspace_suites.timeout_line(timed_out),)
+    check = case["check"]
+    prefix = f"FAIL {case['id']}: {check['path']}"
+    messages = [f"{prefix} does not exist"]
+    if check["kind"] == "file_contains":
+        messages.append(f"{prefix} lacks {check['text']!r}")
+    elif check["kind"] == "file_not_contains":
+        messages.append(f"{prefix} still contains {check['text']!r}")
+    elif check["kind"] == "file_sha256":
+        messages.append(f"{prefix} content differs")
+    return tuple(messages)
+
+
+def _failure_counts(cases: list, timed_out: str, text: str) -> set[int]:
+    """Count valid full failure messages, consuming one LF between messages."""
+    states = {(0, 0, 0)}
+    for case in cases:
+        following = set(states)
+        is_timeout = case["id"] == timed_out
+        messages = _failure_messages(case, timed_out)
+        for position, count, timed in states:
+            for message in messages:
+                if not text.startswith(message, position):
+                    continue
+                end = position + len(message)
+                if end != len(text) and (text[end] != "\n" or end + 1 == len(text)):
+                    continue
+                following.add(
+                    (len(text) if end == len(text) else end + 1, count + 1, timed + is_timeout)
+                )
+        states = following
+    return {
+        count for position, count, timed in states if position == len(text) and timed == 1
+    }
+
+
+def _ordered_failures(cases: list, timed_out: str, failures: list[str] | str) -> bool:
+    """A suite emits at most one full failure message per case, in declaration order."""
+    text = failures if isinstance(failures, str) else "\n".join(failures)
+    return bool(_failure_counts(cases, timed_out, text))
 
 
 class ObservationChecks:
@@ -112,13 +144,18 @@ class ObservationChecks:
             expected = workspace.unknown_suite(suite, suites)
             _require(text == expected, "unknown suite observation", n)
             return
-        header, *failures = text.split("\n")
-        failed = len(failures)
+        header, separator, failures = text.partition("\n")
         cases = suites[suite]["cases"]
         total = len(cases)
-        _require(_ordered_failures(cases, case, failures), "timeout observation", n)
+        counts = _failure_counts(cases, case, failures if separator else "")
+        _require(bool(counts), "timeout observation", n)
         _require(
-            header == workspace.suite_header(suite, total - failed, failed), "suite observation", n
+            any(
+                header == workspace.suite_header(suite, total - failed, failed)
+                for failed in counts
+            ),
+            "suite observation",
+            n,
         )
 
     def _spawn(self, args: Mapping[str, Any]) -> str:

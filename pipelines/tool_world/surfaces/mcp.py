@@ -21,7 +21,7 @@ from .. import schema_lite
 from .. import vocabulary as cv
 from .._contract import bind_import_twin
 from .base import Surface, ToolSpec, canonical_text
-from .mcp_servers import Server, behave, check_server_spec
+from .mcp_servers import Server, behave, check_server_spec, render_value
 
 __all__ = [
     "TOOLS_CHANGED",
@@ -164,7 +164,7 @@ def _render_prompt(template: str, arguments: Mapping[str, Any]) -> str | None:
     parts: list[str] = []
     offset = size = 0
     for match in re.finditer(r"\{\{([^{}]+)\}\}", template):
-        value = str(arguments.get(match[1], match[0]))
+        value = render_value(arguments.get(match[1], match[0]))
         size += match.start() - offset + len(value)
         if size > cv.MAX_OBSERVATION_CHARS:
             return None

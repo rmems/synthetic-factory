@@ -130,8 +130,10 @@ class McpStateTests(unittest.TestCase):
         )
         call("get", {"key": "absent"}, "nothing stored under 'absent'", True)
         call("set", {"key": {"z": 1}, "value": "x"}, "stored {'z': 1}")
-        call("get", {"key": "absent"}, "unknown", True)
-        self.assertIsNone(
+        call("get", {"key": "absent"}, "nothing stored under 'absent'", True)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": "absent"}, "unknown", True)
+        self.assertFalse(
             checker.predicate("server_value", {"server": "demo", "key": "absent", "value": "v"})
         )
         call("set", {"key": "known", "value": "v"}, "stored known")
@@ -172,12 +174,20 @@ class McpStateTests(unittest.TestCase):
         call_tool(
             "set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other", checker.requests + 1
         )
-        self.assertEqual(checker.servers["demo"].store, {"a": "v"})
+        self.assertEqual(
+            checker.servers["demo"].store, {"a": "v", "other": "{'a': 2, 'z': 1}"}
+        )
         self.assertTrue(
             checker.predicate("server_value", {"server": "demo", "key": "a", "value": "v"})
         )
-        self.assertIsNone(
+        self.assertFalse(
             checker.predicate("server_value", {"server": "demo", "key": "other", "value": "v"})
+        )
+        self.assertTrue(
+            checker.predicate(
+                "server_value",
+                {"server": "demo", "key": "other", "value": "{'a': 2, 'z': 1}"},
+            )
         )
         self.assertFalse(
             checker.predicate("server_value", {"server": "missing", "key": "a", "value": "v"})
@@ -193,6 +203,140 @@ class McpStateTests(unittest.TestCase):
             checker.servers["demo"], mcp.FAULT_SERVER_RESTART, "", checker.requests + 1
         )
         self.assertEqual(checker.servers["demo"].store, {})
+
+    def test_write_receipts_retain_unrelated_known_state_and_reject_wrong_replies(self):
+        schema = {"type": "object", "properties": {}, "additionalProperties": True}
+        tools = [
+            {"name": name, "inputSchema": schema, "behavior": {"kind": kind}}
+            for name, kind in (("set", "set"), ("get", "get"))
+        ]
+        checker = McpChecks({"demo": {"name": "demo", "tools": tools}})
+        server = checker.servers["demo"]
+        server.initialized = True
+
+        def call(tool, arguments, message, failed=False):
+            request = {
+                "server": "demo",
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            }
+            step = checker.requests + 1
+            checker.check(request, None, canonical_text(mcp.tool_result(step, message, failed)), step)
+
+        call("set", {"key": "known", "value": "v"}, "stored known")
+        call("set", {"key": {"z": 1, "a": 2}, "value": "x"}, "stored {'z': 1, 'a': 2}")
+        call("get", {"key": "known"}, "v")
+        self.assertEqual(server.store["known"], "v")
+        self.assertTrue(
+            checker.predicate("server_value", {"server": "demo", "key": "known", "value": "v"})
+        )
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": "known"}, "fabricated")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("set", {"key": 7, "value": "x"}, "stored 7", True)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("set", {"key": 7, "value": "x"}, "stored 8")
+        call("set", {"key": 7, "value": "x"}, "stored 7")
+        call("get", {"key": 7}, "x")
+
+    def test_compound_value_readback_accepts_compatible_renderings_only(self):
+        schema = {"type": "object", "properties": {}, "additionalProperties": True}
+        tools = [
+            {"name": "set", "inputSchema": schema, "behavior": {"kind": "set"}},
+            {"name": "get", "inputSchema": schema, "behavior": {"kind": "get"}},
+        ]
+        checker = McpChecks({"demo": {"name": "demo", "tools": tools}})
+        checker.servers["demo"].initialized = True
+
+        def call(tool, arguments, message, failed=False):
+            request = {
+                "server": "demo",
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            }
+            step = checker.requests + 1
+            checker.check(request, None, canonical_text(mcp.tool_result(step, message, failed)), step)
+
+        call("set", {"key": "other", "value": {"z": 1, "a": 2}}, "stored other")
+        call("get", {"key": "other"}, "{'z': 1, 'a': 2}")
+        call("get", {"key": "other"}, "{'a': 2, 'z': 1}")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": "other"}, "{'a': 2, 'z': 9}")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": "other"}, "v", True)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            call("get", {"key": "absent"}, "invented", True)
+        call("get", {"key": "absent"}, "nothing stored under 'absent'", True)
+
+    def test_object_key_lookup_and_prompt_round_trip_through_saved_key_order(self):
+        from tool_world.surfaces.mcp_servers import Server, lookup_result
+
+        schema = {"type": "object", "properties": {}, "additionalProperties": True}
+        tools = [
+            {"name": "lookup", "inputSchema": schema,
+             "behavior": {"kind": "lookup", "key_arg": "key",
+                          "table": {"{'a': 1, 'z': 2}": "hit"}}},
+        ]
+        specs = {
+            "demo": {
+                "name": "demo",
+                "tools": tools,
+                "prompts": [{"name": "p", "text": "Value: {{value}}"}],
+            }
+        }
+        checker = McpChecks(specs)
+        checker.servers["demo"].initialized = True
+        live = Server(specs["demo"])
+        live.initialized = True
+        arguments = {"key": {"z": 2, "a": 1}}
+        message, failed = lookup_result(tools[0]["behavior"], arguments)
+        self.assertEqual((message, failed), ("hit", False))
+        params = {"name": "lookup", "arguments": arguments}
+        request = {"server": "demo", "method": "tools/call", "params": params}
+        saved = json.loads(json.dumps(request, sort_keys=True))
+        checker.check(saved, None, canonical_text(mcp.tool_result(1, message, failed)), 1)
+        miss_message, miss_failed = lookup_result(
+            tools[0]["behavior"], {"key": {"z": 2, "a": 3}}
+        )
+        self.assertTrue(miss_failed)
+        request = {
+            "server": "demo",
+            "method": "tools/call",
+            "params": {"name": "lookup", "arguments": {"key": {"z": 2, "a": 3}}},
+        }
+        saved = json.loads(json.dumps(request, sort_keys=True))
+        checker.check(saved, None, canonical_text(mcp.tool_result(2, miss_message, miss_failed)), 2)
+        wrong = {
+            "server": "demo",
+            "method": "tools/call",
+            "params": {"name": "lookup", "arguments": {"key": {"z": 2, "a": 1}}},
+        }
+        wrong_key = "{'a': 1, 'z': 2}"
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checker.check(
+                json.loads(json.dumps(wrong, sort_keys=True)),
+                None,
+                canonical_text(mcp.tool_result(3, f"no entry for {wrong_key!r}", True)),
+                3,
+            )
+        prompt_args = {"value": {"z": 2, "a": 1}}
+        replies = mcp.DeclarationReplies(4)
+        prompt_request = {
+            "server": "demo",
+            "method": "prompts/get",
+            "params": {"name": "p", "arguments": prompt_args},
+        }
+        expected = replies.response(live, prompt_request, None)
+        saved_prompt = json.loads(json.dumps(prompt_request, sort_keys=True))
+        checker.check(saved_prompt, None, canonical_text(expected), 4)
+        legacy = json.loads(json.dumps(expected))
+        legacy["id"] = 5
+        legacy["result"]["messages"][0]["content"]["text"] = "Value: {'z': 2, 'a': 1}"
+        checker.check(saved_prompt, None, canonical_text(legacy), 5)
+        legacy["id"] = 6
+        legacy["result"]["messages"][0]["content"]["text"] = "Value: {'z': 2, 'a': 9}"
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            checker.check(saved_prompt, None, canonical_text(legacy), 6)
 
 
 if __name__ == "__main__":

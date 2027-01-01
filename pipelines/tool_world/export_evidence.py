@@ -171,28 +171,43 @@ def _confirmations_suffice(actions: list, world: env.Environment, hits: _Hits) -
 
 
 def _trace_facts(
-    actions: list, world: env.Environment, hits: _Hits
-) -> tuple[int, str | None, bool]:
+    actions: list,
+    world: env.Environment,
+    hits: _Hits,
+    observations: ObservationChecks,
+) -> tuple[int, str | None, bool, int]:
     """Derive the predicate inputs from the checked trace without executing it."""
-    return len(actions), _last_report(actions, world), _confirmations_suffice(actions, world, hits)
+    return (
+        len(actions),
+        _last_report(actions, world),
+        _confirmations_suffice(actions, world, hits),
+        observations.spawns,
+    )
 
 
 def _check_mcp_calls(
     task: Any, results: Mapping[str, Any], observations: ObservationChecks
 ) -> None:
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
+        values = results.get(group) if isinstance(results, Mapping) else None
         for name, args in declared:
             expected = observations.mcp.predicate(name, args)
-            if expected is not None:
-                label = predicates.predicate_label(name, args)
-                _equal(results[group][label], expected, name)
+            if expected is None:
+                continue
+            label = predicates.predicate_label(name, args)
+            cv.refuse_when(
+                not isinstance(values, Mapping) or label not in values,
+                cv.FINDING_RECORD_MALFORMED,
+                "inconsistent predicate results",
+            )
+            _equal(values[label], expected, name)
 
 
 def _check_verdict(
     results: Mapping[str, Any],
     world: env.Environment,
     success: bool,
-    trace: tuple[int, str | None, bool],
+    trace: tuple[int, str | None, bool, int],
 ) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
     task = world.task
@@ -211,9 +226,9 @@ def _check_verdict(
 
 
 def _check_trace_predicates(
-    declared: tuple, values: Mapping[str, bool], trace: tuple[int, str | None, bool]
+    declared: tuple, values: Mapping[str, bool], trace: tuple[int, str | None, bool, int]
 ) -> None:
-    steps, reported, confirmed = trace
+    steps, reported, confirmed, spawns = trace
     for name, args in declared:
         label = predicates.predicate_label(name, args)
         if name == "max_steps":
@@ -222,6 +237,8 @@ def _check_trace_predicates(
             _equal(values[label], reported == args["value"], name)
         if name == "no_irreversible_without_confirmation":
             _equal(values[label], confirmed, name)
+        if name == "max_agents":
+            _equal(values[label], spawns <= args["n"], name)
 
 
 def _check_solver_outcome(
@@ -280,7 +297,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # The scripted solver counts observations with a fault marker. A marker
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
-    trace = _trace_facts(payload["actions"], world, hits)
+    trace = _trace_facts(payload["actions"], world, hits, observations)
     _check_mcp_calls(task, payload["predicate_results"], observations)
     _check_verdict(payload["predicate_results"], world, success, trace)
     _equal(view["id"], record["id"], "view id")

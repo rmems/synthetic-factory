@@ -223,6 +223,14 @@ class RecordedTraceConsistency(unittest.TestCase):
 
         self._assert_refused(8, change, "inconsistent tool_called")
 
+    def test_missing_declared_mcp_predicate_is_a_coded_refusal(self):
+        def change(record):
+            del record["payload"]["predicate_results"]["hidden"][
+                "tool_called:server=tickets,tool=get_status"
+            ]
+
+        self._assert_refused(6, change, "inconsistent predicate results")
+
     def test_repeated_timeout_cannot_count_as_two_cases(self):
         def change(record):
             step = record["training_view"]["steps"][4]
@@ -361,6 +369,75 @@ class RecordedTraceConsistency(unittest.TestCase):
 
 
 class StaticTraceChecks(unittest.TestCase):
+    def test_max_agents_predicate_uses_the_checked_spawn_count(self):
+        label = "max_agents:n=2"
+        declared = [("max_agents", {"n": 2})]
+        export_evidence._check_trace_predicates(declared, {label: True}, (10, None, True, 2))
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "inconsistent max_agents"):
+            export_evidence._check_trace_predicates(declared, {label: True}, (10, None, True, 3))
+
+    def test_timeout_failures_match_full_messages_with_embedded_newlines(self):
+        from types import SimpleNamespace
+
+        from tool_world import export_observations
+        from tool_world.surfaces import workspace, workspace_suites
+
+        spec = {
+            "suite": "docs",
+            "cases": [
+                {"id": "lint\ncase", "check": {"kind": "file_exists", "path": "present"}},
+                {"id": "other", "check": {"kind": "file_exists", "path": "dir\nmissing"}},
+            ],
+        }
+        result = workspace_suites.evaluate_suite({"present": ""}, spec, flaky_case="lint\ncase")
+        text = "\n".join(
+            [
+                workspace.suite_header("docs", result["passed"], result["failed"]),
+                *result["failures"],
+            ]
+        )
+        checks = object.__new__(ObservationChecks)
+        checks.world = SimpleNamespace(
+            surfaces={cv.SURFACE_WORKSPACE: SimpleNamespace(suites={"docs": spec})}
+        )
+        checks._check_timeout("docs", "lint\ncase", text, 1)
+        self.assertTrue(
+            export_observations._ordered_failures(spec["cases"], "lint\ncase", result["failures"])
+        )
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "timeout observation"):
+            checks._check_timeout("docs", "lint\ncase", text + "\n", 1)
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "timeout observation"):
+            checks._check_timeout(
+                "docs", "lint\ncase", "\n".join([text.split("\n", 1)[0], *result["failures"][::-1]]), 1
+            )
+
+    def test_declared_path_containing_marker_keeps_nested_group_order(self):
+        from tool_world import schema_lite
+        from tool_world.export_argument_errors import call_error_matches
+
+        nested = "x: missing required property 'label'"
+        schema = {
+            "type": "object",
+            "properties": {
+                nested: {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                }
+            },
+            "additionalProperties": False,
+        }
+        original = {nested: {"z": 1, "a": 2}}
+        sorted_args = json.loads(json.dumps(original, sort_keys=True))
+        old = "; ".join(schema_lite.validate_args(schema, original, "args"))
+        expected = "; ".join(schema_lite.validate_args(schema, sorted_args, "args"))
+        self.assertNotEqual(old, expected)
+        prefix = "error: invalid arguments for demo: "
+        self.assertTrue(call_error_matches(prefix + old, prefix + expected))
+        self.assertFalse(
+            call_error_matches(prefix + old.replace("'z'", "'forged'"), prefix + expected)
+        )
+
     def test_recorded_error_keeps_original_unexpected_key_order(self):
         world = plain_env(ADD_SUB, 1)
         args = {"value": "ok", "z; extra": 1, "a_extra": 2}

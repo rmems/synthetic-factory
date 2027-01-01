@@ -36,12 +36,15 @@ def _marker_at(message: str, index: int) -> str:
 
 def _property_path(finding: str) -> str:
     """Only complete unexpected-property findings can be reordered."""
+    path = ""
     for index in range(len(finding)):
         marker = _marker_at(finding, index)
-        if marker:
-            end = _quoted_end(finding, index + len(marker))
-            return finding[:index] if marker == _UNEXPECTED and end == len(finding) else ""
-    return ""
+        if not marker or marker != _UNEXPECTED:
+            continue
+        end = _quoted_end(finding, index + len(marker))
+        if end == len(finding):
+            path = finding[:index]
+    return path
 
 
 def _findings(message: str) -> list[str]:
@@ -94,7 +97,7 @@ def reply_matches(text: str, expected: dict[str, Any]) -> bool:
         return False
     try:
         actual = load_strict_json(text)["error"]["message"]
-    except ValueError, TypeError, KeyError, RecursionError:
+    except (ValueError, TypeError, KeyError, RecursionError):
         return False
     if not isinstance(actual, str) or not actual.startswith(prefix):
         return False
