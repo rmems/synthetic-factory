@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Mapping
+from itertools import permutations, product
 from typing import Any
 
 from . import vocabulary as cv
@@ -63,27 +64,60 @@ def _replace(text: str, token: str, value: str) -> str | None:
     return text.replace(token, value)
 
 
+def _repr_renderings(value: Any, limit: int) -> set[str]:
+    if isinstance(value, Mapping):
+        rows: set[str] = set()
+        for order in permutations(sorted(value)):
+            choices = [_repr_renderings(value[key], limit) for key in order]
+            for items in product(*choices):
+                pairs = [f"{key!r}: {item}" for key, item in zip(order, items, strict=True)]
+                rows.add("{" + ", ".join(pairs) + "}")
+                if len(rows) > limit:
+                    return {render_value(value)}
+        return rows
+    if isinstance(value, list):
+        rows = set()
+        choices = [_repr_renderings(item, limit) for item in value]
+        for items in product(*choices):
+            rows.add("[" + ", ".join(items) + "]")
+            if len(rows) > limit:
+                return {render_value(value)}
+        return rows
+    return {repr(value)}
+
+
+def _value_renderings(value: Any, limit: int = 64) -> tuple[str, ...]:
+    if isinstance(value, (Mapping, list)):
+        return tuple(sorted(_repr_renderings(value, limit)))
+    return (str(value),)
+
+
 def _successive(template: str, arguments: Mapping[str, Any], target: str) -> bool:
     """Find a witness for the historical sequence of whole-string replacements.
 
     Keys absent initially can be applied first as no-ops if left unused.
     Never expand an over-budget intermediate or accept an incomplete search.
     """
-    tokens = {"{{" + key + "}}": render_value(value) for key, value in arguments.items()}
+    tokens = {"{{" + key + "}}": _value_renderings(value) for key, value in arguments.items()}
     required = {token for token in tokens if token in template}
-    stack = [(template, frozenset(tokens))]
+    stack: list[tuple[str, frozenset[str], dict[str, str]]] = [
+        (template, frozenset(tokens), {})
+    ]
     budget = _MAX_TRANSITIONS
     while stack:
-        text, remaining = stack.pop()
+        text, remaining, chosen = stack.pop()
         if text == target and not any(t in text for t in required & remaining):
             return True
         for token in sorted(remaining, reverse=True):
-            budget -= 1
-            if budget < 0:
-                return False
-            updated = _replace(text, token, tokens[token])
-            if updated is not None:
-                stack.append((updated, remaining - {token}))
+            options = (chosen[token],) if token in chosen else tokens[token]
+            for rendered in options:
+                budget -= 1
+                if budget < 0:
+                    return False
+                updated = _replace(text, token, rendered)
+                if updated is not None:
+                    next_chosen = chosen if token in chosen else {**chosen, token: rendered}
+                    stack.append((updated, remaining - {token}, next_chosen))
     return False
 
 
@@ -122,7 +156,7 @@ def legacy_prompt_matches(
         return False
     try:
         rendered = load_strict_json(text)["result"]["messages"][0]["content"]["text"]
-    except ValueError, RecursionError, TypeError, KeyError, IndexError:
+    except (ValueError, RecursionError, TypeError, KeyError, IndexError):
         return False
     if not isinstance(rendered, str) or not _matches(
         row["text"], params.get("arguments", {}), rendered

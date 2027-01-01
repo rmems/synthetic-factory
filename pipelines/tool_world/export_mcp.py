@@ -26,7 +26,7 @@ def _tool_result(text: str, request_id: int) -> tuple[str, bool] | None:
         result = load_strict_json(text)["result"]
         message = result["content"][0]["text"]
         is_error = result["isError"]
-    except ValueError, RecursionError, TypeError, KeyError, IndexError:
+    except (ValueError, RecursionError, TypeError, KeyError, IndexError):
         return None
     if not isinstance(message, str) or not isinstance(is_error, bool):
         return None
@@ -46,7 +46,7 @@ def _literal_text_after(message: str, prefix: str) -> str | None:
         return None
     try:
         parsed = ast.literal_eval(message[len(prefix) :])
-    except ValueError, SyntaxError, TypeError, MemoryError, RecursionError:
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
         return None
     return parsed if isinstance(parsed, str) and prefix + repr(parsed) == message else None
 
@@ -194,16 +194,14 @@ class McpChecks:
             return None
         message, is_error = parsed
         raw_key = arguments.get(behavior.get("key_arg", "key"))
-        expected, failed = lookup_result(behavior, arguments)
-        if is_error != failed:
-            return None
-        if message == expected:
-            return failed
-        if failed:
+        table = behavior.get("table", {})
+        if is_error:
             candidate = _literal_text_after(message, "no entry for ")
-            if candidate is not None and is_rendering_of(candidate, raw_key):
-                return True
-        return None
+            if candidate is None or not is_rendering_of(candidate, raw_key):
+                return None
+            return None if candidate in table else True
+        expected, failed = lookup_result(behavior, arguments)
+        return False if not failed and message == expected else None
 
     def _stateful_result(
         self, server: Server, behavior: Mapping[str, Any], arguments: Mapping[str, Any], text: str

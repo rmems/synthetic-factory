@@ -92,8 +92,11 @@ are checked for path, count, prefix length and marker or the missing-file
 error. Static checks cannot verify arbitrary page changes or worker effects.
 
 The exporter instantiates the pinned declarations without
-stepping the environment. It refuses truncated observations because the
-full text cannot be checked. The exporter checks the syntax of
+stepping the environment. It refuses observations truncated by the
+output-length bound, where the recorded event has `truncated: true` and
+the full text needed for the digest is unavailable; bounded
+`truncated_output` reads remain structurally checked as described above. The
+exporter checks the syntax of
 `final_state_digest` and checks predicates derivable from the trace and MCP
 receipts. Verify mutable state and other predicates separately with
 `python pipelines/tool_world_cli.py replay tests/fixtures/tool-world-run --json`

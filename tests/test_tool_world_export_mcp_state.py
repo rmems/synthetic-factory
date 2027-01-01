@@ -337,13 +337,12 @@ class McpStateTests(unittest.TestCase):
                 3,
             )
         alternate = "{'z': 2, 'a': 1}"
-        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
-            checker.check(
-                wrong,
-                None,
-                canonical_text(mcp.tool_result(4, f"no entry for {alternate!r}", True)),
-                4,
-            )
+        checker.check(
+            wrong,
+            None,
+            canonical_text(mcp.tool_result(4, f"no entry for {alternate!r}", True)),
+            4,
+        )
 
     def test_saved_prompt_accepts_only_matching_object_content(self):
         spec = {"name": "demo", "prompts": [{"name": "p", "text": "Value: {{value}}"}]}
@@ -501,6 +500,15 @@ class HistoricalReceipts(unittest.TestCase):
             self.prompt(args, "invented")
         with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
             self.prompt(args, "ready", wrong_id=True)
+
+    def test_successive_substitutions_preserve_legacy_object_key_order(self):
+        args = {"first": "{{second}}", "second": {"z": 2, "a": 1}}
+        self.prompt(args, "{'a': 1, 'z': 2}")
+        self.prompt(args, "{'z': 2, 'a': 1}")
+        with self.assertRaisesRegex(cv.ToolWorldRefusal, "MCP"):
+            self.prompt(args, "{'z': 2, 'a': 9}")
+        repeated = {"first": "{{second}}", "second": {"z": 2, "a": 1}}
+        self.prompt(repeated, "{'z': 2, 'a': 1}")
 
     def test_expansion_and_search_limits_fail_closed(self):
         from tool_world.export_mcp_legacy import _successive
