@@ -1,0 +1,300 @@
+{
+  "synth-agent-safety": {
+    "commit": "eb9f88473b65e53979a3b8dab3b3aaccfa50c247",
+    "sha256": "45dd503ae46cf631d7f522df77f2fd7caa8ffcbabeae6a0751f652e3d4fbed8a",
+    "modules": {
+      "azr": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"],
+      "lrd": ["__init__", "_contract", "catalog", "catalog_extract", "cli", "generate"],
+      "saf": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "ssr": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"]
+    },
+    "tests": [
+      "test_azr",
+      "test_azr_public_branches",
+      "test_lrd",
+      "test_saf",
+      "test_saf_public_branches",
+      "test_ssr",
+      "test_ssr_catalog_refusals",
+      "test_ssr_extract_branches"
+    ]
+  },
+  "synth-computer-use": {
+    "commit": "74540e306001e338476260ad210647c445a52b52",
+    "sha256": "857d4015530cbe9f1ca8fd61df04d293cf28a6c3ac1ebf3229ce8fbb023cf2f8",
+    "modules": {
+      "brw": ["__init__", "_contract", "catalog", "cli", "generate"]
+    },
+    "tests": ["test_brw", "test_brw_cli_paths", "test_brw_exact_int_lookups", "test_brw_r212", "test_brw_r383", "test_brw_r395_extra"]
+  },
+  "synth-context": {
+    "commit": "416cdc6161039baa2f0c1c5dd1a09e3bc9c6575d",
+    "sha256": "10e1986c07ccf53acfa9f6134f01d050638a9c50ea4964637603778e0fccef40",
+    "modules": {
+      "amc": ["__init__", "catalog"]
+    },
+    "tests": ["test_amc"]
+  },
+  "synth-data-engineering": {
+    "commit": "9bd22a8417b7776b533caa4439599c8423f6f779",
+    "sha256": "935c285d774c4efe06556416153391bf51b74f208c0314b9bf45992c8bfad1fe",
+    "modules": {
+      "cei": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "csv_mill": [
+        "__init__",
+        "_contract",
+        "catalog",
+        "catalog_extract",
+        "catalog_io",
+        "catalog_models",
+        "catalog_source",
+        "catalog_validation",
+        "cli",
+        "generate",
+        "generate_io",
+        "generate_parent",
+        "steps",
+        "steps_templates"
+      ],
+      "db": ["__init__", "check", "cli", "config", "episode", "import_twins", "notes", "plant", "plants", "plants_01", "plants_02", "plants_03", "sql"],
+      "dbm": ["__init__", "_contract", "catalog", "cli", "episode", "extract", "generate"],
+      "dpr": ["__init__", "catalog", "catalog_extract", "pairs", "sources", "vocabulary"],
+      "gql": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "ntp": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"],
+      "search": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"],
+      "sir": ["__init__", "catalog", "catalog_ast", "catalog_extract", "catalog_literals", "catalog_model", "identity", "sources", "vocabulary"]
+    },
+    "tests": [
+      "csv_import_probe",
+      "test_cei",
+      "test_cei_catalog_branches",
+      "test_cei_cli_branches",
+      "test_cei_plant_indices",
+      "test_cei_public_branches",
+      "test_csv",
+      "test_csv_catalog_validation",
+      "test_csv_close_errors",
+      "test_csv_metadata_contract",
+      "test_csv_mill_branches",
+      "test_csv_output_transaction",
+      "test_csv_parent_binding",
+      "test_csv_publication_boundaries",
+      "test_csv_regressions",
+      "test_csv_review_boundaries",
+      "test_csv_serialization_boundaries",
+      "test_csv_source_boundaries",
+      "test_csv_stage_integrity",
+      "test_db_catalog",
+      "test_db_cli",
+      "test_db_cli_loop",
+      "test_db_episode_serialization",
+      "test_db_refusals",
+      "test_dbm",
+      "test_dbm_cli_branches",
+      "test_dpr",
+      "test_gql",
+      "test_ntp",
+      "test_ntp_ast_helpers",
+      "test_ntp_catalog_refusals",
+      "test_search",
+      "test_search_catalog_ast",
+      "test_search_catalog_bind",
+      "test_sir",
+      "test_sir_branches",
+      "test_sir_catalog_integrity",
+      "test_sir_import_identity",
+      "test_sir_review_regressions",
+      "test_sir_source_syntax"
+    ]
+  },
+  "synth-eval-quality": {
+    "commit": "7eec71d3a969fb7642e56558a34f0fc258f9eb98",
+    "sha256": "9ddf7e40349bf09c5f2148cb6a7602f70759f09b1e06e072ce87f82efe1987d5",
+    "modules": {
+      "evh": [
+        "__init__",
+        "_jsonl_rows",
+        "catalog",
+        "catalog_ast",
+        "catalog_extract",
+        "identity",
+        "leftover_plants",
+        "leftover_plants_b",
+        "leftover_plants_letter",
+        "pairs",
+        "plants_extract",
+        "sources",
+        "vocabulary"
+      ],
+      "ffpc": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "lef": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "plants_extract", "sources", "vocabulary"]
+    },
+    "tests": [
+      "test_evh",
+      "test_evh_catalog_ast_branches",
+      "test_evh_literals",
+      "test_ffpc",
+      "test_ffpc_pairs_dict_unpacking",
+      "test_lef",
+      "test_lef_public_branches",
+      "test_lef_refusals"
+    ]
+  },
+  "synth-evidence": {
+    "commit": "68a39d67859501b68524662d3e58fcd58cebfc58",
+    "sha256": "6861bae2b87aa702aee61a4bd13fe3e100d377b154f2e50e8fd35419064dc1ed",
+    "modules": {
+      "rag": ["__init__", "_contract", "catalog", "cli", "generate"]
+    },
+    "tests": ["test_rag", "test_rag_public_branches"]
+  },
+  "synth-multiagent": {
+    "commit": "16242ea28426a9a7a5c1993b3e7ca44168f703f6",
+    "sha256": "622c84f727b012b1f0b3eaefbedca28611a57c0997cef8f7405c8c54e0653053",
+    "modules": {
+      "mac": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "maos": ["__init__", "_contract", "catalog", "cli", "generate"]
+    },
+    "tests": ["test_mac", "test_mac_catalog_pins", "test_maos", "test_maos_literal_resolution"]
+  },
+  "synth-ops": {
+    "commit": "23ab55d48cdd9bb8f73f320823a98545133c7fd8",
+    "sha256": "a6a83da5f5230f30c03284afc1c327b64a846e85afcdf95efbbae10b10fcf8cb",
+    "modules": {
+      "cer": ["__init__", "burst_registry", "cli", "mill_runner", "plants_r1901", "plants_r1958", "record_builder", "usage_burst_plan", "vocabulary"],
+      "cst": ["__init__", "catalog", "catalog_bind", "catalog_extract", "sources", "vocabulary"],
+      "dbc": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"],
+      "dlk": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "ewr": ["__init__", "_contract", "catalog", "catalog_ast", "cli", "generate"],
+      "gor": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"],
+      "iac": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "plants_extract", "sources", "vocabulary"],
+      "irc": ["__init__", "_contract", "catalog", "cli", "generate", "pipe_catalog"],
+      "kcl": ["__init__", "_contract", "_steps", "catalog", "cli", "episode", "generate", "notes"],
+      "obs": ["__init__", "__main__", "_contract", "catalog", "cli", "generate"],
+      "pay": ["__init__", "_contract", "archive_b_catalog", "archive_b_deferred", "archive_b_extract", "episodes", "notes", "pairs"],
+      "pkg": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "qbp": ["__init__", "_contract", "catalog", "catalog_ast", "cli", "generate", "plants"],
+      "rlb": ["__init__", "catalog"],
+      "wsr": ["__init__", "_contract", "catalog", "cli", "generate", "generate_lll"]
+    },
+    "tests": [
+      "test_cer_mill_runner",
+      "test_cer_mill_usage_burst",
+      "test_cst",
+      "test_cst_catalog_binding",
+      "test_dbc",
+      "test_dbc_catalog_extract_branches",
+      "test_dbc_public_branches",
+      "test_dlk_catalog_refusals",
+      "test_dlk_mill",
+      "test_ewr",
+      "test_ewr_cli_branches",
+      "test_gor",
+      "test_gor_catalog_helpers",
+      "test_iac",
+      "test_iac_public_branches",
+      "test_irc",
+      "test_irc_family_check",
+      "test_kcl",
+      "test_kcl_cli_branches",
+      "test_obs",
+      "test_obs_catalog_branches",
+      "test_obs_cli_branches",
+      "test_obs_public_branches",
+      "test_pay",
+      "test_pay_archive_b_literals",
+      "test_pay_contract_import_forms",
+      "test_pkg",
+      "test_pkg_spec_extraction",
+      "test_qbp",
+      "test_qbp_catalog_ast",
+      "test_qbp_cli_branches",
+      "test_rlb_branches",
+      "test_rlb_catalog",
+      "test_rlb_catalog_identity",
+      "test_wsr",
+      "test_wsr_cli_branches"
+    ]
+  },
+  "synth-planning": {
+    "commit": "fe79f1ae8bad182ac1963ab1b0f0fae8a5878e75",
+    "sha256": "e10e228c6fa7cbe3499344c7675a9b469de3506ec529d3ce9aef216fe57406d7",
+    "modules": {
+      "srl": ["__init__", "_contract", "catalog", "cli", "generate"]
+    },
+    "tests": ["test_srl"]
+  },
+  "synth-repair": {
+    "commit": "1c29b06c6fc93422399999c39fd035d1a50d4095",
+    "sha256": "7e30c31b8673314c33f8bbc958d855b8659aa60fb029bf0ee270c3f9d0d2a6d9",
+    "modules": {
+      "acm": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "code_leftover3": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "crp": ["__init__", "_contract", "catalog", "cli", "generate", "leftover3_prior", "r432", "r538", "r729", "r817", "r995", "wave_catalog"],
+      "ffd": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "flk": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "lhc": [
+        "__init__",
+        "catalog",
+        "catalog_ast",
+        "catalog_ast_assign",
+        "catalog_ast_calls",
+        "catalog_ast_literals",
+        "catalog_extract",
+        "catalog_extract_fn_pair",
+        "catalog_extract_jsonl",
+        "catalog_extract_pairs",
+        "catalog_extract_plants",
+        "identity",
+        "sources",
+        "vocabulary"
+      ],
+      "lhc_w4cl": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "sources", "vocabulary"],
+      "lll": ["__init__", "_contract", "catalog", "catalog_ast", "cli", "generate"],
+      "mdb": ["__init__", "catalog", "catalog_ast", "catalog_extract", "identity", "pairs", "sources", "vocabulary"],
+      "pbc": ["__init__", "_contract", "catalog", "cli", "generate", "mill_extract"]
+    },
+    "tests": [
+      "crp_test_support",
+      "ffd_test_support",
+      "test_acm_cli_branches",
+      "test_acm_contract_row_counts",
+      "test_acm_extract_helpers",
+      "test_code",
+      "test_code_leftover3_cli_branches",
+      "test_contract_drift",
+      "test_crp",
+      "test_crp_cli_branches",
+      "test_crp_leftover3_prior",
+      "test_crp_public_branches",
+      "test_crp_r432",
+      "test_crp_r538",
+      "test_crp_r729",
+      "test_crp_r817",
+      "test_crp_r995",
+      "test_ffd_catalog",
+      "test_ffd_cli",
+      "test_ffd_generate",
+      "test_flk",
+      "test_flk_public_branches",
+      "test_lhc",
+      "test_lhc_catalog_binding",
+      "test_lhc_w4cl",
+      "test_lll",
+      "test_lll_branches",
+      "test_mdb",
+      "test_mdb_public_branches",
+      "test_pbc_mill_usage_burst",
+      "test_pbc_refusals"
+    ]
+  },
+  "synth-tool-use": {
+    "commit": "df49b314cc29dda31226d7fe6e446d7c7f4cda39",
+    "sha256": "9b9bbbb62e5472f85cb935d116b85b5ff594a7c03739a2748c32255fe4ab415d",
+    "modules": {
+      "msd": ["__init__", "_contract", "catalog", "cli", "generate"],
+      "tup": ["__init__", "_contract", "catalog", "catalog_extract", "cli", "generate"]
+    },
+    "tests": ["test_msd", "test_msd_public_branches", "test_tup", "test_tup_cli_branches", "test_tup_public_branches"]
+  }
+}

@@ -262,8 +262,10 @@ Leftover-round mill scripts (`*_mill.py` under `experiments/` on
 `origin/legacy-mill-lane`) produced mill-mix records in the 2026-08-19 agentic
 run. They are retained historical generators, not production CLIs. Main keeps
 the mill *detectors* (`pipelines/leftover_mill.py`, `pipelines/mill_family.py`,
-`pipelines/compose_mill.py`) and cleaned mill-family packages that AST-extract
-catalogs without vendoring those scripts. Classification, the unclassified-file
+`pipelines/compose_mill.py`), the historical catalogs and the shared runtime.
+Eleven Synth repositories own 49 Python packages and their tests. To use
+their original import paths and CLIs in a fresh checkout, follow the
+[domain setup and replay guide](docs/domain-sources.md). Classification, the unclassified-file
 guard, and quality-scope globs live in `config/MILL-SCRIPT-INVENTORY.json`
 ([docs/mill-script-inventory.md](docs/mill-script-inventory.md)).
 

@@ -347,6 +347,30 @@ def production_inventory_paths(tracked: Sequence[str]) -> frozenset[str]:
     return frozenset(path for path in tracked if path_matches(path, "pipelines/mill_script_inventory*.py"))
 
 
+DOMAIN_LOCK = "config/domain-sources.json"
+
+
+def domain_module_paths(pin: Mapping) -> set[str]:
+    """Expand a domain lock entry into its original source and test paths."""
+    return {f"tests/{module}.py" for module in pin["tests"]} | {
+        f"pipelines/{package}/{module}.py"
+        for package, modules in pin["modules"].items()
+        for module in modules
+    }
+
+
+def domain_sources(root: Path) -> set[str]:
+    """Keep locked modules subject to the ownership, ignore and quality rules."""
+    pins = json.loads((root / DOMAIN_LOCK).read_bytes())
+    paths = set()
+    for repo, pin in pins.items():
+        modules = domain_module_paths(pin)
+        if not modules or paths.intersection(modules):
+            raise MillScriptInventoryError(f"empty or repeated source ownership in {repo}")
+        paths.update(modules)
+    return paths
+
+
 def check_inventory(
     root: Path | None = None,
     inventory: Mapping[str, object] | None = None,
@@ -357,6 +381,8 @@ def check_inventory(
     repo = root or REPO_ROOT
     loaded = dict(inventory) if inventory is not None else load_inventory()
     listed = tracked if tracked is not None else tracked_paths(repo)
+    if DOMAIN_LOCK in listed:
+        listed = sorted(set(listed) | domain_sources(repo))
     unclassified = unclassified_paths(listed, loaded)
     production = (production_script_paths(loaded)
                   | production_family_paths(loaded["mill_families"], listed)
