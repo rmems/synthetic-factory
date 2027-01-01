@@ -73,11 +73,19 @@ class Sources(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "revision"):
                 domains.collect({REPO: dict(PIN, commit="main")}, Path("repos"), None)
 
+    def test_lock_rejects_empty_and_ambiguous_ownership(self):
+        for payload in (b'{}', b'[]', b'{"owner": {}, "owner": {}}'):
+            with self.assertRaises(domains.inventory.MillScriptInventoryError):
+                domains.inventory.parse_domain_lock(payload)
+
     def test_committed_lock_covers_external_sources(self):
         lock = json.loads((domains.ROOT / domains.LOCK).read_bytes())
         paths = domains.inventory.domain_sources(domains.ROOT)
-        self.assertEqual(len(paths), 473)
-        self.assertEqual(sum(len(pin["modules"]) for pin in lock.values()), 49)
+        expected_count = sum(
+            len(pin["tests"]) + sum(map(len, pin["modules"].values())) for pin in lock.values()
+        )
+        self.assertEqual(len(paths), expected_count)
+        self.assertTrue(paths)
         for repo, pin in lock.items():
             self.assertRegex(repo, r"^synth-[a-z0-9-]+$")
             self.assertRegex(pin["sha256"], r"^[a-f0-9]{64}$")

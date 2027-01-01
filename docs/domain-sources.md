@@ -79,7 +79,7 @@ cp integration/tests/test_domain_parity.py "$scratch/original/tests/"
 ```
 
 For the optional archive checks, fetch Factory's `origin/legacy-mill-lane`
-before assembly. Three checks also read historical scripts as AST fixtures.
+and `origin/codex/recover-grok-01a06111` before assembly. Three checks also read historical scripts as AST fixtures.
 Use a private temporary directory. The commands below read the archived text
 without running it.
 
@@ -106,11 +106,11 @@ To calculate the digest for a reviewed local commit, run this from Factory.
 python3.15 - ../synth-context HEAD <<'PY'
 from pathlib import Path
 import sys
-from scripts.assemble_domains import git, read_archive, source_digest
+from scripts.assemble_domains import committed_files, git, source_digest
 
 repo = Path(sys.argv[1])
 commit = git(repo, "rev-parse", "--verify", sys.argv[2] + "^{commit}").decode().strip()
-files = read_archive(git(repo, "archive", "--format=tar", commit + ":factory", "pipelines", "tests"))
+files = committed_files(repo, commit)
 print(commit, source_digest(files))
 print(*sorted(files), sep="\n")
 PY

@@ -20,9 +20,10 @@ from pathlib import Path
 from typing import NamedTuple
 from unittest import mock
 
+from pipelines.maos import cli as maos_cli
+
 from pipelines.family_cli import runner
 from pipelines.ffpc import cli as ffpc_cli
-from pipelines.maos import cli as maos_cli
 from pipelines.mill import cli as mill_cli
 from pipelines.nelb import cli as nelb_cli
 from pipelines.oracle_grounded import envelope, refusals

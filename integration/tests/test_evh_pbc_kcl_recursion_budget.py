@@ -19,10 +19,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "pipelines"))
 
-from kcl import _steps as kcl_steps
-
 from evh import catalog_ast as evh_ast
 from evh import catalog_extract as evh_extract
+from kcl import _steps as kcl_steps
 from pbc import mill_extract as pbc_extract
 
 DEPTH = 600

@@ -363,9 +363,16 @@ def domain_module_paths(pin: Mapping) -> set[str]:
     }
 
 
+def parse_domain_lock(data: bytes) -> dict:
+    pins = json.loads(data, object_pairs_hook=_schema._reject_duplicate_keys)
+    if not isinstance(pins, dict) or not pins:
+        raise MillScriptInventoryError("expected a nonempty domain lock")
+    return pins
+
+
 def domain_sources(root: Path) -> set[str]:
     """Keep locked modules subject to the ownership, ignore and quality rules."""
-    pins = json.loads((root / DOMAIN_LOCK).read_bytes())
+    pins = parse_domain_lock((root / DOMAIN_LOCK).read_bytes())
     paths = set()
     for repo, pin in pins.items():
         modules = domain_module_paths(pin)

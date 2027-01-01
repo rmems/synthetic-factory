@@ -20,10 +20,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "pipelines"))
 
+from ffpc import catalog as ffpc_catalog
 from lrd import catalog as lrd_catalog
 from lrd import catalog_extract as lrd_extract
-
-from ffpc import catalog as ffpc_catalog
 from ntp import catalog_ast as ntp_ast
 from ntp import catalog_extract as ntp_extract
 from ssr import catalog_ast as ssr_ast

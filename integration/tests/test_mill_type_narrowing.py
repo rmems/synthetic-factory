@@ -23,11 +23,12 @@ from pipelines.cer import cli as cer_cli
 from pipelines.cer.usage_burst_plan import load_mill_usage_burst_plan
 from pipelines.crp import wave_catalog
 from pipelines.crp._contract import FINDING_AST_NOT_A_PLANT, CrpRefusal
-from pipelines.lhc import catalog_ast_literals as lhc_literals
-from pipelines.lhc import catalog_extract_plants as lhc_plants
 from pipelines.lll import catalog as lll_catalog
 from pipelines.lll import catalog_ast as lll_ast
 from pipelines.lll._contract import FINDING_FACTORY_NOT_REGISTERED, LllRefusal
+
+from pipelines.lhc import catalog_ast_literals as lhc_literals
+from pipelines.lhc import catalog_extract_plants as lhc_plants
 from pipelines.sir import catalog_literals as sir_literals
 
 # The CER plan imports its plants module by the flat ``cer.`` name, as its CLI does.

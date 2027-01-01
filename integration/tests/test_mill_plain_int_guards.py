@@ -17,15 +17,16 @@ from unittest import mock
 from pipelines.brw import _contract as brw
 from pipelines.code_leftover3 import _contract as code_contract
 from pipelines.code_leftover3 import catalog as code_catalog
+from pipelines.maos import _contract as maos
+from pipelines.srl import _contract as srl
+from pipelines.srl import catalog as srl_catalog
+
 from pipelines.ffpc import _contract as ffpc
 from pipelines.irc import _contract as irc
-from pipelines.maos import _contract as maos
 from pipelines.nelb import _contract as nelb
 from pipelines.pay import _contract as pay_contract
 from pipelines.pay import archive_b_deferred as pay_deferred
 from pipelines.pkg import _contract as pkg
-from pipelines.srl import _contract as srl
-from pipelines.srl import catalog as srl_catalog
 from pipelines.ttf import _contract as ttf
 from pipelines.ttf import catalog as ttf_catalog
 

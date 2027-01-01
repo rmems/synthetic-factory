@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import io
-import json
 import os
 import re
 import subprocess
@@ -36,6 +35,19 @@ def source_digest(files: dict[str, bytes]) -> str:
     return digest.hexdigest()
 
 
+def checked_name(name: str) -> str:
+    if not PYTHON_PATH.fullmatch(name):
+        raise ValueError(f"unexpected domain entry: {name}")
+    return name
+
+
+def archive_file(archive: tarfile.TarFile, entry: tarfile.TarInfo) -> bytes:
+    if not entry.isfile():
+        raise ValueError(f"unexpected domain entry: {entry.name}")
+    with archive.extractfile(entry) as stream:
+        return stream.read()
+
+
 def read_archive(payload: bytes) -> dict[str, bytes]:
     """Read only regular Python files. Never extract paths from an archive."""
     files = {}
@@ -43,13 +55,10 @@ def read_archive(payload: bytes) -> dict[str, bytes]:
         for entry in archive:
             if entry.isdir():
                 continue
-            path = entry.name
-            if not entry.isfile():
-                raise ValueError(f"unexpected domain entry: {path}")
-            if not PYTHON_PATH.fullmatch(path) or path in files:
-                raise ValueError(f"unexpected domain entry: {path}")
-            with archive.extractfile(entry) as stream:
-                files[path] = stream.read()
+            path = checked_name(entry.name)
+            if path in files:
+                raise ValueError(f"repeated domain entry: {path}")
+            files[path] = archive_file(archive, entry)
     return files
 
 
@@ -70,19 +79,25 @@ def validate_sources(repo: str, pin: dict, files: dict[str, bytes], *, edited=Fa
             raise ValueError(f"{repo}: archived generator imported by {name}")
 
 
+def fetch_commit(cache: Path, repo: str, commit: str) -> Path:
+    git(cache, "init", "--quiet", "--bare", repo)
+    url = f"https://github.com/rmems/{repo}.git"
+    git(cache / repo, "fetch", "--quiet", "--no-tags", "--depth=1", url, commit)
+    return cache / repo
+
+
+def committed_files(local: Path, commit: str) -> dict[str, bytes]:
+    """Read just the implementation and test directories at one immutable revision."""
+    data = git(local, "archive", "--format=tar", f"{commit}:factory", "pipelines", "tests")
+    return read_archive(data)
+
+
 def read_domain(repo: str, pin: dict, repos: Path | None, cache: Path) -> dict[str, bytes]:
     commit = pin["commit"]
     if not re.fullmatch(r"synth-[a-z0-9-]+", repo) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"invalid repository or revision: {repo}")
-    if repos is None:
-        local = cache / repo
-        git(cache, "init", "--quiet", "--bare", repo)
-        url = f"https://github.com/rmems/{repo}.git"
-        git(local, "fetch", "--quiet", "--no-tags", "--depth=1", url, commit)
-    else:
-        local = repos / repo
-    data = git(local, "archive", "--format=tar", f"{commit}:factory", "pipelines", "tests")
-    files = read_archive(data)
+    local = repos / repo if repos is not None else fetch_commit(cache, repo, commit)
+    files = committed_files(local, commit)
     validate_sources(repo, pin, files)
     return files
 
@@ -100,9 +115,7 @@ def collect(pins: dict, repos: Path | None, only: str | None) -> dict[str, bytes
 
 
 def working_file(source: Path, path: Path) -> tuple[str, bytes]:
-    name = path.relative_to(source).as_posix()
-    if not PYTHON_PATH.fullmatch(name):
-        raise ValueError(f"unexpected local file: {name}")
+    name = checked_name(path.relative_to(source).as_posix())
     if path.resolve() != path or not path.is_file():
         raise ValueError(f"unsafe working-tree path: {name}")
     return name, path.read_bytes()
@@ -134,8 +147,8 @@ def checkout(root: Path, dest: Path, commit: str) -> None:
 
 def install(dest: Path, files: dict[str, bytes]) -> None:
     for name, data in files.items():
-        path = dest / name
-        if not PYTHON_PATH.fullmatch(name) or path.parent.resolve() != path.parent:
+        path = dest / checked_name(name)
+        if path.parent.resolve() != path.parent:
             raise ValueError(f"unsafe path: {name}")
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as output:
@@ -162,12 +175,14 @@ def new_destination(dest: Path) -> Path:
 
 
 def load_pins(commit: str, only: str | None) -> dict:
-    pins = json.loads(git(ROOT, "show", f"{commit}:{LOCK}"))
-    if not pins:
-        raise ValueError("empty domain lock")
+    pins = inventory.parse_domain_lock(git(ROOT, "show", f"{commit}:{LOCK}"))
     if only is not None and only not in pins:
         raise ValueError(f"unknown domain: {only}")
     return pins
+
+
+def selected_tests(files: dict[str, bytes]) -> list[str]:
+    return sorted(Path(name).stem for name in files if name.startswith("tests/test_"))
 
 
 def assemble(
@@ -186,10 +201,10 @@ def assemble(
     if not only:
         add_shared_tests(dest, files)
     install(dest, files)
-    return sorted(Path(name).stem for name in files if name.startswith("tests/test_"))
+    return selected_tests(files)
 
 
-def main() -> int:
+def command_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--repos", type=Path, help="parent of local Synth clones (offline)")
@@ -198,11 +213,17 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="new checkout path")
     parser.add_argument("--only", help="one repository, e.g. synth-context")
     parser.add_argument("--test", action="store_true", help="run the assembled domain tests")
+    return parser
+
+
+def main() -> int:
+    parser = command_parser()
     args = parser.parse_args()
     dest = args.out.absolute()
     try:
         tests = assemble(dest, args.repos, args.only, args.working_tree)
-    except (ValueError, OSError, KeyError, tarfile.TarError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, KeyError, tarfile.TarError, subprocess.CalledProcessError,
+            inventory.MillScriptInventoryError) as error:
         parser.error(str(error))
     print(f"Assembled {len(tests)} test modules in {dest}", flush=True)
     if not args.test:
