@@ -187,13 +187,12 @@ def _trace_facts(
 
 def _check_verdict(
     results: Mapping[str, Any],
-    world: env.Environment,
     observations: ObservationChecks,
     success: bool,
     trace: tuple[int, str | None, bool, int],
 ) -> None:
     _equal(sorted(results), ["hidden", "public"], "predicate groups")
-    task = world.task
+    task = observations.world.task
     for group, declared in (("public", task.public_predicates), ("hidden", task.hidden_predicates)):
         values = results[group]
         names = {predicates.predicate_label(name, args) for name, args in declared}
@@ -206,9 +205,10 @@ def _check_verdict(
         _equal(sorted(values), sorted(names), f"predicate results ({group} labels)")
         _check_trace_predicates(declared, values, trace)
         for name, args in declared:
-            expected = observations.mcp.predicate(name, args)
+            recorded = values[predicates.predicate_label(name, args)]
+            expected = observations.mcp.predicate(name, args, recorded)
             if expected is not None:
-                _equal(values[predicates.predicate_label(name, args)], expected, name)
+                _equal(recorded, expected, name)
     _equal(success, all(all(values.values()) for values in results.values()), "predicate verdict")
 
 
@@ -285,7 +285,7 @@ def _check_view(record: Mapping[str, Any], world: env.Environment) -> str:
     # can persist across calls after the schedule has fired the fault once.
     _check_solver_outcome(view, evidence, world)
     trace = _trace_facts(payload["actions"], world, hits, observations)
-    _check_verdict(payload["predicate_results"], world, observations, success, trace)
+    _check_verdict(payload["predicate_results"], observations, success, trace)
     _equal(view["id"], record["id"], "view id")
     _equal(view["meta"], records.training_meta(task, variant, world.seed), "view metadata")
     _equal(view["goal"], task.goal, "goal")

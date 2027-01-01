@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import ast
-import copy
-import re
 from collections.abc import Mapping
 from typing import Any
 
 from . import vocabulary as cv
 from ._contract import bind_import_twin, load_strict_json
 from .export_argument_errors import reply_matches
+from .export_mcp_legacy import PendingValue, legacy_prompt_matches
 from .surfaces import mcp
 from .surfaces.base import canonical_text
 from .surfaces.mcp_servers import (
@@ -20,8 +19,6 @@ from .surfaces.mcp_servers import (
     lookup_result,
     render_value,
 )
-
-_PLACEHOLDER = re.compile(r"\{\{([^{}]+)\}\}")
 
 
 def _tool_result(text: str, request_id: int) -> tuple[str, bool] | None:
@@ -64,55 +61,13 @@ def _after_notice(text: str, n: int) -> str:
     return reply
 
 
-def _prompt_matches(template: str, arguments: Mapping[str, Any], text: str) -> bool:
-    # Reordering keys changes no lengths. Check only the spelling in the receipt.
-    seen: dict[str, str] = {}
-    offset = position = 0
-    for match in _PLACEHOLDER.finditer(template):
-        literal = template[offset : match.start()]
-        if not text.startswith(literal, position):
-            return False
-        position += len(literal)
-        name = match[1]
-        value = arguments.get(name, match[0])
-        end = position + len(render_value(value))
-        observed = text[position:end]
-        if seen.setdefault(name, observed) != observed or not is_rendering_of(observed, value):
-            return False
-        position, offset = end, match.end()
-    return text[position:] == template[offset:]
-
-
-def _legacy_prompt_matches(
-    server: Server, args: Mapping[str, Any], expected: dict[str, Any], text: str
-) -> bool:
-    if args["method"] != "prompts/get" or "result" not in expected:
-        return False
-    params = args.get("params", {})
-    name = params.get("name")
-    row = next((item for item in server.spec.get("prompts", []) if item["name"] == name), None)
-    if row is None:
-        return False
-    try:
-        rendered = load_strict_json(text)["result"]["messages"][0]["content"]["text"]
-    except ValueError, RecursionError, TypeError, KeyError, IndexError:
-        return False
-    if not isinstance(rendered, str) or not _prompt_matches(
-        row["text"], params.get("arguments", {}), rendered
-    ):
-        return False
-    candidate = copy.deepcopy(expected)
-    candidate["result"]["messages"][0]["content"]["text"] = rendered
-    return reply_matches(text, candidate)
-
-
 class McpChecks:
     """Track only protocol state in private copies of the pinned server declarations."""
 
     def __init__(self, specs: Mapping[str, Any]) -> None:
         self.servers = {name: Server(spec) for name, spec in specs.items()}
         self.requests = 0
-        self.pending: dict[str, dict[str, Any]] = {name: {} for name in specs}
+        self.pending: dict[str, dict[str, PendingValue]] = {name: {} for name in specs}
         self.resource_reads: set[tuple[str, str]] = set()
         self.successful_calls: set[tuple[str, str]] = set()
 
@@ -127,7 +82,7 @@ class McpChecks:
             return
         prefix_size = original_size - len(text)
         expected = mcp.bounded_reply(args["method"], expected, prefix_size)
-        if not reply_matches(text, expected) and not _legacy_prompt_matches(
+        if not reply_matches(text, expected) and not legacy_prompt_matches(
             server, args, expected, text
         ):
             cv.refuse_when(
@@ -147,13 +102,15 @@ class McpChecks:
         elif method == "tools/list" and result["tools"]:
             server.listed_at.append(self.requests)
 
-    def predicate(self, name: str, args: Mapping[str, Any]) -> bool | None:
+    def predicate(
+        self, name: str, args: Mapping[str, Any], recorded: bool | None = None
+    ) -> bool | None:
         if name == "tool_called":
             return (args["server"], args["tool"]) in self.successful_calls
         if name == "resource_read":
             return (args["server"], args["uri"]) in self.resource_reads
         if name == "server_value":
-            return self._server_value(args)
+            return self._server_value(args, recorded)
         if name == "listed_before_call":
             server = self.servers.get(args["server"])
             if server is None or server.first_call_at is None:
@@ -161,13 +118,13 @@ class McpChecks:
             return any(step < server.first_call_at for step in server.listed_at)
         return None
 
-    def _server_value(self, args: Mapping[str, Any]) -> bool | None:
+    def _server_value(self, args: Mapping[str, Any], recorded: bool | None) -> bool | None:
         name, key, target = args["server"], args["key"], args["value"]
         server = self.servers.get(name)
         if server is None or not isinstance(key, str):
             return False
         if key in self.pending[name]:
-            return is_rendering_of(target, self.pending[name][key])
+            return self.pending[name][key].compare(target, recorded)
         return key in server.store and target == server.store[key]
 
     def _apply_fault(self, server: Server, kind: str | None, text: str, n: int) -> str:
@@ -267,29 +224,41 @@ class McpChecks:
             pending = self.pending[server.name]
             pending.pop(reply_key, None)
             if isinstance(raw_value, (Mapping, list)):
-                pending[reply_key] = raw_value
+                pending[reply_key] = PendingValue(raw_value)
             return False
         return self._read_result(server, raw_key, message, is_error)
 
     def _read_result(
         self, server: Server, raw_key: Any, message: str, is_error: bool
     ) -> bool | None:
-        key = render_value(raw_key)
-        if key not in server.store and isinstance(raw_key, (Mapping, list)):
-            key = next((k for k in server.store if is_rendering_of(k, raw_key)), key)
-        if key not in server.store:
-            candidate = _literal_text_after(message, "nothing stored under ")
-            if is_error and candidate is not None and is_rendering_of(candidate, raw_key):
-                return True
-            return None
         if is_error:
-            return None
-        # The write confirms the key only. Its first read fixes the value's spelling.
+            key = _literal_text_after(message, "nothing stored under ")
+            if key is None or key in server.store:
+                return None
+            return True if is_rendering_of(key, raw_key) else None
+
         pending = self.pending[server.name]
-        if key in pending and is_rendering_of(message, pending[key]):
+        matches = [
+            key
+            for key in server.store
+            if is_rendering_of(key, raw_key) and self._matches_value(server, key, message)
+        ]
+        if not matches:
+            return None
+        if len(matches) == 1:
+            key = matches[0]
             server.store[key] = message
-            del pending[key]
-        return False if message == server.store[key] else None
+            pending.pop(key, None)
+        elif any(key in pending for key in matches):
+            # A receipt without a key cannot safely bind one of several uncertain writes.
+            return None
+        return False
+
+    def _matches_value(self, server: Server, key: str, message: str) -> bool:
+        value = self.pending[server.name].get(key)
+        if value is None:
+            return server.store[key] == message
+        return value.compare(message) is not False
 
 
 bind_import_twin(__name__)
