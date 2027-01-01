@@ -353,16 +353,31 @@ def _decode_line(line: SourceLine) -> str:
         raise TrajectoryCurationError(f"{line.location}: invalid UTF-8: {exc}") from exc
 
 
+def _reject_duplicate_object_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Refuse repeated object keys at any depth without echoing payload text."""
+
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate JSON object key")
+        value[key] = item
+    return value
+
+
 def _load_record(line: SourceLine) -> Any:
-    """Parse one JSONL line, refusing every non-finite number spelling."""
+    """Parse one JSONL line, refusing duplicate keys and non-finite numbers."""
 
     try:
+        # ``object_pairs_hook`` rejects repeated keys at every object depth
+        # instead of letting json's last-value-wins decoding hide one half of
+        # the payload. The hook's error names no key, so no payload text leaks.
         # ``parse_constant`` refuses explicit NaN/Infinity tokens.
         # ``parse_float`` additionally refuses finite-looking JSON numbers such
         # as ``1e999`` that overflow Python's float and would otherwise
         # reappear as an invalid Infinity token.
         return json.loads(
             _decode_line(line),
+            object_pairs_hook=_reject_duplicate_object_keys,
             parse_constant=reject_json_constant,
             parse_float=parse_finite_json_float,
         )

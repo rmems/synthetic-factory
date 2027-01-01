@@ -222,11 +222,17 @@ python3 pipelines/curate_trajectory_preferences.py scan <source> \
 # Write a curated view plus a per-record manifest (both must be absent)
 python3 pipelines/curate_trajectory_preferences.py curate <source> \
   --output <new-pairs.jsonl> --manifest <new-manifest.jsonl>
+
+# Offline gate tests over committed fixtures (no provider or generation)
+python3 -m unittest discover -s tests -p 'test_curate_trajectory_preferences*.py' -q
 ```
 
 Safety rules enforced by the CLI:
 
 - Sources are read only; the curator never writes into its source tree.
+- Malformed JSON fails the run with the source path and line and echoes no
+  payload text; duplicate object keys are refused at every nesting depth.
+- Malformed input writes neither destination, so no partial output is published.
 - Destinations under `outputs/raw/` are refused outright.
 - Both destinations must be absent; writes use `O_EXCL` and are fsynced.
 - If a curated view of a Hub dataset is wanted, clone the Hub repo into a

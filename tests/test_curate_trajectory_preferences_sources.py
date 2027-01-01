@@ -184,6 +184,137 @@ class SourceScan(unittest.TestCase):
                 ctp.curate_source(source)
 
 
+class DuplicateJSONKeys(unittest.TestCase):
+    """Repeated keys fail before classification, with location and no payload text."""
+
+    @staticmethod
+    def _duplicate_payloads():
+        sentinel = "PAYLOAD-TEXT-MUST-NOT-LEAK"
+        chosen = '{"steps": [], "outcome": "chosen outcome", "reward": {}}'
+        rejected = '{"steps": [], "outcome": "rejected outcome", "reward": {}}'
+        return (
+            (
+                "repeated-chosen-field",
+                '{"id": "dup-chosen", "chosen": '
+                + chosen
+                + ', "chosen": '
+                + chosen
+                + ', "rejected": '
+                + rejected
+                + ', "meta": {"note": "'
+                + sentinel
+                + '"}}',
+            ),
+            (
+                "duplicate-nested-step-key",
+                '{"id": "dup-step", "chosen": {"steps": [{"n": 1, '
+                '"decision_basis": "a", "decision_basis": "b"}], '
+                '"outcome": "x", "reward": {}}, "rejected": '
+                + rejected
+                + ', "meta": {"note": "'
+                + sentinel
+                + '"}}',
+            ),
+            (
+                "escaped-equivalent-chosen-key",
+                '{"id": "dup-escaped", "chosen": '
+                + chosen
+                + r', "\u0063hosen": '
+                + chosen
+                + ', "rejected": '
+                + rejected
+                + ', "meta": {"note": "'
+                + sentinel
+                + '"}}',
+            ),
+        )
+
+    def test_repeated_keys_are_refused_in_scan_and_curate(self):
+        sentinel = "PAYLOAD-TEXT-MUST-NOT-LEAK"
+        for label, payload in self._duplicate_payloads():
+            for command in ("scan", "curate"):
+                with self.subTest(case=label, command=command):
+                    with tempfile.TemporaryDirectory() as td:
+                        directory = Path(td)
+                        source = directory / "batch-r01.jsonl"
+                        source.write_text(payload + "\n", encoding="utf-8")
+                        output = directory / "pairs.jsonl"
+                        manifest = directory / "manifest.jsonl"
+                        argv = [command, str(source)]
+                        if command == "curate":
+                            argv += [
+                                "--output",
+                                str(output),
+                                "--manifest",
+                                str(manifest),
+                            ]
+                        stderr = io.StringIO()
+                        with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                            code = ctp.main(argv)
+                        message = stderr.getvalue()
+                        self.assertEqual(code, 1)
+                        self.assertIn("batch-r01.jsonl:1", message)
+                        self.assertIn("duplicate JSON object key", message)
+                        self.assertNotIn(sentinel, message)
+                        self.assertNotIn("chosen", message)
+                        self.assertFalse(output.exists())
+                        self.assertFalse(manifest.exists())
+
+    def test_curate_publishes_no_partial_output_when_a_later_line_is_malformed(self):
+        valid = ctp.canonical_json(trajectory_pair("valid-before"))
+        malformed = (
+            '{"id": "dup-after", "chosen": {"steps": []}, '
+            '"chosen": {"steps": []}, "rejected": {"steps": []}}'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            directory = Path(td)
+            source = directory / "batch-r01.jsonl"
+            source.write_text(valid + "\n" + malformed + "\n", encoding="utf-8")
+            output = directory / "pairs.jsonl"
+            manifest = directory / "manifest.jsonl"
+            stderr = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                code = ctp.main(
+                    [
+                        "curate",
+                        str(source),
+                        "--output",
+                        str(output),
+                        "--manifest",
+                        str(manifest),
+                    ]
+                )
+            message = stderr.getvalue()
+            self.assertEqual(code, 1)
+            self.assertIn("batch-r01.jsonl:2", message)
+            self.assertIn("duplicate JSON object key", message)
+            self.assertFalse(output.exists())
+            self.assertFalse(manifest.exists())
+
+    def test_valid_records_keep_provenance_ordering_and_decisions(self):
+        run = ctp.curate_source(FIXTURE_DIR)
+
+        self.assertEqual(
+            [
+                (entry["source_path"], entry["source_line"], entry["action"])
+                for entry in run.manifest
+            ],
+            [
+                ("batch-r01.jsonl", 1, ctp.ACTION_RETAINED),
+                ("batch-r01.jsonl", 2, ctp.ACTION_EXCLUDED),
+                ("batch-r01.jsonl", 3, ctp.ACTION_SKIPPED),
+            ],
+        )
+        self.assertEqual(
+            [record["id"] for record in run.records],
+            ["tpf-r01-atomic-manifest"],
+        )
+        self.assertEqual(
+            run.manifest[0]["output_sha256"],
+            ctp.sha256_hex(ctp.canonical_json(run.records[0]).encode("utf-8")),
+        )
+
+
 class WriteDestinations(unittest.TestCase):
     def test_curate_writes_pairs_and_manifest_without_clobbering(self):
         with tempfile.TemporaryDirectory() as td:
