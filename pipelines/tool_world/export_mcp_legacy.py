@@ -70,7 +70,7 @@ def _target_renderings(value: Any, target: str) -> tuple[str, ...]:
         return (str(value),)
     rows = [stable]
     size = len(stable)
-    for start in range(0, max(0, len(target) - size + 1)):
+    for start in range(max(0, len(target) - size + 1)):
         if target[start] not in "{[":  # only container renderings can differ by key order
             continue
         candidate = target[start : start + size]
